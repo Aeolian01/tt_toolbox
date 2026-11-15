@@ -1,0 +1,359 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Ruins screen recognition and a budget-limited expedition controller."""
+from dataclasses import dataclass
+from pathlib import Path
+import re
+import unicodedata
+
+import cv2
+import numpy as np
+
+from .ruins_odds import GLYPH_ASSET, OddsGlyphs, color_ink
+
+ROOT = Path(__file__).resolve().parents[1]
+SCREEN_SIZE = (432, 960)
+TEMPLATE_DIR = ROOT / "assets/ruins"
+MULTIPLIERS = (1, 2, 5, 10, 20)
+TEMPLATE_REGIONS = {
+    "entrance": (156, 63, 275, 94),
+    "enter": (210, 829, 289, 862),
+    "floor": (151, 7, 232, 38),
+    "advance": (196, 842, 236, 867),
+    "advance_ring": (149, 773, 184, 840),
+    "fight": (273, 717, 352, 799),
+    "retreat": (68, 715, 159, 799),
+    "reward": (145, 893, 289, 913),
+    "reward_accept": (164, 884, 268, 914),
+    "reward_floor": (151, 7, 232, 38),
+    "settlement": (112, 82, 320, 133),
+    "collect": (182, 884, 250, 918),
+    "inside-1x": (192, 48, 241, 69),
+}
+TEMPLATE_REGIONS.update({f"entry-{value}x": (294, 778, 345, 803) for value in MULTIPLIERS})
+POINTS = {
+    "enter": (253, 847), "advance": (216, 813), "battle": (315, 758),
+    "retreat": (108, 758), "dismiss": (216, 903), "collect": (216, 900),
+}
+RETRYABLE_CLICKS = frozenset(("enter", "dismiss", "collect"))
+REWARD_STATES = frozenset(("reward", "reward_accept"))
+LABELS = {
+    "unknown": "未识别画面", "entrance": "遗迹入口", "advance": "可以前进",
+    "encounter": "遇到臭臭", "reward": "探险奖励", "reward_accept": "可领取奖励",
+    "settlement": "探险结束", "wait": "等待画面",
+}
+ACTION_LABELS = {
+    "enter": "入场", "advance": "前进", "battle": "战斗", "retreat": "撤退",
+    "dismiss": "收起奖励", "collect": "收下结算",
+}
+
+
+def crop(frame, bounds):
+    left, top, right, bottom = bounds
+    return frame[top:bottom, left:right]
+
+
+def native_crop(frame, bounds):
+    height, width = frame.shape[:2]
+    left, top, right, bottom = bounds
+    base_width, base_height = SCREEN_SIZE
+    return frame[round(top * height / base_height):round(bottom * height / base_height),
+                 round(left * width / base_width):round(right * width / base_width)]
+
+
+def normalized(text):
+    return re.sub(r"[\s。，·]+", "", unicodedata.normalize("NFKC", text))
+
+
+def number(text, pattern, low, high):
+    match = re.fullmatch(pattern, normalized(text))
+    if match:
+        value = int(match[1])
+        if low <= value <= high:
+            return value
+    return None
+
+
+def balance_crops(frame, bounds):
+    digits = crop(frame, bounds)
+    gray = cv2.cvtColor(digits, cv2.COLOR_BGR2GRAY)
+    # Keep the white digits and remove the dark badge outline.
+    mask = cv2.threshold(gray, 139, 255, cv2.THRESH_BINARY_INV)[1]
+    return [("en-US", digits), ("en-US", cv2.copyMakeBorder(
+        mask, 5, 5, 7, 7, cv2.BORDER_CONSTANT, value=255,
+    ))]
+
+
+def probability(*texts):
+    """Read the base percentage and its separately displayed friend bonus."""
+    values = set()
+    saw_bonus = False
+    for text in texts:
+        line = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
+        # The crop is the combat odds row. Keep all digits and signs, even in incomplete readings.
+        line = re.sub(r"^[^\d%+-]+|[^\d%+-]+$", "", line)
+        saw_bonus |= bool(re.search(r"%[+·∙・,\d-]|%.*%", line))
+        match = re.fullmatch(r"(\d{1,3})%(?:[+·∙・,.]?(5|8|10)%)?", line)
+        if match and int(match[1]) <= 100:
+            values.add((int(match[1]), int(match[2] or 0)))
+    if len(values) == 1:
+        base, bonus = values.pop()
+        if bonus or not saw_bonus:
+            return base, bonus
+    return None, 0
+
+
+def verified_probability(texts, template_text):
+    reading = probability(*texts)
+    template = probability(template_text) if template_text else (None, 0)
+    if template[0] is None or reading == template:
+        return reading
+    # A visible bonus can resolve an OCR disagreement if a complete OCR reading backs it.
+    if template[1] and any(probability(text) == template for text in texts):
+        return template
+    return None, 0
+
+
+@dataclass(frozen=True)
+class Scene:
+    state: str
+    floor: int | None = None
+    multiplier: int | None = None
+    balance: int | None = None
+    base_chance: int | None = None
+    bonus: int = 0
+
+    @property
+    def chance(self):
+        return None if self.base_chance is None else min(100, self.base_chance + self.bonus)
+
+    @property
+    def ready(self):
+        if self.state == "entrance":
+            return self.multiplier is not None and self.balance is not None
+        if self.state == "advance":
+            return self.floor is not None and self.multiplier is not None and self.balance is not None
+        if self.state == "encounter":
+            return self.floor is not None and self.chance is not None
+        return self.state in REWARD_STATES or self.state == "settlement"
+
+
+class RuinsDetector:
+    def __init__(self, ocr, template_dir=TEMPLATE_DIR):
+        self.ocr = ocr
+        self.templates = {}
+        template_dir = Path(template_dir)
+        for name in TEMPLATE_REGIONS:
+            path = template_dir / f"{name}.png"
+            template = cv2.imdecode(np.frombuffer(path.read_bytes(), dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+            if template is None:
+                raise ValueError(f"遗迹识别资源无法读取：{name}")
+            self.templates[name] = template
+        self.odds_glyphs = OddsGlyphs(template_dir / GLYPH_ASSET)
+
+    def canvas(self, raw):
+        return cv2.resize(raw, SCREEN_SIZE, interpolation=cv2.INTER_AREA)
+
+    def identify(self, frame):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+
+        def matches(name, threshold=.84, pad_x=4, pad_y=4):
+            left, top, right, bottom = TEMPLATE_REGIONS[name]
+            search = gray[max(0, top-pad_y):bottom+pad_y, max(0, left-pad_x):right+pad_x]
+            scores = cv2.matchTemplate(search, self.templates[name], cv2.TM_CCOEFF_NORMED)
+            return float(scores.max()) >= threshold
+
+        if matches("settlement") and matches("collect"):
+            return "settlement"
+        if matches("reward_floor", .76, 25):
+            if matches("reward_accept", .86, 4, 8):
+                return "reward_accept"
+            if matches("reward", .85, 8, 12):
+                return "reward"
+        if matches("entrance") and matches("enter"):
+            return "entrance"
+        if matches("floor", .82, 25):
+            if matches("fight") and matches("retreat"):
+                return "encounter"
+            if matches("advance", .76) and matches("advance_ring", .92):
+                return "advance"
+            return "wait"
+        return "unknown"
+
+    def entry_multiplier(self, frame):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        scores = sorted(
+            (self.badge_score(gray, f"entry-{value}x"), value) for value in MULTIPLIERS
+        )
+        score, value = scores[-1]
+        return value if score >= .89 and score - scores[-2][0] >= .025 else None
+
+    def badge_score(self, gray, name):
+        left, top, right, bottom = TEMPLATE_REGIONS[name]
+        nearby = gray[top-2:bottom+2, left-2:right+2]
+        return float(cv2.matchTemplate(nearby, self.templates[name], cv2.TM_CCOEFF_NORMED).max())
+
+    def read(self, frame, state, *, raw=None):
+        zh = "zh-Hans-CN"
+        if state == "entrance":
+            balances = self.ocr.read(balance_crops(frame, (33, 67, 96, 93)))
+            return Scene(state, multiplier=self.entry_multiplier(frame), balance=self.balance(*balances))
+        if state == "advance":
+            balance, masked_balance, floor, badge = self.ocr.read([
+                *balance_crops(frame, (198, 868, 246, 897)),
+                (zh, crop(frame, (122, 2, 309, 40))),
+                (zh, crop(frame, (177, 43, 256, 73))),
+            ])
+            multiplier = self.multiplier(badge)
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            if multiplier is None and self.badge_score(gray, "inside-1x") >= .96:
+                multiplier = 1
+            return Scene(state, floor=self.floor(floor), multiplier=multiplier,
+                         balance=self.balance(balance, masked_balance))
+        if state == "encounter":
+            return self.read_encounter(frame, frame if raw is None else raw)
+        return Scene(state)
+
+    def read_encounter(self, frame, raw):
+        zh = "zh-Hans-CN"
+        chance = crop(frame, (231, 837, 404, 886))
+        hsv = cv2.cvtColor(chance, cv2.COLOR_BGR2HSV)
+        bright = 255 - cv2.inRange(hsv, (0, 45, 150), (179, 255, 255))
+        bright = cv2.copyMakeBorder(bright, 5, 5, 5, 5, cv2.BORDER_CONSTANT, value=255)
+        row = cv2.cvtColor(crop(frame, (235, 842, 402, 876)), cv2.COLOR_BGR2GRAY)
+        row = cv2.copyMakeBorder(row, 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=4)
+
+        native_chance = native_crop(raw, (230, 839, 404, 884))
+        native_ink = color_ink(native_chance)
+        if native_ink.shape[1] > 440:
+            scale = 440 / native_ink.shape[1]
+            native_ink = cv2.resize(native_ink, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        native_mask = cv2.copyMakeBorder(255 - native_ink, 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=255)
+        floor, *odds = self.ocr.read([
+            (zh, crop(frame, (122, 2, 309, 40))),
+            ("en-US", native_mask), (zh, chance), (zh, bright), (zh, row),
+        ])
+        glyphs = self.odds_glyphs.read_color(native_crop(raw, (280, 846, 393, 870)))
+        base, bonus = verified_probability(odds, glyphs)
+        return Scene("encounter", floor=self.floor(floor), base_chance=base, bonus=bonus)
+
+    @staticmethod
+    def balance(*texts):
+        values = {value for text in texts
+                  if (value := number(text, r"(\d{1,8})", 0, 99_999_999)) is not None}
+        return values.pop() if len(values) == 1 else None
+
+    @staticmethod
+    def floor(text):
+        return number(text, r"探[险險]第(\d{1,3})[层層]", 1, 999)
+
+    @staticmethod
+    def multiplier(*texts):
+        values = {value for text in texts
+                  if (value := number(text, r"(\d{1,3})倍[,、]?[场場]", 1, 999)) is not None}
+        value = values.pop() if len(values) == 1 else None
+        return value if value in MULTIPLIERS else None
+
+
+@dataclass(frozen=True)
+class Move:
+    action: str
+    cost: int = 0
+
+
+@dataclass(frozen=True)
+class Pending:
+    move: Move
+    source: Scene
+    sent_at: float
+
+    @property
+    def timeout(self):
+        return 16 if self.move.action == "battle" else 10
+
+    def accepted_by(self, scene, now):
+        action, state = self.move.action, scene.state
+        if state == "entrance":
+            return action != "enter"
+        if action == "collect":
+            return False
+        if action == "retreat":
+            return state == "settlement"
+        if action == "enter":
+            return state == "advance"
+        if action == "advance":
+            return (state in REWARD_STATES or state in ("encounter", "settlement")
+                    or (state == "advance" and scene.floor is not None
+                        and scene.floor > self.source.floor and now - self.sent_at >= 3.5))
+        if action == "battle":
+            return state in REWARD_STATES or state == "settlement"
+        return (state in ("advance", "encounter", "settlement")
+                or (state in REWARD_STATES and state != self.source.state))
+
+
+class Expedition:
+    def __init__(self, budget, retreat_below=30):
+        self.set_retreat_threshold(retreat_below)
+        self.reset(budget)
+
+    def set_retreat_threshold(self, value):
+        if type(value) is not int or not 0 <= value <= 100:
+            raise ValueError("撤退阈值须为 0～100 的整数。")
+        self.retreat_below = value
+
+    def reset(self, budget):
+        if budget is not None and (type(budget) is not int or not 1 <= budget <= 99_999_999):
+            raise ValueError("火把预算须为 1～99999999 的整数。")
+        self.budget = budget
+        self.spent = self.rounds = 0
+        self.pending = None
+        self.ready_at = 0.0
+        self.entered_multiplier = None
+
+    def record(self, move, scene, now):
+        self.spent += move.cost
+        if move.action == "enter":
+            self.entered_multiplier = scene.multiplier
+        self.pending = Pending(move, scene, now)
+        # A reward can leave its button visible during dismissal. Wait for the new screen to settle.
+        self.ready_at = now + (1.35 if move.action == "dismiss" else .8)
+
+    def acknowledge(self, scene, now):
+        if self.pending and self.pending.accepted_by(scene, now):
+            if self.pending.move.action == "collect":
+                self.rounds += 1
+                self.entered_multiplier = None
+            self.pending = None
+
+    def step(self, scene, now):
+        """Return an eligible move, or the reason it is blocked."""
+        self.acknowledge(scene, now)
+        if self.pending:
+            pending = self.pending
+            if now - pending.sent_at >= pending.timeout:
+                if pending.move.action in RETRYABLE_CLICKS and scene.ready and scene == pending.source:
+                    return pending.move, ""
+                return None, "上次点击尚未确认，正在重新识别结果。"
+            return None, ""
+        if now < self.ready_at:
+            return None, ""
+        if scene.state == "encounter":
+            if not scene.ready:
+                return None, "无法确认当前楼层或我方胜率，正在重新识别。"
+            return Move("retreat" if scene.chance < self.retreat_below else "battle"), ""
+        if scene.state in ("entrance", "advance"):
+            if not scene.ready:
+                return None, "无法确认倍率、火把余额或当前楼层，正在重新识别。"
+            if scene.state == "advance" and self.entered_multiplier not in (None, scene.multiplier):
+                return None, "当前倍率与入场时不同，已暂停。"
+            if self.budget is not None and scene.multiplier > self.budget - self.spent:
+                return None, "下一步会超出本次火把预算，已暂停。"
+            if scene.multiplier > scene.balance:
+                return None, "游戏中的火把余额不足，已暂停。"
+            if scene.state == "entrance":
+                return Move("enter"), ""
+            return Move("advance", scene.multiplier), ""
+        if scene.state in REWARD_STATES:
+            return Move("dismiss"), ""
+        if scene.state == "settlement":
+            return Move("collect"), ""
+        return None, ""

@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Settings and one-time migration. Player data stays outside the source tree."""
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+
+import cv2
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "TataToolbox"
+DEFAULTS = {
+    "device": {"adb": "", "serial": ""},
+    "fish": {"continuous": False, "max_casts": 20, "latency": 60, "video_delay": 60},
+    "ruins": {"budget": 20, "retreat_below": 30},
+    "hunt": {"budget": 20000, "stock": 5},
+}
+
+
+def write_bytes(path, content):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    with temporary.open("wb") as output:
+        output.write(content)
+        output.flush()
+        os.fsync(output.fileno())
+    os.replace(temporary, path)
+
+
+def write_json(path, data):
+    write_bytes(path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
+
+
+def write_png(path, image):
+    ok, data = cv2.imencode(".png", image)
+    if not ok:
+        raise OSError("无法编码画面。")
+    write_bytes(path, data.tobytes())
+
+
+def read_json(path):
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict):
+        raise ValueError("设置须为 JSON 对象。")
+    return data
+
+
+def setting_values(group, source):
+    result = deepcopy(DEFAULTS[group])
+    ranges = {
+        "max_casts": (1, 10000), "latency": (0, 250), "video_delay": (0, 250),
+        "budget": (1, 999999999 if group == "hunt" else 99999999),
+        "retreat_below": (0, 100), "stock": (1, 999),
+    }
+    for key, default in DEFAULTS[group].items():
+        value = source.get(key, default)
+        if group == "device":
+            if isinstance(value, str):
+                result[key] = value.strip()
+        elif key == "continuous":
+            if type(value) is bool:
+                result[key] = value
+        elif key == "budget" and group == "ruins" and value is None:
+            result[key] = None
+        elif type(value) in {str, int}:
+            try:
+                number = int(value)
+            except ValueError:
+                continue
+            low, high = ranges[key]
+            if low <= number <= high:
+                result[key] = number
+    return result
+
+
+def first_json(paths, notices):
+    for path in paths:
+        if path.is_file():
+            try:
+                return read_json(path)
+            except (OSError, ValueError):
+                notices.append(f"旧设置无法读取 · {path.parent.parent.name}")
+    return {}
+
+
+def import_hunt(source, target, notices):
+    journal = target / "session.json"
+    if (source / "session.json").is_file() and not journal.exists():
+        # Keep the complete ledger, including an outstanding reservation.
+        write_bytes(journal, (source / "session.json").read_bytes())
+    profile = source / "profile.json"
+    if not profile.is_file() or (target / "profile.json").exists():
+        return
+    try:
+        data = read_json(profile)
+        templates = {}
+        for spec in data["templates"].values():
+            path = (source / spec["file"]).resolve()
+            relative = path.relative_to(source.resolve())
+            if relative.suffix.lower() != ".png":
+                raise ValueError("识别模板须为 PNG")
+            templates[relative] = path.read_bytes()
+        for relative, content in templates.items():
+            if not (target / relative).exists():
+                write_bytes(target / relative, content)
+            elif (target / relative).read_bytes() != content:
+                raise ValueError("现有校准模板与旧模板不同")
+        write_json(target / "profile.json", data)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        notices.append("旧围猎校准未能导入，围猎保持仅观察。")
+
+
+def load_settings(data=DATA, siblings=ROOT.parent):
+    path = data / "settings.json"
+    if path.is_file():
+        raw = read_json(path)
+        groups = {group: value if isinstance(value, dict) else {}
+                  for group, value in raw.items()}
+        return {group: setting_values(group, groups.get(group, {})) for group in DEFAULTS}, []
+    notices = []
+    fish = first_json([siblings / "tt_fish/data/android-settings.json"], notices)
+    ruins = first_json([siblings / "tt_ruins/data/ruins-settings.json",
+                        siblings / "tt_fish/data/ruins-settings.json"], notices)
+    rally = first_json([siblings / "tt_rally/data/settings.json"], notices)
+    hunt_dir = siblings / "tt_hunt/data"
+    hunt = first_json([hunt_dir / "settings.json"], notices)
+    settings = {group: setting_values(group, source)
+                for group, source in (("fish", fish), ("ruins", ruins), ("hunt", hunt))}
+    settings["device"] = deepcopy(DEFAULTS["device"])
+    for source in (fish, ruins, rally, hunt):
+        device = setting_values("device", source)
+        if device["adb"] and Path(device["adb"]).is_file() and device["serial"].startswith("emulator-"):
+            settings["device"] = device
+            break
+    import_hunt(hunt_dir, data / "hunt", notices)
+    write_json(path, settings)
+    return settings, notices

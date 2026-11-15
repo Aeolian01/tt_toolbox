@@ -1,0 +1,394 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Replay the expedition state transitions and input guards without an emulator."""
+from pathlib import Path
+import unittest
+from unittest.mock import Mock, patch
+
+import cv2
+import numpy as np
+
+from toolbox.video import VideoFrame
+from fisher.ruins import (
+    Expedition, Move, RuinsDetector, Scene, TEMPLATE_REGIONS, native_crop, probability, verified_probability,
+)
+from fisher.ruins_odds import SYMBOLS
+from fisher.ruins_runtime import RuinsRuntime
+
+
+def advance(floor=1, multiplier=1, balance=50):
+    return Scene("advance", floor=floor, multiplier=multiplier, balance=balance)
+
+
+def encounter(base, bonus=0):
+    return Scene("encounter", floor=5, base_chance=base, bonus=bonus)
+
+
+class ProbabilityTests(unittest.TestCase):
+    def test_recognizes_separate_friend_bonus(self):
+        for text, expected in (
+            ("我 方 胜 率 90 ％ + 5％", (90, 5)),
+            ("我 方 胜 90 ％ · 5 ％ 。", (90, 5)),
+            ("我方胜率 22% ＋ 8%", (22, 8)),
+            ("我方胜率 20% +10%", (20, 10)),
+            ("我方胜率 70%", (70, 0)),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(probability(text), expected)
+
+    def test_refuses_conflicting_incomplete_and_invalid_values(self):
+        for texts in (("25% +5%", "25%"), ("25% +", "25%"), ("25%+5丨", "25%"), ("25%+7%",),
+                      ("+5%",), ("110%",), ("?",)):
+            with self.subTest(texts=texts):
+                self.assertEqual(probability(*texts), (None, 0))
+
+    def test_combat_panel_border_does_not_hide_a_valid_bonus(self):
+        result = probability("司 我方胜率 20 ％ + 5 ％@", "· 我方胜 20 ％ 5 ％ ．",
+                             "方胜率 20 ％ + 5 ％ 丨")
+        self.assertEqual(result, (20, 5))
+        self.assertEqual(Expedition(20).step(encounter(*result), 10), (Move("retreat"), ""))
+
+    def test_decision_and_exact_threshold_use_combined_chance(self):
+        for base, bonus, action in (
+            (29, 0, "retreat"), (30, 0, "battle"), (31, 0, "battle"),
+            (24, 5, "retreat"), (25, 5, "battle"), (22, 8, "battle"), (20, 10, "battle"),
+        ):
+            with self.subTest(base=base, bonus=bonus):
+                self.assertEqual(Expedition(20).step(encounter(base, bonus), 10), (Move(action), ""))
+        self.assertEqual(encounter(95, 10).chance, 100)
+        self.assertIn("胜率", Expedition(20).step(encounter(None), 10)[1])
+
+    def test_set_threshold_applies_without_resetting_budget(self):
+        run = Expedition(20, retreat_below=35)
+        run.record(Move("advance", 1), advance(), 10)
+        self.assertEqual(run.step(encounter(25, 8), 15), (Move("retreat"), ""))
+        run.set_retreat_threshold(33)
+        self.assertEqual(run.step(encounter(25, 8), 15), (Move("battle"), ""))
+        self.assertEqual(run.spent, 1)
+        with self.assertRaises(ValueError):
+            run.set_retreat_threshold(101)
+        self.assertEqual(run.retreat_below, 33)
+
+
+class ExpeditionTests(unittest.TestCase):
+    def test_budget_stops_after_exactly_one_paid_move_and_free_reward(self):
+        run = Expedition(5)
+        source = advance(multiplier=5)
+        self.assertEqual(run.step(source, 10), (Move("advance", 5), ""))
+        run.record(Move("advance", 5), source, 10)
+        self.assertEqual(run.step(advance(multiplier=5, balance=45), 11), (None, ""))
+        reward = Scene("reward")
+        self.assertEqual(run.step(reward, 13), (Move("dismiss"), ""))
+        run.record(Move("dismiss"), reward, 13)
+        move, reason = run.step(advance(2, multiplier=5, balance=45), 15)
+        self.assertIsNone(move)
+        self.assertIn("预算", reason)
+        self.assertEqual(run.spent, 5)
+
+    def test_rejects_insufficient_balance_or_a_different_in_run_multiplier(self):
+        run = Expedition(20)
+        self.assertIn("余额不足", run.step(advance(multiplier=5, balance=3), 10)[1])
+        lobby = Scene("entrance", multiplier=5, balance=50)
+        run.record(Move("enter"), lobby, 11)
+        self.assertIn("倍率", run.step(advance(multiplier=2), 12)[1])
+
+    def test_unlimited_counts_torches_and_still_stops_at_game_balance(self):
+        run = Expedition(None)
+        for floor in range(1, 6):
+            source = advance(floor, multiplier=20, balance=200)
+            now = floor * 5
+            self.assertEqual(run.step(source, now), (Move("advance", 20), ""))
+            run.record(Move("advance", 20), source, now)
+        self.assertEqual(run.spent, 100)
+        move, reason = run.step(advance(6, multiplier=20, balance=19), 30)
+        self.assertIsNone(move)
+        self.assertIn("余额不足", reason)
+
+    def test_battle_loss_or_retreat_can_settle_and_return_to_entrance(self):
+        for base, action in ((25, "retreat"), (70, "battle")):
+            with self.subTest(base=base):
+                run = Expedition(20)
+                start = encounter(base)
+                run.record(Move(action), start, 10)
+                self.assertEqual(run.step(Scene("wait"), 11), (None, ""))
+                settlement = Scene("settlement")
+                self.assertEqual(run.step(settlement, 14), (Move("collect"), ""))
+                run.record(Move("collect"), settlement, 14)
+                self.assertEqual(run.rounds, 0)
+                run.acknowledge(Scene("entrance"), 16)
+                self.assertEqual(run.rounds, 1)
+                self.assertEqual(run.spent, 0)
+
+    def test_unchanged_screen_times_out_without_retry(self):
+        run = Expedition(20)
+        original = advance()
+        run.record(Move("advance", 1), original, 10)
+        self.assertEqual(run.step(original, 14), (None, ""))
+        move, reason = run.step(original, 21)
+        self.assertIsNone(move)
+        self.assertIn("未确认", reason)
+        self.assertEqual(run.spent, 1)
+
+    def test_return_to_entrance_releases_pending_paid_click_without_refund(self):
+        run = Expedition(20)
+        run.record(Move("advance", 1), advance(), 10)
+        lobby = Scene("entrance", multiplier=1, balance=49)
+        self.assertEqual(run.step(lobby, 30), (Move("enter"), ""))
+        self.assertIsNone(run.pending)
+        self.assertEqual(run.spent, 1)
+
+    def test_retries_unchanged_free_clicks_and_counts_settlement_once(self):
+        for action, source, next_scene in (
+            ("enter", Scene("entrance", multiplier=1, balance=50), advance()),
+            ("dismiss", Scene("reward"), advance(2)),
+            ("collect", Scene("settlement"), Scene("entrance", multiplier=1, balance=50)),
+        ):
+            with self.subTest(action=action):
+                run = Expedition(20)
+                move = Move(action)
+                run.record(move, source, 10)
+                self.assertEqual(run.step(Scene("unknown"), 21)[0], None)
+                self.assertEqual(run.step(source, 21), (move, ""))
+                run.record(move, source, 21)
+                run.acknowledge(next_scene, 22)
+                run.acknowledge(next_scene, 23)
+                self.assertEqual(run.rounds, int(action == "collect"))
+                self.assertEqual(run.spent, 0)
+
+    def test_transient_advance_during_battle_cannot_spend_torches(self):
+        run = Expedition(20)
+        run.record(Move("battle"), encounter(90), 10)
+        self.assertEqual(run.step(advance(5), 14), (None, ""))
+        self.assertEqual(run.step(Scene("reward"), 15), (Move("dismiss"), ""))
+
+
+class RecognitionTests(unittest.TestCase):
+    def test_balance_uses_clean_digits_and_rejects_conflicting_reads(self):
+        self.assertEqual(RuinsDetector.balance("297)", "297"), 297)
+        self.assertEqual(RuinsDetector.balance("297", "297"), 297)
+        self.assertEqual(RuinsDetector.balance("", "0"), 0)
+        self.assertIsNone(RuinsDetector.balance("297", "292"))
+
+    def test_screen_anchors_keep_actions_bound_to_their_page(self):
+        detector = RuinsDetector(None)
+        for state, names in (
+            ("entrance", ("entrance", "enter")),
+            ("advance", ("floor", "advance", "advance_ring")),
+            ("encounter", ("floor", "fight", "retreat")),
+            ("reward", ("reward_floor", "reward")),
+            ("reward_accept", ("reward_floor", "reward_accept")),
+            ("settlement", ("settlement", "collect")),
+            ("unknown", ("reward",)),
+            ("unknown", ("reward_accept",)),
+            ("wait", ("floor", "fight")),
+        ):
+            with self.subTest(state=state):
+                frame = np.zeros((960, 432, 3), np.uint8)
+                for name in names:
+                    left, top, right, bottom = TEMPLATE_REGIONS[name]
+                    frame[top:bottom, left:right, :] = detector.templates[name][:, :, None]
+                self.assertEqual(detector.identify(frame), state)
+
+    def test_reward_button_works_across_different_event_art(self):
+        detector = RuinsDetector(None)
+        for color in ((65, 110, 230), (188, 63, 100), (115, 200, 75)):
+            with self.subTest(color=color):
+                frame = np.zeros((960, 432, 3), np.uint8)
+                frame[260:560, :] = color
+                for name in ("reward_floor", "reward_accept"):
+                    left, top, right, bottom = TEMPLATE_REGIONS[name]
+                    frame[top:bottom, left:right, :] = detector.templates[name][:, :, None]
+                scene = detector.read(frame, detector.identify(frame))
+                self.assertEqual(Expedition(20).step(scene, 10), (Move("dismiss"), ""))
+
+    def test_chained_reward_controls_can_be_dismissed_without_charging_again(self):
+        run = Expedition(20)
+        run.record(Move("advance", 1), advance(), 10)
+        claim = Scene("reward_accept")
+        self.assertEqual(run.step(claim, 13), (Move("dismiss"), ""))
+        run.record(Move("dismiss"), claim, 13)
+        self.assertEqual(run.step(Scene("reward"), 15), (Move("dismiss"), ""))
+        self.assertEqual(run.spent, 1)
+
+
+class OddsImageTests(unittest.TestCase):
+    def setUp(self):
+        self.detector = RuinsDetector(Mock())
+
+    def fixture(self, color):
+        file = Path(__file__).parent / "assets" / f"ruins-odds-{color}.png"
+        return cv2.imdecode(np.frombuffer(file.read_bytes(), dtype=np.uint8), cv2.IMREAD_COLOR)
+
+    def test_game_panel_and_friend_bonus_reference(self):
+        odds = self.detector.odds_glyphs
+        self.assertEqual(odds.read_color(self.fixture("red")), "20%+5%")
+        self.assertEqual(odds.read_color(self.fixture("green")), "90%+5%")
+
+    def test_original_frame_adds_a_filtered_ocr_read_and_template_confirmation(self):
+        raw = np.zeros((2400, 1080, 3), np.uint8)
+        native_crop(raw, (280, 846, 393, 870))[:] = self.fixture("red")
+        frame = self.detector.canvas(raw)
+        self.detector.ocr.read.return_value = ["探险第17层", "20%+5%", "20%", "20% + 5", ""]
+        scene = self.detector.read(frame, "encounter", raw=raw)
+        self.assertEqual((scene.floor, scene.base_chance, scene.bonus, scene.chance), (17, 20, 5, 25))
+        (_, native_ocr), (_, canvas_ocr) = self.detector.ocr.read.call_args.args[0][1:3]
+        self.assertEqual(native_ocr.ndim, 2)
+        self.assertGreater(native_ocr.shape[1], 2 * canvas_ocr.shape[1])
+
+    def test_template_disagreement_and_incomplete_bonus_wait_for_another_frame(self):
+        self.assertEqual(verified_probability(("29%", "29%"), "30%"), (None, 0))
+        self.assertEqual(verified_probability(("25%", "25%+"), "25%"), (None, 0))
+        self.assertEqual(verified_probability(("", "25%+5"), "25%+5%"), (None, 0))
+        self.assertEqual(verified_probability(("90%", ""), None), (90, 0))
+
+    def test_offline_odds_images_cover_threshold_and_all_bonus_values(self):
+        for text, action in (("29%", "retreat"), ("30%", "battle"), ("31%", "battle"), ("67%", "battle"),
+                             ("24%+5%", "retreat"), ("25%+5%", "battle"), ("22%+8%", "battle"),
+                             ("21%+8%", "retreat"), ("20%+10%", "battle"), ("19%+10%", "retreat")):
+            with self.subTest(text=text):
+                odds = self.detector.odds_glyphs
+                # Render synthetic rows from the captured game font at gameplay size.
+                row = np.zeros((60, 300, 3), np.uint8)
+                offset = 7
+                color = (45, 215, 100) if action == "battle" else (20, 105, 250)
+                for char in text:
+                    glyph = odds.glyphs[0, SYMBOLS.index(char)].astype(np.uint8)
+                    left, top, width, height = cv2.boundingRect(glyph)
+                    height_out = 16 if char == "+" else 37
+                    width_out = max(1, round(width * height_out / height))
+                    ink = cv2.resize(glyph[top:top + height, left:left + width],
+                                     (width_out, height_out), interpolation=cv2.INTER_NEAREST)
+                    row[47 - height_out:47, offset:offset + width_out][ink != 0] = color
+                    offset += width_out + 7
+                self.assertEqual(odds.read_color(row), text)
+                result = verified_probability((text,), odds.read_color(row))
+                self.assertEqual(Expedition(20).step(encounter(*result), 10), (Move(action), ""))
+
+
+class RuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.device = Mock()
+        self.device.dimensions.return_value = (1080, 2400)
+        self.device.foreground.return_value = True
+        self.runtime = RuinsRuntime(self.device, Expedition(10))
+        self.runtime.active = True
+        self.runtime.cancel.clear()
+        self.runtime.size = (1080, 2400)
+        self.runtime.stream = Mock()
+        self.runtime.stream.latest = VideoFrame(None, 100, 10)
+        self.runtime._capture = Mock(return_value=VideoFrame(None, 100, 11))
+        self.detector = Mock()
+        self.detector.identify.return_value = "encounter"
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_observation_never_sends_a_touch(self, _):
+        self.runtime.observe = True
+        self.runtime._send(Move("battle"), encounter(30), self.detector)
+        self.device.tap.assert_not_called()
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_changed_bonus_rechecks_before_touch(self, _):
+        self.detector.read.return_value = encounter(25, 0)
+        self.runtime._send(Move("battle"), encounter(25, 5), self.detector)
+        self.device.tap.assert_not_called()
+        self.assertTrue(self.runtime.active)
+        self.assertIn("重新识别", self.runtime.reason)
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_pause_keeps_budget_and_cancels_touch(self, _):
+        self.runtime.expedition.record(Move("advance", 1), advance(), 99)
+        self.runtime.command("pause")
+        self.runtime._commands(None)
+        self.runtime._send(Move("battle"), encounter(30), self.detector)
+        self.device.tap.assert_not_called()
+        self.assertEqual(self.runtime.expedition.spent, 1)
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_stale_video_falls_back_to_a_fresh_capture(self, _):
+        self.detector.read.return_value = encounter(30)
+        self.device.tap.side_effect = lambda point, cancelled, guard: guard() and not cancelled()
+        self.runtime.stream.latest = VideoFrame(None, 98, 10)
+        self.runtime._send(Move("battle"), encounter(30), self.detector)
+        self.assertEqual(self.runtime.expedition.pending.move, Move("battle"))
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_background_game_waits_without_touch(self, _):
+        self.device.foreground.return_value = False
+        self.runtime._send(Move("battle"), encounter(30), self.detector)
+        self.device.tap.assert_not_called()
+        self.assertTrue(self.runtime.active)
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_connection_failure_during_guard_keeps_budget(self, _):
+        source = advance()
+        self.detector.identify.return_value = source.state
+        self.detector.read.return_value = source
+        self.device.foreground.side_effect = [True, OSError("offline")]
+        self.device.tap.side_effect = lambda point, cancelled, guard: guard()
+        with self.assertRaises(OSError):
+            self.runtime._send(Move("advance", 1), source, self.detector)
+        self.assertEqual(self.runtime.expedition.spent, 0)
+        self.assertIsNone(self.runtime.expedition.pending)
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_dispatched_paid_click_timeout_is_rechecked_without_resending(self, _):
+        source = advance()
+        self.detector.identify.return_value = source.state
+        self.detector.read.return_value = source
+
+        def fail_after_guard(point, cancelled, guard):
+            self.assertTrue(guard())
+            raise OSError("input timeout")
+
+        self.device.tap.side_effect = fail_after_guard
+        with self.assertRaises(OSError):
+            self.runtime._send(Move("advance", 1), source, self.detector)
+        self.runtime._progress(source, 111, self.detector)
+        self.device.tap.assert_called_once()
+        self.assertEqual(self.runtime.expedition.spent, 1)
+        self.assertTrue(self.runtime.active)
+        self.assertIn("尚未确认", self.runtime.reason)
+
+    def test_unreadable_screen_recovers_and_budget_stop_still_applies(self):
+        with patch.object(self.runtime, "_send") as send:
+            self.runtime._progress(advance(balance=None), 110, self.detector)
+            self.runtime._progress(None, 125, self.detector)
+            send.assert_not_called()
+            self.assertTrue(self.runtime.active)
+            source = advance()
+            self.runtime._progress(source, 126, self.detector)
+            send.assert_called_once_with(Move("advance", 1), source, self.detector)
+            self.runtime.expedition.spent = 10
+            self.runtime._progress(source, 127, self.detector)
+            self.assertFalse(self.runtime.active)
+            self.assertIn("预算", self.runtime.reason)
+
+    def test_reconnect_preserves_progress_and_respects_f9(self):
+        for manual_pause in (False, True):
+            with self.subTest(manual_pause=manual_pause):
+                runtime = RuinsRuntime(self.device, Expedition(10))
+                runtime.active = True
+                runtime.cancel.clear()
+                runtime.expedition.record(Move("advance", 1), advance(), 99)
+                pending = runtime.expedition.pending
+
+                def first_attempt(detector):
+                    if manual_pause:
+                        runtime.command("pause")
+                    raise OSError("device offline")
+
+                def second_attempt(detector):
+                    self.assertIs(runtime.expedition.pending, pending)
+                    self.assertEqual(runtime.expedition.spent, 1)
+                    self.assertEqual(runtime.active, not manual_pause)
+                    runtime.stop.set()
+
+                with patch.object(runtime, "_connect") as connect:
+                    connect.side_effect = lambda detector: (
+                        first_attempt(detector) if connect.call_count == 1 else second_attempt(detector)
+                    )
+                    runtime.run()
+                    self.assertEqual(connect.call_count, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

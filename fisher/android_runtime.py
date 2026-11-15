@@ -1,0 +1,253 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Cancellable fishing loop; input stays bound to one emulator and the game."""
+from collections import deque
+from dataclasses import dataclass
+import queue
+import threading
+import time
+
+from toolbox.video import VideoStream
+from .android import AndroidDetector
+from .config import ROOT, DEFAULTS, validate_config
+from .controller import Controller, Decision
+from .vision import LABELS
+
+
+def android_config(**overrides):
+    cfg = dict(DEFAULTS, continuous_fishing=False, max_casts=20,
+               input_latency_ms=60, adaptive_latency=False, max_session_minutes=60)
+    cfg.update(overrides)
+    return validate_config(cfg)
+
+
+@dataclass
+class FishingProgress:
+    casts: int = 0
+    results: int = 0
+    rounds: int = 0
+    elapsed: float = 0.0
+
+    def clear(self):
+        self.casts = self.results = self.rounds = 0
+        self.elapsed = 0.0
+
+
+class AndroidRuntime:
+    def __init__(self, device, cfg, video_delay_ms=60, progress=None):
+        self.device, self.cfg = device, dict(cfg)
+        if not 0 <= video_delay_ms <= 250:
+            raise ValueError("画面延迟应为 0～250 毫秒。")
+        self.video_delay = video_delay_ms/1000
+        self.stop = threading.Event()
+        self.cancel = threading.Event()
+        self.cancel.set()
+        self.commands = queue.Queue()
+        self.messages = queue.Queue(maxsize=8)
+        self.thread = threading.Thread(target=self.run, name="fishing-controller", daemon=True)
+        self.active = False
+        self.reason = "正在连接模拟器…"
+        self.scene = None
+        self.frame = None
+        self.pending = None
+        self.stream = None
+        self.focus = (False, 0.0)
+        self.focus_thread = None
+        self.actions = deque(maxlen=100)
+        self.controller = Controller(self.cfg)
+        self.size = None
+        self.progress = progress if progress is not None else FishingProgress()
+        self.active_since = None
+        self.restore_counters()
+        self.completed_rounds = self.progress.rounds
+        self.open_round = False
+
+    def restore_counters(self):
+        self.controller.cast_count = self.progress.casts
+        self.controller.result_count = self.progress.results
+
+    def command(self, name, value=None):
+        if name in ("pause", "disconnect"):
+            self.cancel.set()  # Immediate: do not wait for the worker queue.
+        if name == "disconnect":
+            self.stop.set()
+        self.commands.put((name, value))
+
+    def emit(self, kind, value):
+        if self.messages.full():
+            try:
+                self.messages.get_nowait()
+            except queue.Empty:
+                pass
+        self.messages.put_nowait((kind, value))
+
+    def pause(self, reason):
+        if self.active_since is not None:
+            if not self.cfg["dry_run"]:
+                self.progress.casts = self.controller.cast_count
+                self.progress.results = self.controller.result_count
+                self.progress.rounds = self.completed_rounds
+                self.progress.elapsed += time.perf_counter() - self.active_since
+            self.active_since = None
+        self.active = False
+        self.cancel.set()
+        self.pending = None
+        self.reason = reason
+        self.emit("notice", reason)
+
+    def focus_ok(self, now=None):
+        now = time.perf_counter() if now is None else now
+        good, checked = self.focus
+        return good and 0 <= now-checked <= .4
+
+    def _watch_focus(self):
+        while not self.stop.is_set():
+            try:
+                good = self.device.foreground()
+            except OSError:
+                good = False
+            self.focus = (good, time.perf_counter())
+            self.stop.wait(.12)
+
+    def _commands(self, now):
+        while not self.commands.empty():
+            name, value = self.commands.get_nowait()
+            if name == "pause":
+                self.pause("已暂停")
+            elif name == "new" and not self.active and not self.stop.is_set():
+                self.progress.clear()
+                self.restore_counters()
+                self.completed_rounds = 0
+                self.open_round = False
+                self.reason = "已新建钓鱼轮次，按 F8 开始。"
+            elif name == "start" and not self.stop.is_set():
+                if not self.focus_ok(now):
+                    self.pause("请在模拟器中打开塔塔冒险队，再点开始。")
+                elif self.scene is None or self.scene.observation.state == "UNKNOWN":
+                    self.pause("请进入钓鱼界面，等识别成功后再点开始。")
+                elif self.frame is None or now-self.frame.received_at > .35:
+                    self.pause("画面尚未就绪，请稍后再试。")
+                elif not self.active:
+                    if value is not None:
+                        self.cfg, delay_ms = value
+                        self.video_delay = delay_ms / 1000
+                        self.controller = Controller(self.cfg)
+                    self.controller.reset(now - self.progress.elapsed)
+                    self.restore_counters()
+                    self.completed_rounds = self.progress.rounds
+                    self.active_since = now
+                    self.open_round = False
+                    self.pending = None
+                    self.cancel.clear()
+                    self.active = True
+                    self.reason = "仅观察，不点击" if self.cfg["dry_run"] else "自动钓鱼运行中"
+                    self.emit("notice", self.reason)
+
+    def guard(self):
+        now = time.perf_counter()
+        return (self.active and not self.cancel.is_set() and not self.stop.is_set()
+                and self.focus_ok(now) and self.scene is not None
+                and self.scene.observation.state != "UNKNOWN"
+                and self.frame is not None and 0 <= now-self.frame.received_at < .35)
+
+    def dispatch(self, decision):
+        if self.cfg["dry_run"] or not self.guard():
+            self.pending = None
+            return False
+        now = time.perf_counter()
+        if decision.send_at is not None and now < decision.send_at:
+            self.pending = decision
+            return False
+        if decision.valid_until is not None and now > decision.valid_until:
+            self.pending = None  # A new frame must confirm the next opportunity.
+            return False
+        expected = {"CAST": "IDLE", "HOOK": "BITE", "HIT": "TIMING", "CLOSE": "RESULT"}
+        if self.scene.observation.state != expected.get(decision.action):
+            self.pending = None
+            return False
+        point = self.scene.tap_point(decision.action, self.size)
+        def guard():
+            return self.guard() and (decision.valid_until is None or time.perf_counter() <= decision.valid_until)
+        sent = self.device.tap(point, lambda: self.cancel.is_set() or self.stop.is_set(), guard)
+        self.pending = None
+        if sent:
+            # Commit from request time: the configured input latency covers ADB transport.
+            self.controller.commit(decision.action, now)
+            if decision.action == "CAST":
+                self.open_round = True
+            elapsed = (time.perf_counter()-now)*1000
+            self.actions.append((decision.action, round(elapsed, 1)))
+            self.emit("action", {"action": decision.action, "ms": elapsed,
+                                 "casts": self.controller.cast_count, "results": self.controller.result_count})
+        return sent
+
+    def run(self):
+        last_number = -1
+        last_detect = last_ui = 0.0
+        samples = deque(maxlen=20)
+        decision = Decision()
+        try:
+            self.size = self.device.dimensions()
+            detector = AndroidDetector(ROOT/"assets/templates", self.cfg["template_threshold"])
+            self.stream = VideoStream(self.device, self.size)
+            self.stream.start()
+            self.focus_thread = threading.Thread(target=self._watch_focus, name="game-focus", daemon=True)
+            self.focus_thread.start()
+            self.reason = "已连接 · 仅预览；点开始后才会操作"
+            self.emit("notice", self.reason)
+            connected_at = time.perf_counter()
+            while not self.stop.is_set():
+                now = time.perf_counter()
+                self._commands(now)
+                if self.stream.error:
+                    raise OSError(self.stream.error)
+                latest = self.stream.latest
+                if latest is None:
+                    if now-connected_at > 10:
+                        raise OSError("未收到模拟器画面，请关闭其他录屏后重新连接。")
+                    self.stop.wait(.01)
+                    continue
+                if self.active and (not self.focus_ok(now) or now-latest.received_at > .35):
+                    self.pause("游戏已切出或画面中断，已暂停。")
+                if self.pending is not None and self.active:
+                    self.dispatch(self.pending)
+                if latest.number != last_number and now-last_detect >= .075:
+                    self.frame = latest
+                    self.scene = detector.detect(latest.image)
+                    last_number, last_detect = latest.number, now
+                    samples.append(now)
+                    self.pending = None  # Unknown/changed states always invalidate an old plan.
+                    frame_time = latest.received_at-self.video_delay
+                    decision = (self.controller.step(self.scene.observation, frame_time, time.perf_counter())
+                                if self.active else Decision(reason=self.reason))
+                    if decision.pause:
+                        reason = decision.reason.replace("空格映射", "触摸位置和延迟设置").replace("按键", "点击")
+                        self.pause(reason)
+                    if (self.open_round and self.controller.state == "IDLE"
+                            and self.scene.observation.state == "IDLE"
+                            and self.controller.pending_ack is None):
+                        self.completed_rounds += 1
+                        self.open_round = False
+                    if decision.action and self.active:
+                        self.dispatch(decision)
+                    if now-last_ui >= .2:
+                        fps = (len(samples)-1)/(samples[-1]-samples[0]) if len(samples)>1 else 0
+                        self.emit("frame", {"image": latest.image, "scene": self.scene,
+                                  "state": LABELS[self.scene.observation.state], "active": self.active,
+                                  "reason": decision.reason if self.active else self.reason,
+                                  "fps": fps, "casts": self.controller.cast_count,
+                                  "results": self.controller.result_count,
+                                  "rounds": self.completed_rounds,
+                                  "confidence": self.scene.observation.confidence})
+                        last_ui = now
+                self.stop.wait(.005)
+        except Exception as exc:
+            self.pause(str(exc))
+            self.emit("error", str(exc))
+        finally:
+            self.pause(self.reason)
+            self.stop.set()
+            if self.stream:
+                self.stream.close()
+            if self.focus_thread:
+                self.focus_thread.join(timeout=4)
+            self.emit("finished", self.reason)

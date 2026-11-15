@@ -1,0 +1,192 @@
+# SPDX-License-Identifier: GPL-3.0-only
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
+
+from fisher.android import Scene
+from fisher.android_runtime import AndroidRuntime, FishingProgress, android_config
+from fisher.vision import Observation
+from hunt.session import Ledger, Pending, Session
+from toolbox.android import AdbDevice, InputGate, PACKAGE
+from toolbox.local import DEFAULTS, load_settings, read_json, write_json
+from toolbox.modes import Coordinator, DeviceChoice, Status
+from toolbox.video import VideoFrame
+
+
+class FakeMode:
+    def __init__(self, mode, choice, observe, values, saved, data):
+        self.mode, self.observe, self.saved = mode, observe, saved
+        self.thread = Mock()
+        self.thread.is_alive.return_value = True
+        self.gate = InputGate()
+        self.starts = 0
+
+    def close(self):
+        self.pause()
+
+    def status(self):
+        return Status()
+
+    def start(self, values):
+        self.starts += 1
+        self.gate.set(not self.observe)
+
+    def pause(self):
+        self.gate.set(False)
+
+
+class Switching(unittest.TestCase):
+    def setUp(self):
+        self.controller = Coordinator(Path("data"), FakeMode)
+        self.device = DeviceChoice(sys.executable, "emulator-5554", "Pixel")
+
+    def test_rapid_switch_stops_previous_mode_and_requires_new_start(self):
+        controller = self.controller
+        controller.select("fish", self.device, False)
+        controller.poll(DEFAULTS)
+        fish = controller.current
+        controller.start({})
+        fish.saved.fish.casts = 4
+        self.assertTrue(fish.gate.enabled)
+        controller.select("ruins", self.device, False)
+        self.assertFalse(fish.gate.enabled)
+        controller.select("rally", self.device, False)
+        controller.poll(DEFAULTS)
+        self.assertIsNone(controller.current)
+        self.assertIn("未就绪", controller.start({}))
+        fish.thread.is_alive.return_value = False
+        controller.poll(DEFAULTS)
+        self.assertEqual(controller.current.mode, "rally")
+        self.assertEqual(controller.current.starts, 0)
+        self.assertIs(controller.current.saved, fish.saved)
+        self.assertEqual(controller.current.saved.fish.casts, 4)
+        controller.start({})
+        self.assertTrue(controller.current.gate.enabled)
+        controller.pause()
+        self.assertFalse(controller.current.gate.enabled)
+
+    def test_observation_never_enables_input_and_devices_have_own_counters(self):
+        controller = self.controller
+        controller.select("fish", self.device, True)
+        controller.poll(DEFAULTS)
+        first = controller.current
+        controller.start({})
+        self.assertFalse(first.gate.enabled)
+        first.saved.fish.casts = 3
+        first.thread.is_alive.return_value = False
+        other = DeviceChoice(sys.executable, "emulator-5554", "Other_Pixel")
+        controller.select("fish", other, False)
+        controller.poll(DEFAULTS)
+        self.assertEqual(controller.current.saved.fish.casts, 0)
+
+
+class InputSafety(unittest.TestCase):
+    @patch("toolbox.android.subprocess.Popen")
+    def test_pause_revokes_all_shared_input_methods(self, popen):
+        gate = InputGate()
+        device = AdbDevice(sys.executable, "emulator-5554", gate)
+        device.resolve_activity = Mock(return_value=f"{PACKAGE}/.Main")
+        device.focused_app = Mock(return_value="launcher")
+        device.launcher_package = "launcher"
+        device.game_running = Mock(return_value=False)
+        yes, no = (lambda: True), (lambda: False)
+        self.assertFalse(device.tap((1, 2), no, yes))
+        self.assertFalse(device.swipe((1, 2), (3, 4), no, yes))
+        self.assertFalse(device.launch_game(no))
+        popen.assert_not_called()
+        gate.set(True)
+        popen.return_value.wait.return_value = 0
+        self.assertTrue(device.tap((1, 2), no, yes))
+        self.assertEqual(popen.call_args.args[0][1:3], ["-s", "emulator-5554"])
+        gate.set(False)
+        self.assertFalse(device.launch_game(no))
+        self.assertEqual(popen.call_count, 1)
+
+    @patch("toolbox.android.subprocess.Popen")
+    def test_recheck_live_permission_after_frame_guard(self, popen):
+        gate = InputGate()
+        gate.set(True)
+        device = AdbDevice(sys.executable, "emulator-5554", gate)
+
+        def switch_during_frame_check():
+            gate.set(False)
+            return True
+
+        self.assertFalse(device.tap((1, 2), lambda: False, switch_during_frame_check))
+        popen.assert_not_called()
+
+
+class Migration(unittest.TestCase):
+    def test_imports_settings_and_paid_reservation_once(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            old = root / "tt_hunt/data"
+            target = root / "local"
+            write_json(root / "tt_fish/data/android-settings.json",
+                       {"adb": sys.executable, "serial": "emulator-5554", "max_casts": 44,
+                        "video_delay": 72, "token": "ignore me"})
+            write_json(root / "tt_fish/data/ruins-settings.json",
+                       {"budget": None, "retreat_below": 35})
+            write_json(old / "settings.json", {"budget": "1200", "stock": "6"})
+            ledger = Session("emulator-5554/Pixel", budget=1200, stock_goal=6,
+                             spent=200, room=200, room_spent=200,
+                             pending=Pending("shot", 10000, 200))
+            Ledger(old / "session.json").save(ledger)
+            before = (old / "session.json").read_bytes()
+            (old / "templates").mkdir()
+            (old / "templates/button.png").write_bytes(b"local template")
+            (old / "private.png").write_bytes(b"local screenshot")
+            write_json(old / "profile.json",
+                       {"templates": {"button": {"file": "templates/button.png"}}})
+            settings, notices = load_settings(target, root)
+            self.assertFalse(notices)
+            self.assertEqual(settings["fish"]["max_casts"], 44)
+            self.assertNotIn("token", settings["fish"])
+            self.assertEqual(settings["ruins"], {"budget": None, "retreat_below": 35})
+            self.assertEqual(settings["hunt"], {"budget": 1200, "stock": 6})
+            self.assertEqual(Ledger(target / "hunt/session.json").load(), ledger)
+            self.assertEqual((target / "hunt/templates/button.png").read_bytes(), b"local template")
+            self.assertFalse((target / "hunt/private.png").exists())
+            ledger.pending = None
+            ledger.spent = 400
+            Ledger(target / "hunt/session.json").save(ledger)
+            load_settings(target, root)
+            self.assertEqual(Ledger(target / "hunt/session.json").load().spent, 400)
+            self.assertEqual((old / "session.json").read_bytes(), before)
+            self.assertEqual(read_json(target / "settings.json"), settings)
+
+    def test_profile_import_rejects_template_outside_legacy_data(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            old = root / "tt_hunt/data"
+            write_json(old / "profile.json", {"templates": {"external": {"file": "../secret.png"}}})
+            (old.parent / "secret.png").write_bytes(b"outside")
+            _, notices = load_settings(root / "local", root)
+            self.assertTrue(notices)
+            self.assertFalse((root / "local/hunt/profile.json").exists())
+
+
+class FishResume(unittest.TestCase):
+    def test_resumes_budget_and_active_time_with_fresh_scene(self):
+        progress = FishingProgress(casts=4, results=3, rounds=2, elapsed=54)
+        runtime = AndroidRuntime(Mock(), android_config(), progress=progress)
+        screen = np.zeros((30, 30, 3), np.uint8)
+        runtime.scene = Scene(Observation("IDLE", .99), screen, 0, 598)
+        runtime.frame = VideoFrame(screen, 100, 1)
+        runtime.focus = (True, 100)
+        runtime.command("start")
+        runtime._commands(100)
+        self.assertTrue(runtime.active)
+        self.assertEqual(runtime.controller.cast_count, 4)
+        self.assertEqual(runtime.controller.started, 46)
+        self.assertEqual(runtime.completed_rounds, 2)
+        with patch("fisher.android_runtime.time.perf_counter", return_value=110):
+            runtime.pause("paused")
+        self.assertEqual(progress.elapsed, 64)
+        runtime.command("new")
+        runtime._commands(111)
+        self.assertEqual(progress, FishingProgress())

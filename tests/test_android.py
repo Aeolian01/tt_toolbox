@@ -1,0 +1,173 @@
+# SPDX-License-Identifier: GPL-3.0-only
+import sys
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+from fisher.android import AndroidDetector, Scene
+from fisher.android_runtime import AndroidRuntime, android_config
+from fisher.config import ROOT
+from fisher.controller import Decision
+from fisher.vision import Observation
+from fixtures import make_frame
+from toolbox.android import AdbDevice, focused_package, PACKAGE
+from toolbox.video import VideoFrame
+
+
+class AndroidLayoutTests(unittest.TestCase):
+    def setUp(self):
+        self.detector = AndroidDetector(ROOT/"assets/templates")
+
+    def test_tall_phone_keeps_controls_at_original_scale(self):
+        for state in ("IDLE", "WAIT", "BITE", "TIMING"):
+            with self.subTest(state=state):
+                frame = np.concatenate((np.zeros((149, 336, 3), np.uint8), make_frame(state)))
+                scene = self.detector.detect(frame)
+                self.assertEqual(scene.observation.state, state)
+                self.assertEqual(scene.offset, 149)
+                self.assertEqual(scene.tap_point("CAST", (1080, 2400)), (534, 2053))
+
+    def test_centered_claim_dialog_uses_its_own_touch_coordinates(self):
+        padding = np.zeros((74, 336, 3), np.uint8)
+        scene = self.detector.detect(np.concatenate((padding, make_frame("CLAIM"), padding)))
+        self.assertEqual(scene.observation.state, "RESULT")
+        self.assertEqual(scene.observation.variant, "claim")
+        self.assertEqual(scene.offset, 74)
+        self.assertEqual(scene.tap_point("CLOSE", (336, 746)), (166, 601))
+
+    def test_wrong_aspect_and_blank_screen_do_not_enable_actions(self):
+        self.assertEqual(self.detector.detect(np.zeros((747, 336, 3), np.uint8)).observation.state, "UNKNOWN")
+        with self.assertRaises(ValueError):
+            self.detector.detect(np.zeros((336, 747, 3), np.uint8))
+
+    def test_centered_idle_is_not_a_fishing_screen(self):
+        padding = np.zeros((74, 336, 3), np.uint8)
+        self.assertEqual(self.detector.detect(np.concatenate((padding, make_frame("IDLE"), padding))).observation.state, "UNKNOWN")
+
+    def test_offset_record_dialog_is_located_and_still_requires_scene_checks(self):
+        for offset in (25, 102, 128):
+            frame = np.concatenate((np.zeros((offset, 336, 3), np.uint8), make_frame("RESULT"),
+                                    np.zeros((149-offset, 336, 3), np.uint8)))
+            self.assertEqual(self.detector.detect(frame).observation.state, "RESULT")
+        frame[:] = 0
+        # An isolated weight icon on an unrelated screen must not close anything.
+        from fisher.vision import read_image
+        frame[467:490, 104:122] = read_image(ROOT/"assets/templates/weight.png")
+        self.assertEqual(self.detector.detect(frame).observation.state, "UNKNOWN")
+
+    def test_claim_title_and_button_can_have_different_vertical_anchors(self):
+        from fisher.vision import read_image
+        frame = np.full((747, 336, 3), 15, np.uint8)
+        frame[656:697, 96:242] = (30, 210, 135)
+        frame[664:688, 130:166] = read_image(ROOT/"assets/templates/claim_button.png")
+        frame[178:220, 88:248] = read_image(ROOT/"assets/templates/claim_title.png")
+        scene = self.detector.detect(frame)
+        self.assertEqual(scene.observation.variant, "claim")
+        self.assertEqual(scene.tap_point("CLOSE", (336, 747)), (166, 676))
+        frame[178:220, 88:248] = 15
+        self.assertEqual(self.detector.detect(frame).observation.state, "UNKNOWN")
+
+
+class AndroidTransportTests(unittest.TestCase):
+    def test_focus_must_be_current_game_window_not_background_activity(self):
+        self.assertEqual(focused_package(f"mCurrentFocus=Window{{abcd u0 {PACKAGE}/.MainActivity}}"), PACKAGE)
+        self.assertIsNone(focused_package(f"mFocusedApp=ActivityRecord{{abc u0 {PACKAGE}/.Main}}"))
+        self.assertNotEqual(focused_package("mCurrentFocus=Window{abc u0 com.android.permissioncontroller/.Grant}"), PACKAGE)
+        self.assertIsNone(focused_package("mCurrentFocus=null"))
+
+    def test_only_explicit_emulator_serials_allowed(self):
+        for serial in ("", "-d", "emulator-5554;echo", "physicalphone"):
+            with self.subTest(serial=serial), self.assertRaises(ValueError):
+                AdbDevice(sys.executable, serial)
+
+    def test_cancel_prevents_touch_and_command_is_scoped_to_device(self):
+        device = AdbDevice(sys.executable, "emulator-5554")
+        with patch.object(device, "run") as run:
+            self.assertFalse(device.tap((20, 30), lambda: True, lambda: True))
+            self.assertFalse(device.tap((20, 30), lambda: False, lambda: False))
+            run.assert_not_called()
+            self.assertTrue(device.tap((20, 30), lambda: False, lambda: True))
+            run.assert_called_once_with("shell", "cmd", "input", "touchscreen", "tap", 20, 30, timeout=2)
+
+
+class FakeDevice:
+    def __init__(self):
+        self.taps = []
+
+    def tap(self, point, cancelled, guard):
+        if cancelled() or not guard():
+            return False
+        self.taps.append(point)
+        return True
+
+
+class AndroidDispatchTests(unittest.TestCase):
+    def runtime(self, state="IDLE", dry=False):
+        runtime = AndroidRuntime(FakeDevice(), android_config(dry_run=dry))
+        runtime.active = True
+        runtime.cancel.clear()
+        runtime.focus = (True, 100)
+        runtime.size = (1080, 2400)
+        image = np.zeros((598, 336, 3), np.uint8)
+        runtime.frame = VideoFrame(image, 100, 1)
+        runtime.scene = Scene(Observation(state, .99), image, 149, 747)
+        runtime.controller.reset(100)
+        return runtime
+
+    @patch("fisher.android_runtime.time.perf_counter", return_value=100)
+    def test_valid_cast_commits_once(self, _):
+        r = self.runtime()
+        self.assertTrue(r.dispatch(Decision("CAST")))
+        self.assertEqual(r.controller.cast_count, 1)
+        self.assertEqual(len(r.device.taps), 1)
+
+    @patch("fisher.android_runtime.time.perf_counter", return_value=100)
+    def test_observation_mode_never_clicks(self, _):
+        r = self.runtime(dry=True)
+        self.assertFalse(r.dispatch(Decision("CAST")))
+        self.assertFalse(r.device.taps)
+
+    @patch("fisher.android_runtime.time.perf_counter", return_value=100)
+    def test_pause_disconnect_focus_loss_stale_frame_and_unknown_cancel_plan(self, _):
+        for condition in ("pause", "disconnect", "focus", "stale", "unknown", "changed"):
+            with self.subTest(condition=condition):
+                r = self.runtime("TIMING")
+                r.pending = Decision("HIT", send_at=100)
+                if condition in ("pause", "disconnect"):
+                    r.command(condition)
+                elif condition == "focus":
+                    r.focus = (False, 100)
+                elif condition == "stale":
+                    r.frame = VideoFrame(r.frame.image, 99, 1)
+                elif condition == "unknown":
+                    r.scene.observation = Observation()
+                else:
+                    r.scene.observation = Observation("IDLE", 1)
+                self.assertFalse(r.dispatch(r.pending))
+                self.assertIsNone(r.pending)
+                self.assertFalse(r.device.taps)
+
+    @patch("fisher.android_runtime.time.perf_counter", return_value=100)
+    def test_future_and_expired_hits_do_not_fire(self, _):
+        r = self.runtime("TIMING")
+        self.assertFalse(r.dispatch(Decision("HIT", send_at=100.2, valid_until=100.3)))
+        self.assertIsNotNone(r.pending)
+        self.assertFalse(r.dispatch(Decision("HIT", send_at=99.8, valid_until=99.9)))
+        self.assertIsNone(r.pending)
+        self.assertFalse(r.device.taps)
+
+    @patch("fisher.android_runtime.time.perf_counter", return_value=100)
+    def test_stale_focus_check_and_unrecognized_start_fail_closed(self, _):
+        r = self.runtime()
+        r.focus = (True, 99)
+        self.assertFalse(r.dispatch(Decision("CAST")))
+        r = self.runtime("UNKNOWN")
+        r.command("start")
+        r._commands(100)
+        self.assertFalse(r.active)
+        self.assertTrue(r.cancel.is_set())
+
+
+if __name__ == "__main__":
+    unittest.main()

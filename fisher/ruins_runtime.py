@@ -1,0 +1,251 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Connect the expedition controller to the selected Android Studio emulator."""
+from copy import deepcopy
+from dataclasses import dataclass
+import queue
+import threading
+import time
+
+import cv2
+import numpy as np
+
+from toolbox.video import VideoFrame, VideoStream
+from toolbox.ocr import WindowsOcr
+from .ruins import ACTION_LABELS, POINTS, SCREEN_SIZE, RuinsDetector, Scene
+
+MAX_FRAME_AGE = .55
+WAIT_FOR_GAME = "等待塔塔冒险队回到前台，画面确认后自动继续。"
+
+
+@dataclass(frozen=True)
+class Status:
+    image: np.ndarray | None
+    scene: Scene
+    active: bool
+    can_start: bool
+    reason: str
+    action: str
+    budget: int | None
+    spent: int
+    rounds: int
+
+
+class RuinsRuntime:
+    def __init__(self, device, expedition, observe=False):
+        self.device = device
+        self.expedition = expedition
+        self.observe = observe
+        self.stop = threading.Event()
+        self.cancel = threading.Event()
+        self.cancel.set()
+        self.commands = queue.SimpleQueue()
+        self.thread = threading.Thread(target=self.run, name="ruins-runtime", daemon=True)
+        self.stream = None
+        self.size = None
+        self.active = False
+        self.reason = "正在连接模拟器…"
+        self.last_action = ""
+        self.status = self.snapshot(None, Scene("unknown"))
+
+    def snapshot(self, image, scene, can_start=False):
+        return Status(image, scene, self.active, can_start, self.reason, self.last_action,
+                      self.expedition.budget, self.expedition.spent, self.expedition.rounds)
+
+    def command(self, name, value=None):
+        if name in ("pause", "disconnect"):
+            self.cancel.set()
+        if name == "disconnect":
+            self.stop.set()
+        self.commands.put((name, value))
+
+    def pause(self, reason):
+        self.cancel.set()
+        self.active = False
+        self.reason = reason
+
+    def _commands(self, stable):
+        while not self.commands.empty():
+            name, value = self.commands.get_nowait()
+            if name == "pause":
+                self.pause("已暂停")
+            elif name == "new" and not self.active:
+                if self.expedition.pending and (not stable or stable.state != "entrance"):
+                    self.reason = "上一操作仍待确认，请先在游戏里处理。"
+                else:
+                    self.expedition.reset(value)
+                    self.last_action = ""
+                    self.reason = "已新建运行，点开始后执行。"
+            elif name == "start":
+                if self.active or self.stop.is_set():
+                    continue
+                if not stable or not stable.ready:
+                    self.reason = "请确认遗迹阶段及画面中的数字后再开始。"
+                else:
+                    if isinstance(value, tuple):
+                        budget, threshold = value
+                        if budget is not None and budget < self.expedition.spent:
+                            self.reason = "火把预算不能低于本轮已用数量。"
+                            continue
+                        self.expedition.budget = budget
+                        self.expedition.set_retreat_threshold(threshold)
+                    elif value is not None:
+                        self.expedition.set_retreat_threshold(value)
+                    self.cancel.clear()
+                    self.active = True
+                    self.reason = "仅观察" if self.observe else "自动探险运行中"
+
+    @staticmethod
+    def fresh(frame):
+        return frame is not None and 0 <= time.perf_counter() - frame.received_at <= MAX_FRAME_AGE
+
+    def _live(self):
+        return self.active and not self.cancel.is_set() and not self.stop.is_set()
+
+    def _capture(self, number):
+        # A lossless capture preserves the small floor, balance and bonus glyphs.
+        image = self.device.screenshot(self.size)
+        return VideoFrame(image, time.perf_counter(), number)
+
+    def _send(self, move, scene, detector):
+        if self.observe or not self._live():
+            return
+        if self.device.dimensions() != self.size:
+            raise OSError("模拟器分辨率已变更。")
+        if not self.device.foreground():
+            self.reason = WAIT_FOR_GAME
+            return
+        frame = self._capture(-1)
+        canvas = detector.canvas(frame.image)
+        state = detector.identify(canvas)
+        if state != scene.state or detector.read(canvas, state, raw=frame.image) != scene:
+            self.reason = "点击前画面或读数变化，正在重新识别。"
+            return
+        x, y = POINTS[move.action]
+        width, height = self.size
+        point = (round(x * width / SCREEN_SIZE[0]), round(y * height / SCREEN_SIZE[1]))
+        checked = False
+
+        def guard():
+            nonlocal checked
+            newest = self.stream.latest
+            if not self.fresh(frame):
+                return False
+            if self.fresh(newest) and newest.received_at >= frame.received_at:
+                video_state = detector.identify(detector.canvas(newest.image))
+                if video_state not in (scene.state, "unknown", "wait"):
+                    return False
+            checked = self.device.foreground() and self.fresh(frame)
+            return checked
+
+        now = time.perf_counter()
+        try:
+            sent = self.device.tap(point, lambda: not self._live(), guard)
+        except OSError:
+            # A timed-out ADB command may already have reached Android.
+            if checked:
+                self.expedition.record(move, scene, now)
+            raise
+        if sent:
+            self.expedition.record(move, scene, now)
+            label = ACTION_LABELS[move.action]
+            self.last_action = f"{label} · 我方胜率 {scene.chance}%" if scene.chance is not None else label
+            self.reason = "等待画面确认上次点击。"
+        elif self._live():
+            self.reason = "点击条件暂未满足，正在重新核对画面。"
+
+    def _progress(self, stable, now, detector):
+        scene = stable or Scene("unknown")
+        expedition = deepcopy(self.expedition) if self.observe else self.expedition
+        move, reason = expedition.step(scene, now)
+        if reason:
+            if self.expedition.pending or not scene.ready:
+                self.reason = reason
+            else:
+                self.pause(reason)
+        elif move and self.observe:
+            self.reason = f"仅观察 · 建议{ACTION_LABELS[move.action]}"
+        elif move:
+            self._send(move, scene, detector)
+        elif self.expedition.pending:
+            self.reason = "等待画面确认上次点击。"
+        elif not scene.ready:
+            self.reason = "正在重新识别遗迹画面和数字。"
+        else:
+            self.reason = "仅观察" if self.observe else "自动探险运行中"
+
+    def _monitor(self, detector):
+        frame = None
+        scene = Scene("unknown")
+        stable = previous = None
+        last_sample = float("-inf")
+        self.reason = "正在恢复画面…" if self._live() else "已连接 · 点击开始后执行"
+        while not self.stop.is_set():
+            self._commands(stable)
+            if self.stream.error:
+                raise OSError("视频预览中断。")
+            if time.perf_counter() - last_sample >= .25:
+                frame = self._capture(0 if frame is None else frame.number + 1)
+                canvas = detector.canvas(frame.image)
+                scene = detector.read(canvas, detector.identify(canvas), raw=frame.image)
+                last_sample = time.perf_counter()
+                if self._live() and not self.device.foreground():
+                    stable = previous = None
+                    self.reason = WAIT_FOR_GAME
+                else:
+                    stable = scene if scene == previous else None
+                    previous = scene
+                    if self._live():
+                        self._progress(stable, last_sample, detector)
+                    elif stable and not self.observe:
+                        self.expedition.acknowledge(stable, last_sample)
+            latest = self.stream.latest
+            can_start = stable is not None and stable.ready and self.fresh(frame)
+            preview = latest.image if self.fresh(latest) else (frame.image if frame else None)
+            self.status = self.snapshot(preview, scene, can_start)
+            self.stop.wait(.035)
+
+    def _connect(self, detector):
+        self.size = self.device.dimensions()
+        if abs(self.size[0] / self.size[1] - SCREEN_SIZE[0] / SCREEN_SIZE[1]) > .008:
+            raise ValueError("请使用与 Pixel 8 相同的竖屏比例（1080×2400）。")
+        ocr = WindowsOcr()
+        try:
+            detector.ocr = ocr
+            self.stream = VideoStream(self.device, self.size)
+            self.stream.start()
+            self._monitor(detector)
+        finally:
+            try:
+                if self.stream is not None:
+                    self.stream.close()
+            finally:
+                self.stream = None
+                ocr.close()
+
+    def run(self):
+        unknown = Scene("unknown")
+        try:
+            detector = RuinsDetector(None)
+            delay = .5
+            while not self.stop.is_set():
+                started = time.perf_counter()
+                try:
+                    self._connect(detector)
+                except (OSError, ValueError, cv2.error) as exc:
+                    if time.perf_counter() - started >= 10:
+                        delay = .5
+                    detail = str(exc).removesuffix("，请重新连接。").removesuffix("，已停止操作。")
+                    self.reason = f"正在自动重连 · {detail}"
+                    deadline = time.perf_counter() + delay
+                    while not self.stop.is_set() and time.perf_counter() < deadline:
+                        self._commands(None)
+                        self.status = self.snapshot(self.status.image, unknown)
+                        self.stop.wait(min(.05, delay))
+                    delay = min(2 * delay, 5)
+        except (OSError, ValueError, cv2.error) as exc:
+            self.pause(str(exc))
+        finally:
+            self.stop.set()
+            self.cancel.set()
+            self.active = False
+            self.status = self.snapshot(self.status.image, self.status.scene)
