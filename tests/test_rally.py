@@ -7,7 +7,7 @@ import numpy as np
 
 from rally.runtime import Runtime
 from rally.session import Action, Session
-from rally.vision import Detector, Invite, Scene, button_status
+from rally.vision import ASSETS, Detector, Invite, Scene, button_status
 
 
 class VisionTests(unittest.TestCase):
@@ -20,6 +20,12 @@ class VisionTests(unittest.TestCase):
         template = self.detector.templates[name]
         h, w = template.shape
         self.frame[y:y + h, x:x + w] = template[:, :, None]
+
+    def place_color(self, name, x, y):
+        png = (ASSETS / f"{name}.png").read_bytes()
+        template = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+        h, w = template.shape[:2]
+        self.frame[y:y + h, x:x + w] = template
 
     def test_chat_finds_only_active_cards_and_requires_faction_anchors(self):
         self.place("chat-rally", 227, 555)
@@ -139,6 +145,61 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(self.detector.read(self.frame).kind, "applied")
         self.ocr.read.assert_not_called()
 
+    def test_list_recovers_the_free_participate_button_when_one_read_is_blank(self):
+        self.place("list-title", 78, 244)
+        self.place("list-close", 200, 920)
+        for start, captain_end in ((310, 155), (480, 166)):
+            self.frame[start:start + 132, 29:43] = 241
+            self.frame[start + 14:start + 26, 145:captain_end] = 255
+        self.place_color("list-participate", 280, 388)
+        self.frame[560:594, 283:389] = 143
+        self.ocr.read.return_value = ["参 与", "", "已参与", "已参与"]
+        before = self.detector.read(self.frame)
+        self.assertEqual(len(before.applied), 1)
+        self.assertEqual(len(before.invites), 1)
+        self.assertTrue(before.invites[0].can_submit)
+        action, _ = Session().step(before, 0)
+        self.assertEqual((action.kind, action.point), ("select", (336, 407)))
+        self.assertNotIn(action.invite.key, before.applied)
+        for conflict in ("查看", "购买", "参与 20"):
+            with self.subTest(conflict=conflict):
+                self.ocr.read.return_value[1] = conflict
+                result = self.detector.read(self.frame)
+                self.assertFalse(result.invites)
+                self.assertIn(action.invite.key, result.uncertain)
+        self.ocr.read.return_value[1] = ""
+        cv2.putText(self.frame, "20", (364, 413), cv2.FONT_HERSHEY_SIMPLEX,
+                    .45, (255, 255, 255), 1)
+        self.assertFalse(self.detector.read(self.frame).invites)
+
+    def test_result_requires_its_title_rank_and_green_confirm_button(self):
+        self.place("result-title", 129, 165)
+        self.place("result-rank", 28, 463)
+        self.place_color("result-confirm", 118, 760)
+        self.ocr.read.return_value = ["", "确 定"]
+        self.assertEqual(self.detector.read(self.frame),
+                         Scene("battle_result", close=(210, 790)))
+        self.ocr.read.return_value = ["确定", "确认"]
+        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+        self.ocr.read.return_value = ["", "确定"]
+        self.frame[165:221, 129:345] = 0
+        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+        self.place("result-title", 129, 165)
+        self.frame[463:486, 28:110] = 0
+        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+        self.frame[165:221, 129:345] = 0
+        self.ocr.read.reset_mock()
+        self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
+        self.ocr.read.assert_not_called()
+
+    def test_result_under_a_cover_or_loading_does_not_close(self):
+        self.place("result-title", 129, 165)
+        self.place("result-rank", 28, 463)
+        self.place("result-confirm", 118, 760)
+        self.ocr.read.return_value = ["确定", "确定"]
+        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+        self.ocr.read.assert_not_called()
+
     def test_home_requires_both_bottom_navigation_labels(self):
         self.place("home-gold", 190, 922)
         self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
@@ -246,6 +307,66 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(followup.invite, second)
         self.assertEqual(self.run.count, 0)
 
+    def test_uncertain_list_button_is_rechecked_before_swiping(self):
+        busy = Scene("list", close=(216, 936), viewport=(("row", 420),),
+                     uncertain=frozenset({"row"}))
+        self.assertIsNone(self.run.step(busy, 0)[0])
+        self.assertIsNone(self.run.step(busy, .5)[0])
+        ready = Scene("list", (Invite("row", (336, 420), True),),
+                      close=busy.close, viewport=busy.viewport)
+        self.assertEqual(self.run.step(ready, 1)[0].kind, "select")
+
+    def test_four_scrolls_without_a_selectable_rally_return_to_chat(self):
+        for index in range(5):
+            scene = Scene("list", close=(216, 936), viewport=(("row", 420 + index),))
+            action, _ = self.run.step(scene, index * 2)
+            if index < 4:
+                self.assertEqual(action.kind, "scroll_list")
+                self.run.record(action, index * 2)
+            else:
+                self.assertEqual(action.kind, "close_list")
+
+    def test_list_navigation_is_cancelled_if_a_button_becomes_selectable(self):
+        viewport = (("row", 420),)
+        empty = Scene("list", close=(216, 936), viewport=viewport)
+        ready = Scene("list", (Invite("row", (336, 420), True),),
+                      close=empty.close, viewport=viewport)
+        scroll, _ = self.run.step(empty, 0)
+        self.assertTrue(scroll.valid_for(empty))
+        self.assertFalse(scroll.valid_for(ready))
+        self.run.empty_scrolls = 4
+        close, _ = self.run.step(empty, 1)
+        self.assertTrue(close.valid_for(empty))
+        self.assertFalse(close.valid_for(ready))
+
+    def test_result_click_keeps_an_application_pending_and_waits_for_a_known_return(self):
+        row = Invite("list:row", (336, 420), True)
+        select = Action("select", "list", row.point, row)
+        self.run.record(select, 2)
+        self.run.count = 3
+        result = Scene("battle_result", close=(210, 790))
+        close, _ = self.run.step(result, 3)
+        self.assertEqual(close.kind, "dismiss_result")
+        self.run.record(close, 3)
+        self.assertIs(self.run.pending, select)
+        for scene in (result, Scene("unknown"), Scene("result_wait"), result):
+            self.assertIsNone(self.run.step(scene, 40)[0])
+            self.assertEqual(self.run.count, 3)
+        self.assertIsNone(self.run.step(Scene("list", (row,), close=(216, 936)), 41)[0])
+        self.assertIs(self.run.pending, select)
+        applied = Scene("list", applied=frozenset({row.key}), close=(216, 936))
+        self.run.step(applied, 42)
+        self.assertEqual(self.run.count, 4)
+
+    def test_result_from_a_manual_application_does_not_increment_the_counter(self):
+        result = Scene("battle_result", close=(210, 790))
+        action, _ = self.run.step(result, 1)
+        self.run.record(action, 1)
+        self.assertIsNone(self.run.step(result, 2)[0])
+        self.assertEqual(self.run.step(Scene("map"), 3)[0].kind, "open_chat")
+        self.assertEqual(self.run.step(result, 4)[0].kind, "dismiss_result")
+        self.assertEqual(self.run.count, 0)
+
 
 class GuardTests(unittest.TestCase):
     def test_stale_card_or_manual_pause_blocks_action(self):
@@ -272,6 +393,39 @@ class GuardTests(unittest.TestCase):
         runtime.enabled.set()
         self.assertFalse(runtime.send(Action("open_chat", "map", (403, 788)), Mock(), (1080, 2400)))
         device.tap.assert_not_called()
+
+    def test_result_click_is_rechecked_and_obeys_observe_or_pause(self):
+        device = Mock()
+        device.foreground.return_value = True
+        runtime = Runtime(device)
+        runtime.enabled.set()
+        runtime.capture = Mock()
+        clicks = []
+
+        def tap(point, cancelled, guard):
+            if cancelled() or not guard() or cancelled():
+                return False
+            clicks.append(point)
+            return True
+
+        device.tap.side_effect = tap
+        shown = Scene("battle_result", close=(210, 790))
+        action, _ = runtime.session.step(shown, 0)
+        detector = Mock()
+        for changed in (Scene("battle_result", close=(220, 790)),
+                        Scene("result_wait"), Scene("unknown")):
+            detector.read.return_value = changed
+            self.assertFalse(runtime.send(action, detector, (1080, 2400)))
+        detector.read.return_value = shown
+        runtime.observe = True
+        self.assertFalse(runtime.send(action, detector, (1080, 2400)))
+        runtime.observe = False
+        runtime.enabled.clear()
+        self.assertFalse(runtime.send(action, detector, (1080, 2400)))
+        self.assertEqual(clicks, [])
+        runtime.enabled.set()
+        self.assertTrue(runtime.send(action, detector, (1080, 2400)))
+        self.assertEqual(clicks, [(525, 1975)])
 
     def test_game_exit_on_launcher_recovers_with_a_retry_interval(self):
         device = Mock(launcher_package="android.home")

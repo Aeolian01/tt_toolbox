@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Recognize the conquest map, faction chat and a rally's application controls."""
+"""Recognize conquest navigation, rally buttons and the battle result dialog."""
 from dataclasses import dataclass
 from hashlib import blake2s
 from pathlib import Path
@@ -18,6 +18,13 @@ APPLIED_LABELS = frozenset(("申请中", "已申请", "已加入", "已参加", 
 LIST_APPLY_LABELS = frozenset(("参与", "申请", "申请参与"))
 LIST_LABELS = LIST_APPLY_LABELS | {"查看", "查看详情", "详情"}
 LIST_ANCHORS = {"list-title": (52, 185, 161, 375), "list-close": (172, 886, 260, 960)}
+RESULT_ANCHORS = {
+    "result-title": (38, 105, 404, 330),
+    "result-rank": (8, 340, 157, 607),
+    "result-confirm": (77, 632, 355, 916),
+}
+RESULT_SCALES = ((.88, .88), (.94, .94), (1, 1), (1.06, 1.06), (1.12, 1.12),
+                 (1, .94), (1, 1.06))
 ANCHORS = {
     "home-gold": (180, 905, 253, 960),
     "home-play": (96, 906, 167, 960),
@@ -46,6 +53,7 @@ class Scene:
     applied: frozenset[str] = frozenset()
     close: tuple[int, int] | None = None
     viewport: tuple[tuple[str, int], ...] = ()
+    uncertain: frozenset[str] = frozenset()
 
 
 def crop(frame, box):
@@ -80,17 +88,32 @@ def button_status(readings, template_match, eligible_labels=("参与",)):
     return "detail"
 
 
-def button_ocr_crops(button):
+def button_ink(button):
     hsv = cv2.cvtColor(button, cv2.COLOR_BGR2HSV)
-    white = cv2.inRange(hsv, (0, 0, 165), (179, 105, 255))
-    mask = cv2.copyMakeBorder(255 - white, 5, 5, 6, 6, cv2.BORDER_CONSTANT, value=255)
+    return cv2.inRange(hsv, (0, 0, 165), (179, 105, 255))
+
+
+def button_ocr_crops(button):
+    mask = cv2.copyMakeBorder(255 - button_ink(button), 5, 5, 6, 6,
+                              cv2.BORDER_CONSTANT, value=255)
     return [("zh-Hans-CN", button), ("zh-Hans-CN", mask)]
+
+
+def button_text_shape(button):
+    ink = button_ink(button)
+    x, y, w, h = cv2.boundingRect(ink)
+    if w < 3 or h < 3:
+        return None
+    size = (round(w * 24 / h), 24)
+    if size[0] < 3:
+        return None
+    return cv2.resize(ink[y:y+h, x:x+w], size, interpolation=cv2.INTER_LINEAR)
 
 
 class Detector:
     def __init__(self, ocr):
         self.ocr = ocr
-        names = (*ANCHORS, *LIST_ANCHORS, "chat-rally")
+        names = (*ANCHORS, *LIST_ANCHORS, *RESULT_ANCHORS, "chat-rally")
         self.templates = {
             name: cv2.imdecode(np.frombuffer((ASSETS / f"{name}.png").read_bytes(), np.uint8),
                                cv2.IMREAD_GRAYSCALE)
@@ -103,6 +126,17 @@ class Detector:
                               interpolation=cv2.INTER_LINEAR) for scale in (.9, 1, 1.1)]
             for name in LIST_ANCHORS
         }
+        self.result_templates = {
+            name: [cv2.resize(self.templates[name], None, fx=x_scale, fy=y_scale,
+                              interpolation=cv2.INTER_LINEAR)
+                   for x_scale, y_scale in RESULT_SCALES]
+            for name in RESULT_ANCHORS
+        }
+        participate = cv2.imdecode(np.frombuffer((ASSETS / "list-participate.png").read_bytes(),
+                                                 np.uint8), cv2.IMREAD_COLOR)
+        self.participate_text = button_text_shape(participate) if participate is not None else None
+        if self.participate_text is None:
+            raise ValueError("总攻列表参与按钮模板无法读取。")
 
     def score(self, gray, name):
         search = crop(gray, ANCHORS[name])
@@ -110,6 +144,9 @@ class Detector:
 
     def read(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        result = self.battle_result(frame, gray)
+        if result is not None:
+            return result
         close = self.list_anchor(gray, "list-close")
         if close and (title := self.list_anchor(gray, "list-title")):
             return self.rally_list(frame, gray, title[1] + 16, close)
@@ -124,16 +161,68 @@ class Detector:
         return Scene("unknown")
 
     def list_anchor(self, gray, name):
-        left, top, right, bottom = LIST_ANCHORS[name]
+        box = self.locate(gray, LIST_ANCHORS[name], self.list_templates[name], .82)
+        return self.center(box) if box is not None else None
+
+    @staticmethod
+    def center(box):
+        left, top, right, bottom = box
+        return (left + right) // 2, (top + bottom) // 2
+
+    @staticmethod
+    def locate(gray, bounds, templates, threshold):
+        left, top, right, bottom = bounds
         search = gray[top:bottom, left:right]
-        best_score, point = .82, None
-        for template in self.list_templates[name]:
+        best_score, box = threshold, None
+        for template in templates:
+            height, width = template.shape
+            if height > search.shape[0] or width > search.shape[1]:
+                continue
             _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(search, template, cv2.TM_CCOEFF_NORMED))
             if score >= best_score:
                 best_score = score
-                height, width = template.shape
-                point = (left + x + width // 2, top + y + height // 2)
-        return point
+                box = left + x, top + y, left + x + width, top + y + height
+        return box
+
+    def battle_result(self, frame, gray):
+        title = self.locate(gray, RESULT_ANCHORS["result-title"],
+                            self.result_templates["result-title"], .83)
+        rank = self.locate(gray, RESULT_ANCHORS["result-rank"],
+                           self.result_templates["result-rank"], .83)
+        if title is None and rank is None:
+            return None
+        confirm = self.locate(gray, RESULT_ANCHORS["result-confirm"],
+                              self.result_templates["result-confirm"], .84)
+        if title is None:
+            return Scene("result_wait") if confirm is not None else None
+        if rank is None or confirm is None:
+            return Scene("result_wait")
+        title_x, title_y = self.center(title)
+        rank_x, rank_y = self.center(rank)
+        confirm_x, confirm_y = self.center(confirm)
+        if (abs(confirm_x - title_x) > 35 or title_x - rank_x < 80
+                or not 215 <= rank_y - title_y <= 350
+                or not 242 <= confirm_y - rank_y <= 393):
+            return Scene("result_wait")
+        x1, y1, x2, y2 = confirm
+        width, height = x2 - x1, y2 - y1
+        button = crop(frame, (x1 + width//14, y1 + height//7,
+                              x2 - width//14, y2 - height//7))
+        if green_button(button):
+            labels = set(button_labels(self.ocr.read(button_ocr_crops(button)))) - {""}
+            if labels == {"确定"}:
+                return Scene("battle_result", close=(confirm_x, confirm_y))
+        return Scene("result_wait")
+
+    def matches_participate(self, button):
+        shape = button_text_shape(button)
+        expected = self.participate_text
+        # Compare the whole glyph span so a numeral or another suffix fails.
+        if shape is None or abs(shape.shape[1] - expected.shape[1]) > 5:
+            return False
+        shape = cv2.resize(shape, expected.shape[::-1], interpolation=cv2.INTER_LINEAR)
+        score = cv2.matchTemplate(shape, expected, cv2.TM_CCOEFF_NORMED)[0, 0]
+        return score >= .78
 
     def rally_list(self, frame, gray, top, close):
         # The pale strip down the left edge of each card follows the list as it scrolls.
@@ -157,19 +246,24 @@ class Detector:
             green = green_button(button)
             neutral = cv2.inRange(crop(hsv, box), (0, 0, 90), (179, 35, 205))
             if green or cv2.countNonZero(neutral) > .48 * neutral.size:
-                candidates.append((key, (336, int(bottom) - 35), green))
+                candidates.append((key, (336, int(bottom) - 35), green, button))
                 buttons.extend(button_ocr_crops(button))
 
-        invites, applied = [], set()
+        invites, applied, uncertain = [], set(), set()
         texts = self.ocr.read(buttons) if buttons else []
-        for index, (key, point, green) in enumerate(candidates):
-            readings = texts[2 * index:2 * index + 2]
-            status = button_status(readings, False, LIST_LABELS)
-            if status == "eligible" and green:
-                invites.append(Invite(key, point, set(button_labels(readings)) <= LIST_APPLY_LABELS))
-            elif status == "applied" and not green:
+        for index, (key, point, green, button) in enumerate(candidates):
+            readings = button_labels(texts[2 * index:2 * index + 2])
+            labels = set(readings) - {""}
+            if green:
+                template = labels == {"参与"} and "" in readings and self.matches_participate(button)
+                if len(labels) == 1 and button_status(readings, template, LIST_LABELS) == "eligible":
+                    invites.append(Invite(key, point, labels <= LIST_APPLY_LABELS))
+                else:
+                    uncertain.add(key)
+            elif button_status(readings, False, LIST_LABELS) == "applied":
                 applied.add(key)
-        return Scene("list", tuple(invites), frozenset(applied), close, tuple(viewport))
+        return Scene("list", tuple(invites), frozenset(applied), close, tuple(viewport),
+                     frozenset(uncertain))
 
     def detail(self, frame, gray):
         button = crop(frame, (84, 894, 410, 933))

@@ -8,6 +8,8 @@ NAVIGATION_DESTINATIONS = {
     "open_gold": {"map", "chat"}, "open_chat": {"chat"}, "inspect": DETAILS | {"list"},
     "back": {"map", "chat", "list"}, "close_list": {"map", "chat"},
 }
+MAX_EMPTY_SCROLLS = 4
+LIST_RECHECKS = 2
 
 
 @dataclass(frozen=True)
@@ -18,11 +20,13 @@ class Action:
     invite: Invite | None = None
     swipe_to: tuple[int, int] | None = None
     viewport: tuple[tuple[str, int], ...] | None = None
+    list_buttons: tuple[tuple[Invite, ...], frozenset[str]] | None = None
 
     def valid_for(self, scene: Scene):
         return (scene.kind == self.source and (self.invite is None or self.invite in scene.invites)
                 and (self.viewport is None or self.viewport == scene.viewport)
-                and (self.kind != "close_list" or self.point == scene.close))
+                and (self.list_buttons is None or self.list_buttons == (scene.invites, scene.uncertain))
+                and (self.kind not in {"close_list", "dismiss_result"} or self.point == scene.close))
 
 
 class Session:
@@ -33,8 +37,16 @@ class Session:
         self.skipped = {}
         self.count = 0
         self.list_origin = None
+        self.result_since = None
+        self.result_clicked = False
+        self.reset_list_scan()
+
+    def reset_list_scan(self):
         self.scanning_up = True
         self.list_exhausted = False
+        self.empty_scrolls = 0
+        self.list_recheck = None
+        self.list_reads = 0
 
     def game_exited(self, now):
         if self.pending and self.pending.kind == "select" and self.pending.invite.can_submit:
@@ -42,23 +54,47 @@ class Session:
         self.pending = None
         self.target = None
         self.list_origin = None
-        self.scanning_up = True
-        self.list_exhausted = False
+        self.result_since = None
+        self.result_clicked = False
+        self.reset_list_scan()
 
     def record(self, action, now):
+        if action.kind == "dismiss_result":
+            self.result_clicked = True
+            return
         self.pending = action
         self.sent_at = now
         if action.kind in ("inspect", "select"):
             self.target = action.invite.key
             if action.kind == "inspect":
                 self.list_origin = self.target
-                self.scanning_up = True
-                self.list_exhausted = False
+                self.reset_list_scan()
+            else:
+                self.empty_scrolls = 0
         elif action.kind == "apply":
             self.skipped[self.target] = now + 360
+        elif action.kind == "scroll_list":
+            self.empty_scrolls += 1
+            self.list_recheck = None
+            self.list_reads = 0
 
     def step(self, scene, now):
         state = scene.kind
+        if state in {"battle_result", "result_wait"}:
+            if self.result_since is None:
+                self.result_since = now
+            if self.result_clicked:
+                return None, "已点确定，等待总攻结果关闭。"
+            if state == "battle_result" and scene.close is not None:
+                return Action("dismiss_result", state, scene.close), "关闭总攻战斗结果。"
+            return None, "正在复核总攻结果和确定按钮。"
+        if self.result_since is not None:
+            if state == "unknown":
+                return None, "等待总攻结果关闭后的画面。"
+            if self.pending is not None:
+                self.sent_at += now - self.result_since
+            self.result_since = None
+            self.result_clicked = False
         self.skipped = {key: expiry for key, expiry in self.skipped.items() if expiry > now}
         if self.pending is not None:
             pending = self.pending
@@ -94,8 +130,7 @@ class Session:
                     self.target = None
             elif action == "close_list":
                 self.list_origin = None
-                self.scanning_up = True
-                self.list_exhausted = False
+                self.reset_list_scan()
             self.pending = None
 
         if state == "home":
@@ -114,13 +149,24 @@ class Session:
             for invite in scene.invites:
                 if invite.key not in self.skipped:
                     return Action("select", state, invite.point, invite), "处理列表里的可参与场次。"
-            if self.list_exhausted:
+            if scene.uncertain:
+                fingerprint = (scene.viewport, scene.uncertain)
+                if fingerprint != self.list_recheck:
+                    self.list_recheck, self.list_reads = fingerprint, 0
+                if self.list_reads < LIST_RECHECKS:
+                    self.list_reads += 1
+                    return None, "正在重新识别绿色参与按钮。"
+            if self.list_exhausted or self.empty_scrolls >= MAX_EMPTY_SCROLLS:
+                if scene.close is None:
+                    return None, "等待确认总攻列表的关闭按钮。"
                 if self.list_origin is not None:
                     self.skipped[self.list_origin] = now + 15
-                return Action("close_list", state, scene.close), "关闭总攻列表，继续监听。"
+                return Action("close_list", state, scene.close, viewport=scene.viewport,
+                              list_buttons=(scene.invites, scene.uncertain)), "关闭总攻列表，继续监听。"
             upper, lower = (216, 405), (216, 806)
             start, end = (upper, lower) if self.scanning_up else (lower, upper)
-            return Action("scroll_list", state, start, swipe_to=end, viewport=scene.viewport), "查找列表里的其他场次。"
+            return Action("scroll_list", state, start, swipe_to=end, viewport=scene.viewport,
+                          list_buttons=(scene.invites, scene.uncertain)), "查找列表里的其他场次。"
         if state in DETAILS:
             if state == "eligible" and self.target is not None and self.target not in self.skipped:
                 return Action("apply", state, (247, 913)), "申请参与总攻。"
