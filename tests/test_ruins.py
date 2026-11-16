@@ -436,25 +436,70 @@ class RecognitionTests(unittest.TestCase):
         green, yellow = (31, 204, 124), (22, 210, 250)
 
         frame[786:840, 14:418] = green
-        ocr.read_lines.return_value = [[("开 心 收 下", (150, 100, 250, 126))]]
+        ocr.read_lines.return_value = [[("开 心 收 下", (148, 14, 248, 40))], []]
         cards = detector.read(frame, "unknown")
         self.assertEqual(cards, Scene("reward_accept", reward_button=(212, 813), reward_at_entrance=True))
         self.assertEqual(Expedition(1).step(cards, 10), (Move("dismiss"), ""))
 
         frame[786:840, 207:226] = 0
         frame[786:840, 226:418] = yellow
-        group = ("再 开 一 组", (48, 100, 142, 126))
-        all_groups = ("开 启 全 部", (50, 100, 148, 126))
-        ocr.read_lines.return_value = [[group], [all_groups]]
+        group = ("再 开 一 组", (48, 15, 142, 39))
+        all_groups = ("开 启 全 部", (50, 15, 148, 39))
+        ocr.read_lines.return_value = [[group], [], [all_groups], []]
         gacha = detector.read(frame, "unknown")
-        self.assertEqual(gacha, Scene("reward_gacha", reward_button=(315, 813), reward_at_entrance=True))
+        self.assertEqual(gacha, Scene("reward_gacha", reward_button=(322, 813), reward_at_entrance=True))
         self.assertEqual(Expedition(1).step(gacha, 10), (Move("open_all"), ""))
 
-        ocr.read_lines.return_value = [[], [all_groups]]
+        ocr.read_lines.return_value = [[], [], [all_groups], []]
         self.assertIsNone(Expedition(1).step(detector.read(frame, "reward_lobby"), 10)[0])
-        ocr.read_lines.return_value = [[group], [all_groups]]
+        ocr.read_lines.return_value = [[group], [], [all_groups], [group]]
+        self.assertEqual(detector.read(frame, "unknown"), Scene("wait"))
+        ocr.read_lines.return_value = [[group], [], [all_groups], []]
         frame[:150] = 0
         self.assertEqual(detector.read(frame, "unknown"), Scene("unknown"))
+
+    def test_single_reward_claim_can_use_a_small_shifted_button(self):
+        ocr = Mock()
+        detector = RuinsDetector(ocr)
+        frame = np.zeros((960, 432, 3), np.uint8)
+        left, top, right, bottom = TEMPLATE_REGIONS["entrance"]
+        frame[top-50:bottom-50, left:right] = detector.blurred_entrance[:, :, None]
+        frame[892:930, 173:268] = (31, 204, 124)
+        ocr.read_lines.return_value = [[], [("开 心 收 下", (14, 10, 87, 34))]]
+
+        scene = detector.read(frame, "unknown")
+        self.assertEqual(scene, Scene("reward_accept", reward_button=(220, 911), reward_at_entrance=True))
+        self.assertEqual(Expedition(1).step(scene, 10), (Move("dismiss"), ""))
+        images = [image for _, image in ocr.read_lines.call_args.args[0]]
+        self.assertEqual([image.shape for image in images], [(38, 95, 3), (44, 101)])
+
+        ocr.read_lines.return_value[0] = [("再开一组", (11, 7, 84, 31))]
+        self.assertEqual(detector.read(frame, "unknown"), Scene("wait"))
+
+    def test_grouped_capsule_labels_are_read_without_the_count_badge(self):
+        ocr = Mock()
+        detector = RuinsDetector(ocr)
+        for dx, dy in ((0, 0), (-18, 68)):
+            with self.subTest(dx=dx, dy=dy):
+                frame = np.zeros((960, 432, 3), np.uint8)
+                left, top, right, bottom = TEMPLATE_REGIONS["entrance"]
+                frame[top-50:bottom-50, left:right] = detector.blurred_entrance[:, :, None]
+                y = 807 + dy
+                frame[y:y+44, 42+dx:196+dx] = (31, 204, 124)
+                frame[y:y+44, 204+dx:379+dx] = (22, 210, 250)
+                frame[y-12:y, 88+dx:136+dx] = 220
+                ocr.read_lines.return_value = [
+                    [], [("再 开 一 组", (42, 14, 127, 34))],
+                    [("开 启 全 部", (43, 11, 133, 32))], [],
+                ]
+
+                scene = detector.read(frame, "unknown")
+                self.assertEqual(scene, Scene("reward_gacha", reward_button=(291+dx, y+22),
+                                              reward_at_entrance=True))
+                images = [image for _, image in ocr.read_lines.call_args.args[0]]
+                self.assertEqual([image.shape for image in images],
+                                 [(44, 154, 3), (50, 160), (44, 175, 3), (50, 181)])
+                self.assertFalse(np.any(images[0] == 220))
 
     def test_chained_reward_controls_can_be_dismissed_without_charging_again(self):
         run = Expedition(20)

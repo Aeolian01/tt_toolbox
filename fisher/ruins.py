@@ -305,29 +305,80 @@ class RuinsDetector:
                 points.add((offset[0] + (left+right)//2, offset[1] + (top+bottom)//2))
         return next(iter(points)) if len(points) == 1 else None
 
+    @staticmethod
+    def reward_button_boxes(mask):
+        closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+        _, _, stats, _ = cv2.connectedComponentsWithStats(closed)
+        return [(x, y, x+w, y+h) for x, y, w, h, area in stats[1:].tolist()
+                if h >= 16 and w >= max(2*h, .18*mask.shape[1]) and area >= .55*w*h]
+
+    @staticmethod
+    def reward_button_crops(row, hsv, box):
+        ink = cv2.inRange(crop(hsv, box), (0, 0, 160), (179, 108, 255))
+        contrast = cv2.copyMakeBorder(255 - ink, 3, 3, 3, 3, cv2.BORDER_CONSTANT, value=255)
+        return [("zh-Hans-CN", crop(row, box)), ("zh-Hans-CN", contrast)]
+
+    def reward_label_point(self, color, contrast, label, mask, offset):
+        # Remove the contrast image's padding before checking it against the button.
+        contrast = [(text, (x1-3, y1-3, x2-3, y2-3)) for text, (x1, y1, x2, y2) in contrast]
+        return (self.reward_button_point(color, label, mask, offset)
+                or self.reward_button_point(contrast, label, mask, offset))
+
+    def read_grouped_reward(self, row, hsv, green, green_buttons, at_entrance):
+        yellow = cv2.inRange(hsv, (12, 110, 135), (33, 255, 255))
+        yellow_buttons = self.reward_button_boxes(yellow)
+        pairs = [
+            (a, b) for a in green_buttons for b in yellow_buttons
+            if 0 < b[0] - a[2] <= (a[2] - a[0]) // 2
+            and abs(a[1] - b[1]) <= 14 and abs(a[3] - b[3]) <= 14
+        ]
+        if not pairs:
+            return None
+        if len(pairs) != 1:
+            return Scene("wait")
+
+        group_box, all_box = pairs[0]
+        group, group_contrast, all_groups, all_contrast = self.ocr.read_lines(
+            self.reward_button_crops(row, hsv, group_box) + self.reward_button_crops(row, hsv, all_box))
+        for box, mask, expected, other, color, contrast in (
+            (group_box, green, "再开一组", "开启全部", group, group_contrast),
+            (all_box, yellow, "开启全部", "再开一组", all_groups, all_contrast),
+        ):
+            if any(normalized(text) == other for text, _ in color + contrast):
+                return Scene("wait")
+            if not self.reward_label_point(color, contrast, expected, crop(mask, box), (0, 0)):
+                return Scene("wait")
+        left, top, _, _ = REWARD_BUTTON_REGION
+        x1, y1, x2, y2 = all_box
+        return Scene("reward_gacha", reward_button=(left + (x1+x2)//2, top + (y1+y2)//2),
+                     reward_at_entrance=at_entrance)
+
     def read_reward_buttons(self, frame):
         left, top, _, _ = REWARD_BUTTON_REGION
         row = crop(frame, REWARD_BUTTON_REGION)
         hsv = cv2.cvtColor(row, cv2.COLOR_BGR2HSV)
         green = cv2.inRange(hsv, (34, 100, 120), (86, 255, 255))
-        if cv2.countNonZero(green) < .04 * green.size:
+        if cv2.countNonZero(green) < .01 * green.size:
             return None
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         at_entrance = self.locate(gray, "entrance", HEADER_REGION, .80,
                                   template=self.blurred_entrance) is not None
         if not at_entrance and self.locate(gray, "reward_floor", HEADER_REGION, .76) is None:
             return None
-        middle = row.shape[1] // 2
-        yellow = cv2.inRange(hsv[:, middle:], (12, 110, 135), (33, 255, 255))
-        if cv2.countNonZero(yellow) >= .035 * yellow.size:
-            left_lines, right_lines = self.ocr.read_lines(
-                [("zh-Hans-CN", image) for image in (row[:, :middle], row[:, middle:])])
-            group = self.reward_button_point(left_lines, "再开一组", green[:, :middle], (left, top))
-            all_groups = self.reward_button_point(right_lines, "开启全部", yellow, (left+middle, top))
-            if group and all_groups and abs(group[1] - all_groups[1]) <= 14:
-                return Scene("reward_gacha", reward_button=all_groups, reward_at_entrance=at_entrance)
-            if group or all_groups:
+        green_buttons = self.reward_button_boxes(green)
+        if grouped := self.read_grouped_reward(row, hsv, green, green_buttons, at_entrance):
+            return grouped
+        if len(green_buttons) == 1:
+            box, = green_buttons
+            color, contrast = self.ocr.read_lines(self.reward_button_crops(row, hsv, box))
+            if any(normalized(text) == "再开一组" for text, _ in color + contrast):
                 return Scene("wait")
+            claim = self.reward_label_point(color, contrast, "开心收下", crop(green, box),
+                                            (left + box[0], top + box[1]))
+            if claim:
+                return Scene("reward_accept", reward_button=claim, reward_at_entrance=at_entrance)
+        if cv2.countNonZero(green) < .04 * green.size:
+            return None
         full_lines, = self.ocr.read_lines([("zh-Hans-CN", row)])
         claim = self.reward_button_point(full_lines, "开心收下", green, (left, top))
         if claim:
