@@ -79,23 +79,20 @@ class RuinsRuntime:
             elif name == "start":
                 if self.active or self.stop.is_set():
                     continue
-                if not stable or not stable.ready:
-                    self.reason = "请确认遗迹阶段及画面中的数字后再开始。"
-                else:
-                    if isinstance(value, tuple):
-                        budget, threshold = value
-                        if budget is not None and budget < self.expedition.spent:
-                            self.reason = "火把预算不能低于本轮已用数量。"
-                            continue
-                        self.expedition.budget = budget
-                        self.expedition.set_retreat_threshold(threshold)
-                    elif value is not None:
-                        self.expedition.set_retreat_threshold(value)
-                    self.cancel.clear()
-                    self.active = True
-                    self.last_action = ""
-                    self.reason = "正在重新核对遗迹画面。"
-                    started = True
+                if isinstance(value, tuple):
+                    budget, threshold = value
+                    if budget is not None and budget < self.expedition.spent:
+                        self.reason = "火把预算不能低于本轮已用数量。"
+                        continue
+                    self.expedition.budget = budget
+                    self.expedition.set_retreat_threshold(threshold)
+                elif value is not None:
+                    self.expedition.set_retreat_threshold(value)
+                self.cancel.clear()
+                self.active = True
+                self.last_action = ""
+                self.reason = "已收到开始请求，正在确认遗迹画面。"
+                started = True
         return started
 
     @staticmethod
@@ -110,6 +107,16 @@ class RuinsRuntime:
         image = self.device.screenshot(self.size)
         return VideoFrame(image, time.perf_counter(), number)
 
+    def _read_scene(self, frame, detector, check_payment=False):
+        canvas = detector.canvas(frame.image)
+        state = detector.identify(canvas)
+        pending = self.expedition.pending
+        checking_payment = check_payment or state in ("entrance", "advance") or (
+            pending is not None and pending.move.action in ("enter", "advance"))
+        if self._live() and checking_payment and detector.torch_shortage(canvas):
+            return Scene("torch_empty")
+        return detector.read(canvas, state, raw=frame.image)
+
     def _send(self, move, scene, detector):
         if self.observe or not self._live():
             return
@@ -119,11 +126,22 @@ class RuinsRuntime:
             self.reason = WAIT_FOR_GAME
             return
         frame = self._capture(-1)
-        canvas = detector.canvas(frame.image)
-        state = detector.identify(canvas)
-        if state != scene.state or detector.read(canvas, state, raw=frame.image) != scene:
+        current = self._read_scene(frame, detector, check_payment=move.action in ("enter", "advance"))
+        if current.state == "torch_empty":
+            self._progress(current, time.perf_counter(), detector)
+            return
+        if not scene.rechecks(current):
             self.reason = "点击前画面或读数变化，正在重新识别。"
             return
+        pending = self.expedition.pending
+        if move.action == "advance" and pending and not pending.same_advance(current):
+            updated, reason = self.expedition.step(current, time.perf_counter())
+            if updated != move:
+                if reason and not self.expedition.pending:
+                    self.pause(reason)
+                else:
+                    self.reason = reason or "点击前画面变化，正在重新识别。"
+                return
         x, y = POINTS[move.action]
         width, height = self.size
         point = (round(x * width / SCREEN_SIZE[0]), round(y * height / SCREEN_SIZE[1]))
@@ -147,10 +165,10 @@ class RuinsRuntime:
         except OSError:
             # A timed-out ADB command may already have reached Android.
             if checked:
-                self.expedition.record(move, scene, now)
+                self.expedition.record(move, current, now)
             raise
         if sent:
-            self.expedition.record(move, scene, now)
+            self.expedition.record(move, current, now)
             label = ACTION_LABELS[move.action]
             self.last_action = f"{label} · 我方胜率 {scene.chance}%" if scene.chance is not None else label
             self.reason = "等待画面确认上次点击。"
@@ -162,7 +180,9 @@ class RuinsRuntime:
         expedition = deepcopy(self.expedition) if self.observe else self.expedition
         move, reason = expedition.step(scene, now)
         if reason:
-            if self.expedition.pending or not scene.ready:
+            if scene.state == "torch_empty":
+                self.pause(reason)
+            elif self.expedition.pending or not scene.ready:
                 self.reason = reason
             else:
                 self.pause(reason)
@@ -173,7 +193,7 @@ class RuinsRuntime:
         elif self.expedition.pending:
             self.reason = "等待画面确认上次点击。"
         elif not scene.ready:
-            self.reason = "正在重新识别遗迹画面和数字。"
+            self.reason = "正在重新确认遗迹画面。"
         else:
             self.reason = "仅观察" if self.observe else "自动探险运行中"
 
@@ -191,14 +211,13 @@ class RuinsRuntime:
                 raise OSError("视频预览中断。")
             if time.perf_counter() - last_sample >= .25:
                 frame = self._capture(0 if frame is None else frame.number + 1)
-                canvas = detector.canvas(frame.image)
-                scene = detector.read(canvas, detector.identify(canvas), raw=frame.image)
+                scene = self._read_scene(frame, detector)
                 last_sample = time.perf_counter()
                 if self._live() and not self.device.foreground():
                     stable = previous = None
                     self.reason = WAIT_FOR_GAME
                 else:
-                    stable = scene if scene == previous else None
+                    stable = scene if scene.state == "torch_empty" else scene.stable_with(previous)
                     previous = scene
                     if self._live():
                         self._progress(stable, last_sample, detector)

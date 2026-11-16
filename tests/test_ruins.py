@@ -85,14 +85,16 @@ class ExpeditionTests(unittest.TestCase):
         self.assertIn("预算", reason)
         self.assertEqual(run.spent, 5)
 
-    def test_rejects_insufficient_balance_or_a_different_in_run_multiplier(self):
+    def test_accepts_missing_numbers_and_rejects_a_different_in_run_multiplier(self):
         run = Expedition(20)
-        self.assertIn("余额不足", run.step(advance(multiplier=5, balance=3), 10)[1])
+        self.assertEqual(run.step(advance(floor=None, multiplier=5, balance=None), 10), (Move("advance", 5), ""))
+        self.assertEqual(run.step(Scene("entrance", multiplier=5), 10), (Move("enter"), ""))
+        self.assertEqual(run.step(Scene("encounter", base_chance=20), 10), (Move("retreat"), ""))
         lobby = Scene("entrance", multiplier=5, balance=50)
         run.record(Move("enter"), lobby, 11)
         self.assertIn("倍率", run.step(advance(multiplier=2), 12)[1])
 
-    def test_unlimited_counts_torches_and_still_stops_at_game_balance(self):
+    def test_unlimited_stops_on_game_warning_and_releases_rejected_cost(self):
         run = Expedition(None)
         for floor in range(1, 6):
             source = advance(floor, multiplier=20, balance=200)
@@ -100,9 +102,14 @@ class ExpeditionTests(unittest.TestCase):
             self.assertEqual(run.step(source, now), (Move("advance", 20), ""))
             run.record(Move("advance", 20), source, now)
         self.assertEqual(run.spent, 100)
-        move, reason = run.step(advance(6, multiplier=20, balance=19), 30)
+        source = advance(6, multiplier=20, balance=19)
+        self.assertEqual(run.step(source, 30), (Move("advance", 20), ""))
+        run.record(Move("advance", 20), source, 30)
+        move, reason = run.step(Scene("torch_empty"), 31)
         self.assertIsNone(move)
-        self.assertIn("余额不足", reason)
+        self.assertIn("游戏提示火把不足", reason)
+        self.assertEqual(run.spent, 100)
+        self.assertIsNone(run.pending)
 
     def test_battle_loss_or_retreat_can_settle_and_return_to_entrance(self):
         for base, action in ((25, "retreat"), (70, "battle")):
@@ -133,18 +140,28 @@ class ExpeditionTests(unittest.TestCase):
         self.assertIn("预算", reason)
         self.assertEqual(run.spent, 1)
 
-    def test_paid_click_waits_for_an_exact_deduction_or_verified_unchanged_screen(self):
+    def test_unreadable_paid_result_waits_then_uses_a_new_reservation(self):
         run = Expedition(20)
         run.record(Move("advance", 5), advance(multiplier=5), 10)
-        deducted = advance(multiplier=5, balance=45)
-        self.assertEqual(run.step(deducted, 15), (None, ""))
-        for uncertain in (advance(multiplier=5, balance=None), advance(multiplier=5, balance=46),
-                          advance(multiplier=2, balance=45)):
-            self.assertIsNone(run.step(uncertain, 21)[0])
-            self.assertIsNotNone(run.pending)
-        self.assertEqual(run.step(deducted, 22), (Move("advance", 5), ""))
+        missing = advance(floor=None, multiplier=5, balance=None)
+        self.assertEqual(run.step(missing, 15), (None, ""))
+        self.assertIsNone(run.step(advance(multiplier=2, balance=45), 21)[0])
+        self.assertEqual(run.step(missing, 22), (Move("advance", 5), ""))
         self.assertIsNone(run.pending)
+        run.record(Move("advance", 5), missing, 22)
+        self.assertEqual(run.spent, 10)
+
+    def test_button_reappearing_resumes_without_digits_and_budget_still_applies(self):
+        run = Expedition(5)
+        source = advance(floor=None, multiplier=5, balance=None)
+        run.record(Move("advance", 5), source, 10)
+        self.assertIsNone(run.step(Scene("wait"), 11)[0])
+        self.assertIsNone(run.step(source, 12)[0])
+        move, reason = run.step(source, 14)
+        self.assertIsNone(move)
+        self.assertIn("预算", reason)
         self.assertEqual(run.spent, 5)
+        self.assertIsNone(run.pending)
 
     def test_return_to_entrance_releases_pending_paid_click_without_refund(self):
         run = Expedition(20)
@@ -199,8 +216,7 @@ class ExpeditionTests(unittest.TestCase):
         run.record(Move("battle"), source, 10)
         back = advance(8, balance=166)
         self.assertEqual(run.step(back, 25), (None, ""))
-        self.assertIsNone(run.step(advance(8, balance=None), 26)[0])
-        self.assertEqual(run.step(back, 27), (Move("advance", 1), ""))
+        self.assertEqual(run.step(advance(None, balance=None), 26), (Move("advance", 1), ""))
         self.assertIsNone(run.pending)
         self.assertEqual((run.spent, run.rounds), (65, 5))
 
@@ -252,6 +268,7 @@ class RecognitionTests(unittest.TestCase):
         for state, names in (
             ("entrance", ("entrance", "enter")),
             ("advance", ("floor", "advance", "advance_ring")),
+            ("advance", ("advance", "advance_ring")),
             ("encounter", ("floor", "fight", "retreat")),
             ("reward", ("reward_floor", "reward")),
             ("reward_accept", ("reward_floor", "reward_accept")),
@@ -266,6 +283,23 @@ class RecognitionTests(unittest.TestCase):
                     left, top, right, bottom = TEMPLATE_REGIONS[name]
                     frame[top:bottom, left:right, :] = detector.templates[name][:, :, None]
                 self.assertEqual(detector.identify(frame), state)
+
+    def test_shortage_recognizes_game_notice_and_ignores_a_numeric_balance(self):
+        ocr = Mock()
+        detector = RuinsDetector(ocr)
+        frame = np.zeros((960, 432, 3), np.uint8)
+        ocr.read.return_value = ["火 把 数 量 不 足！", ""]
+        self.assertTrue(detector.torch_shortage(frame))
+        ocr.read.return_value = ["火把 0", "游戏余额"]
+        self.assertFalse(detector.torch_shortage(frame))
+
+    def test_optional_number_changes_do_not_make_the_same_button_unstable(self):
+        previous = advance(floor=4, balance=64)
+        current = advance(floor=None, balance=63)
+        stable = current.stable_with(previous)
+        self.assertEqual(stable, Scene("advance", multiplier=1))
+        self.assertTrue(stable.rechecks(current))
+        self.assertIsNone(current.stable_with(advance(multiplier=2)))
 
     def test_reward_button_works_across_different_event_art(self):
         detector = RuinsDetector(None)
@@ -313,6 +347,20 @@ class OddsImageTests(unittest.TestCase):
         self.assertEqual(native_ocr.ndim, 2)
         self.assertGreater(native_ocr.shape[1], 2 * canvas_ocr.shape[1])
 
+    def test_card_border_is_excluded_from_probability_ocr(self):
+        frame = np.zeros((960, 432, 3), np.uint8)
+        frame[837:886, 398:404] = (25, 150, 250)
+
+        def ocr_read(crops):
+            wide_crop = crops[2][1]
+            border_visible = np.any(wide_crop[:, :, 2] == 250)
+            return ["探险第13层", "25%", "25%1" if border_visible else "25%", "25%", "25%"]
+
+        self.detector.ocr.read.side_effect = ocr_read
+        scene = self.detector.read(frame, "encounter", raw=frame)
+        self.assertEqual((scene.floor, scene.chance), (13, 25))
+        self.assertEqual(Expedition(20, retreat_below=30).step(scene, 10)[0], Move("retreat"))
+
     def test_template_disagreement_and_incomplete_bonus_wait_for_another_frame(self):
         self.assertEqual(verified_probability(("29%", "29%"), "30%"), (None, 0))
         self.assertEqual(verified_probability(("25%", "25%+"), "25%"), (None, 0))
@@ -357,6 +405,7 @@ class RuntimeTests(unittest.TestCase):
         self.runtime._capture = Mock(return_value=VideoFrame(None, 100, 11))
         self.detector = Mock()
         self.detector.identify.return_value = "encounter"
+        self.detector.torch_shortage.return_value = False
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
     def test_observation_never_sends_a_touch(self, _):
@@ -409,7 +458,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertIsNone(self.runtime.expedition.pending)
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
-    def test_dispatched_paid_click_timeout_without_verified_balance_does_not_resend(self, _):
+    def test_dispatched_paid_click_timeout_without_balance_budgets_the_next_press(self, _):
         source = advance()
         self.detector.identify.return_value = source.state
         self.detector.read.return_value = source
@@ -421,11 +470,24 @@ class RuntimeTests(unittest.TestCase):
         self.device.tap.side_effect = fail_after_guard
         with self.assertRaises(OSError):
             self.runtime._send(Move("advance", 1), source, self.detector)
-        self.runtime._progress(advance(balance=None), 111, self.detector)
+        self.runtime._progress(advance(balance=None), 106, self.detector)
         self.device.tap.assert_called_once()
-        self.assertEqual(self.runtime.expedition.spent, 1)
+        self.detector.read.return_value = advance(balance=None)
+        self.device.tap.side_effect = lambda point, cancelled, guard: guard() and not cancelled()
+        self.runtime._progress(advance(balance=None), 111, self.detector)
+        self.assertEqual(self.device.tap.call_count, 2)
+        self.assertEqual(self.runtime.expedition.spent, 2)
         self.assertTrue(self.runtime.active)
-        self.assertIn("尚未确认", self.runtime.reason)
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_preclick_warning_pauses_without_sending_another_press(self, _):
+        source = advance(floor=None, balance=None)
+        self.detector.identify.return_value = "advance"
+        self.detector.torch_shortage.return_value = True
+        self.runtime._send(Move("advance", 1), source, self.detector)
+        self.device.tap.assert_not_called()
+        self.assertFalse(self.runtime.active)
+        self.assertIn("火把不足", self.runtime.reason)
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
     def test_paid_retry_rechecks_current_balance_before_touch(self, _):
@@ -441,13 +503,31 @@ class RuntimeTests(unittest.TestCase):
         self.device.tap.assert_called_once()
         self.assertEqual(self.runtime.expedition.spent, 1)
 
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_retry_rebudgets_when_latest_frame_has_unreadable_numbers(self, _):
+        source = advance()
+        self.detector.identify.return_value = "advance"
+        self.detector.read.return_value = advance(floor=None, balance=None)
+        self.device.tap.side_effect = lambda point, cancelled, guard: guard() and not cancelled()
+        for budget in (1, 2):
+            with self.subTest(budget=budget):
+                self.runtime.expedition = Expedition(budget)
+                self.runtime.expedition.record(Move("advance", 1), source, 88)
+                self.runtime.active = True
+                self.runtime.cancel.clear()
+                self.device.tap.reset_mock()
+                self.runtime._progress(source, 100, self.detector)
+                self.assertEqual(self.device.tap.call_count, budget - 1)
+                self.assertEqual(self.runtime.expedition.spent, budget)
+                self.assertEqual(self.runtime.active, budget == 2)
+
     def test_unreadable_screen_recovers_and_budget_stop_still_applies(self):
         with patch.object(self.runtime, "_send") as send:
-            self.runtime._progress(advance(balance=None), 110, self.detector)
+            self.runtime._progress(advance(multiplier=None, balance=None), 110, self.detector)
             self.runtime._progress(None, 125, self.detector)
             send.assert_not_called()
             self.assertTrue(self.runtime.active)
-            source = advance()
+            source = advance(floor=None, balance=None)
             self.runtime._progress(source, 126, self.detector)
             send.assert_called_once_with(Move("advance", 1), source, self.detector)
             self.runtime.expedition.spent = 10
@@ -482,6 +562,41 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in progress.call_args_list], [None, source])
         self.assertIs(self.runtime.expedition.pending, pending)
         self.assertEqual((self.runtime.expedition.spent, self.runtime.last_action), (1, ""))
+
+    def test_start_waits_for_two_ready_frames_without_a_second_f8(self):
+        runtime = self.runtime
+        runtime.active = False
+        runtime.cancel.set()
+        runtime.command("start")
+        entrance = Scene("entrance", multiplier=1)
+        self.detector.read.side_effect = [Scene("unknown"), entrance, entrance]
+        runtime.stream.error = None
+        now = 100.0
+        sending_at = []
+
+        def wait(_):
+            nonlocal now
+            now += .3
+            if now >= 100.85:
+                runtime.stop.set()
+
+        with (patch("fisher.ruins_runtime.time.perf_counter", side_effect=lambda: now),
+              patch.object(runtime.stop, "wait", side_effect=wait),
+              patch.object(runtime, "_send", side_effect=lambda *args: sending_at.append(now)) as send):
+            runtime._monitor(self.detector)
+        send.assert_called_once_with(Move("enter"), entrance, self.detector)
+        self.assertAlmostEqual(sending_at[0], 100.6)
+
+    def test_pause_cancels_start_while_waiting_for_the_board(self):
+        self.runtime.active = False
+        self.runtime.cancel.set()
+        self.runtime.command("start")
+        self.assertTrue(self.runtime._commands(None))
+        self.assertTrue(self.runtime.active)
+        self.runtime.command("pause")
+        self.runtime._commands(None)
+        self.assertFalse(self.runtime.active)
+        self.assertTrue(self.runtime.cancel.is_set())
 
     def test_reconnect_preserves_progress_and_respects_f9(self):
         for manual_pause in (False, True):

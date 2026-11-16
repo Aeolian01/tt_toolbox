@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Ruins screen recognition and a budget-limited expedition controller."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import re
 import unicodedata
@@ -35,12 +35,14 @@ POINTS = {
     "retreat": (108, 758), "dismiss": (216, 903), "collect": (216, 900),
 }
 BALANCE_ROWS = {"entrance": (29, 67, 130, 93), "advance": (166, 871, 274, 894)}
+TORCH_NOTICE = re.compile(r"火把(?:数量|余额|道具)?(?:不足|不够)|(?:缺少|没有足够的)火把")
+TORCH_STOP_REASON = "游戏提示火把不足，已暂停。"
 RETRYABLE_CLICKS = frozenset(("enter", "advance", "battle", "retreat", "dismiss", "collect"))
 REWARD_STATES = frozenset(("reward", "reward_accept"))
 LABELS = {
     "unknown": "未识别画面", "entrance": "遗迹入口", "advance": "可以前进",
     "encounter": "遇到臭臭", "reward": "探险奖励", "reward_accept": "可领取奖励",
-    "settlement": "探险结束", "wait": "等待画面",
+    "settlement": "探险结束", "wait": "等待画面", "torch_empty": "火把不足",
 }
 ACTION_LABELS = {
     "enter": "入场", "advance": "前进", "battle": "战斗", "retreat": "撤退",
@@ -144,13 +146,26 @@ class Scene:
 
     @property
     def ready(self):
-        if self.state == "entrance":
-            return self.multiplier is not None and self.balance is not None
-        if self.state == "advance":
-            return self.floor is not None and self.multiplier is not None and self.balance is not None
+        if self.state in ("entrance", "advance"):
+            return self.multiplier is not None
         if self.state == "encounter":
-            return self.floor is not None and self.chance is not None
+            return self.chance is not None
         return self.state in REWARD_STATES or self.state == "settlement"
+
+    def same_action(self, other):
+        return ((self.state, self.multiplier, self.base_chance, self.bonus)
+                == (other.state, other.multiplier, other.base_chance, other.bonus))
+
+    def stable_with(self, previous):
+        if previous is None or not self.same_action(previous):
+            return None
+        return replace(self, floor=self.floor if self.floor == previous.floor else None,
+                       balance=self.balance if self.balance == previous.balance else None)
+
+    def rechecks(self, other):
+        return (self.same_action(other)
+                and (self.floor is None or other.floor is None or self.floor == other.floor)
+                and (self.balance is None or other.balance is None or self.balance == other.balance))
 
 
 class RuinsDetector:
@@ -187,13 +202,28 @@ class RuinsDetector:
                 return "reward"
         if matches("entrance") and matches("enter"):
             return "entrance"
-        if matches("floor", .82, 25):
+        has_floor_header = matches("floor", .82, 25)
+        if has_floor_header:
             if matches("fight") and matches("retreat"):
                 return "encounter"
-            if matches("advance", .76) and matches("advance_ring", .92):
-                return "advance"
-            return "wait"
-        return "unknown"
+        if matches("advance", .76) and matches("advance_ring", .92):
+            return "advance"
+        return "wait" if has_floor_header else "unknown"
+
+    def torch_shortage(self, frame):
+        # Read game notices separately from the balance and the action buttons.
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        crops = []
+        for left, top, right, bottom in ((26, 254, 406, 681), (80, 620, 352, 844)):
+            panel = crop(gray, (left, top, right, bottom))
+            scaled = cv2.resize(panel, None, fx=.75, fy=.75, interpolation=cv2.INTER_AREA)
+            crops.append(("zh-Hans-CN", scaled))
+            center = crop(gray, (80, top, 352, bottom))
+            ink = cv2.threshold(center, 185, 255, cv2.THRESH_BINARY_INV)[1]
+            crops.append(("zh-Hans-CN", ink))
+        crops.append(("zh-Hans-CN", crop(gray, (72, 690, 360, 810))))
+        texts = self.ocr.read(crops)
+        return any(TORCH_NOTICE.search(normalized(text)) for text in texts)
 
     def entry_multiplier(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -233,14 +263,16 @@ class RuinsDetector:
 
     def read_encounter(self, frame, raw):
         zh = "zh-Hans-CN"
-        chance = crop(frame, (231, 837, 404, 886))
+        # The vertical card border can be recognized as a digit after the percentage.
+        right = 393
+        chance = crop(frame, (231, 837, right, 886))
         hsv = cv2.cvtColor(chance, cv2.COLOR_BGR2HSV)
         bright = 255 - cv2.inRange(hsv, (0, 45, 150), (179, 255, 255))
         bright = cv2.copyMakeBorder(bright, 5, 5, 5, 5, cv2.BORDER_CONSTANT, value=255)
-        row = cv2.cvtColor(crop(frame, (235, 842, 402, 876)), cv2.COLOR_BGR2GRAY)
+        row = cv2.cvtColor(crop(frame, (235, 842, right, 876)), cv2.COLOR_BGR2GRAY)
         row = cv2.copyMakeBorder(row, 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=4)
 
-        native_chance = native_crop(raw, (230, 839, 404, 884))
+        native_chance = native_crop(raw, (230, 839, right, 884))
         native_ink = color_ink(native_chance)
         if native_ink.shape[1] > 440:
             scale = 440 / native_ink.shape[1]
@@ -250,7 +282,7 @@ class RuinsDetector:
             (zh, crop(frame, (122, 2, 309, 40))),
             ("en-US", native_mask), (zh, chance), (zh, bright), (zh, row),
         ])
-        glyphs = self.odds_glyphs.read_color(native_crop(raw, (280, 846, 393, 870)))
+        glyphs = self.odds_glyphs.read_color(native_crop(raw, (280, 846, right, 870)))
         base, bonus = verified_probability(odds, glyphs)
         return Scene("encounter", floor=self.floor(floor), base_chance=base, bonus=bonus)
 
@@ -319,10 +351,15 @@ class Pending:
     move: Move
     source: Scene
     sent_at: float
+    saw_wait: bool = False
 
     @property
     def timeout(self):
         return 16 if self.move.action == "battle" else 10
+
+    def same_advance(self, scene):
+        return (self.move.action == "advance" and scene.state == "advance" and scene.ready
+                and scene.floor is not None and scene.balance is not None and scene == self.source)
 
     def accepted_by(self, scene, now):
         action, state = self.move.action, scene.state
@@ -339,14 +376,16 @@ class Pending:
                 return True
             if state != "advance" or not scene.ready or scene.multiplier != self.source.multiplier:
                 return False
-            if scene.floor > self.source.floor:
+            if self.saw_wait or (scene.floor is not None and self.source.floor is not None
+                                 and scene.floor > self.source.floor):
                 return now - self.sent_at >= 3.5
-            return (now - self.sent_at >= self.timeout and scene.floor == self.source.floor
-                    and scene.balance == self.source.balance - self.move.cost)
+            # With an unreadable counter, retain the old reservation and budget the next press separately.
+            return now - self.sent_at >= self.timeout and not self.same_advance(scene)
         if action == "battle":
             return (state in REWARD_STATES or state == "settlement"
                     or (now - self.sent_at >= self.timeout and state == "advance"
-                        and scene.ready and scene.floor >= self.source.floor))
+                        and scene.ready and (scene.floor is None or self.source.floor is None
+                                             or scene.floor >= self.source.floor)))
         return (state in ("advance", "encounter", "settlement")
                 or (state in REWARD_STATES and state != self.source.state))
 
@@ -371,7 +410,7 @@ class Expedition:
         self.entered_multiplier = None
 
     def record(self, move, scene, now):
-        retry = self.pending and self.pending.move == move and self.pending.source == scene
+        retry = self.pending and self.pending.move == move and self.pending.same_advance(scene)
         if not retry:
             self.spent += move.cost
         if move.action == "enter":
@@ -381,6 +420,12 @@ class Expedition:
         self.ready_at = now + (1.35 if move.action == "dismiss" else .8)
 
     def acknowledge(self, scene, now):
+        if self.pending and self.pending.move.action == "advance":
+            if scene.state == "torch_empty":
+                self.spent -= self.pending.move.cost
+                self.pending = None
+            elif scene.state == "wait" and not self.pending.saw_wait:
+                self.pending = replace(self.pending, saw_wait=True)
         if self.pending and self.pending.accepted_by(scene, now):
             if self.pending.move.action == "collect":
                 self.rounds += 1
@@ -390,10 +435,14 @@ class Expedition:
     def step(self, scene, now):
         """Return an eligible move, or the reason it is blocked."""
         self.acknowledge(scene, now)
+        if scene.state == "torch_empty":
+            return None, TORCH_STOP_REASON
         if self.pending:
             pending = self.pending
             if now - pending.sent_at >= pending.timeout:
-                if pending.move.action in RETRYABLE_CLICKS and scene.ready and scene == pending.source:
+                same = (pending.same_advance(scene) if pending.move.action == "advance"
+                        else scene.rechecks(pending.source))
+                if pending.move.action in RETRYABLE_CLICKS and scene.ready and same:
                     if scene.state == "encounter":
                         return Move("retreat" if scene.chance < self.retreat_below else "battle"), ""
                     return pending.move, ""
@@ -403,17 +452,15 @@ class Expedition:
             return None, ""
         if scene.state == "encounter":
             if not scene.ready:
-                return None, "无法确认当前楼层或我方胜率，正在重新识别。"
+                return None, "无法确认我方胜率，正在重新识别。"
             return Move("retreat" if scene.chance < self.retreat_below else "battle"), ""
         if scene.state in ("entrance", "advance"):
             if not scene.ready:
-                return None, "无法确认倍率、火把余额或当前楼层，正在重新识别。"
+                return None, "无法确认倍率，正在重新识别。"
             if scene.state == "advance" and self.entered_multiplier not in (None, scene.multiplier):
                 return None, "当前倍率与入场时不同，已暂停。"
             if self.budget is not None and scene.multiplier > self.budget - self.spent:
                 return None, "下一步会超出本次火把预算，已暂停。"
-            if scene.multiplier > scene.balance:
-                return None, "游戏中的火把余额不足，已暂停。"
             if scene.state == "entrance":
                 return Move("enter"), ""
             return Move("advance", scene.multiplier), ""
