@@ -18,6 +18,7 @@ from .android import AdbDevice, InputGate
 MODES = {"fish": "自动钓鱼", "ruins": "遗迹探险", "rally": "夺金总攻", "hunt": "围猎臭臭"}
 RALLY_LABELS = {
     "home": "营地", "map": "夺金地图", "chat": "势力聊天", "list": "总攻列表",
+    "chat_channels": "左侧频道列表",
     "detail": "总攻详情", "applied": "已申请", "unknown": "未识别画面",
     "battle_result": "总攻完成", "result_wait": "复核总攻结果",
 }

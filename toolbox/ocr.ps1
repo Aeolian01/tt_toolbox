@@ -19,7 +19,7 @@ function Wait-WinRT($operation, [type] $type) {
     $task.GetAwaiter().GetResult()
 }
 
-function Read-Crop($engine, [string] $png) {
+function Read-Crop($engine, [string] $png, [bool] $withBounds) {
     $source = [IO.MemoryStream]::new([Convert]::FromBase64String($png))
     $stream = $null
     $bitmap = $null
@@ -27,7 +27,18 @@ function Read-Crop($engine, [string] $png) {
         $stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($source)
         $decoder = Wait-WinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
         $bitmap = Wait-WinRT ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-        (Wait-WinRT ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])).Text
+        $result = Wait-WinRT ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+        if (!$withBounds) { return $result.Text }
+        $lines = foreach ($line in $result.Lines) {
+            $rects = @($line.Words | ForEach-Object { $_.BoundingRect })
+            if (!$rects.Count) { continue }
+            $left = ($rects.X | Measure-Object -Minimum).Minimum
+            $top = ($rects.Y | Measure-Object -Minimum).Minimum
+            $right = ($rects | ForEach-Object { $_.X + $_.Width } | Measure-Object -Maximum).Maximum
+            $bottom = ($rects | ForEach-Object { $_.Y + $_.Height } | Measure-Object -Maximum).Maximum
+            @{text = $line.Text; box = @($left, $top, $right, $bottom)}
+        }
+        return ,@($lines)
     } finally {
         if ($bitmap) { $bitmap.Dispose() }
         if ($stream) { $stream.Dispose() }
@@ -45,8 +56,8 @@ if (!$engines['en-US'] -or !$engines['zh-Hans-CN']) {
 [Console]::WriteLine('ready')
 while ($line = [Console]::ReadLine()) {
     $request = ConvertFrom-Json -InputObject $line
-    $results = foreach ($crop in $request.crops) {
-        Read-Crop $engines[$crop.lang] $crop.png
-    }
-    [Console]::WriteLine((ConvertTo-Json -InputObject @($results) -Compress))
+    $results = @(foreach ($crop in $request.crops) {
+        Read-Crop $engines[$crop.lang] $crop.png ($request.with_bounds -eq $true)
+    })
+    [Console]::WriteLine((ConvertTo-Json -InputObject $results -Depth 5 -Compress))
 }

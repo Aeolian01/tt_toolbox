@@ -14,6 +14,7 @@ SCREEN_SIZE = (432, 960)
 CHAT_LIST_TOP = 222
 FACTION_HEADER = (72, 133, 209, 179)
 FACTION_TITLE = re.compile(r"[红蓝黄绿紫橙青黑白粉灰棕]色方")
+CHANNEL_LIST = (16, 130, 78, 646)
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "rally"
 DETAILS = frozenset(("detail", "eligible", "applied"))
 APPLIED_LABELS = frozenset(("申请中", "已申请", "已加入", "已参加", "已参与", "已确认"))
@@ -25,7 +26,6 @@ LIST_ANCHORS = {"list-title": (52, 185, 161, 375), "list-close": (172, 886, 260,
 RESULT_ANCHORS = {
     "result-title": (38, 105, 404, 330),
     "result-rank": (8, 340, 157, 607),
-    "result-confirm": (77, 632, 355, 916),
 }
 RESULT_SCALES = ((.88, .88), (.94, .94), (1, 1), (1.06, 1.06), (1.12, 1.12),
                  (1, .94), (1, 1.06))
@@ -36,6 +36,7 @@ ANCHORS = {
     "map-chat": (379, 773, 425, 808),
     "faction-notice": (72, 174, 221, 242),
     "chat-emoji": (289, 743, 333, 789),
+    "chat-find": (16, 648, 77, 712),
     "detail-roster": (4, 579, 151, 617),
     "detail-back": (8, 888, 59, 943),
     "detail-applied": (200, 893, 296, 936),
@@ -61,11 +62,23 @@ class Scene:
     ignored: tuple[tuple[str, str], ...] = field(default=(), compare=False)
     unavailable_chat: tuple[tuple[str, int], ...] = field(default=(), compare=False)
     detail_reason: str = field(default="", compare=False)
+    faction_channel: tuple[int, int] | None = None
+    confirm_text: tuple[int, int, int, int] | None = field(default=None, compare=False)
+
+    def confirms_result_at(self, point):
+        return self.kind == "battle_result" and (
+            point_in_box(point, self.confirm_text) if self.confirm_text else self.close == point)
 
 
 def crop(frame, box):
     x1, y1, x2, y2 = box
     return frame[y1:y2, x1:x2]
+
+
+def point_in_box(point, box):
+    x, y = point
+    left, top, right, bottom = box
+    return left <= x < right and top <= y < bottom
 
 
 def green_mask(image):
@@ -181,10 +194,13 @@ class Detector:
             return self.rally_list(frame, gray, title[1] + 16, close)
         if self.score(gray, "detail-roster") >= .86 and self.score(gray, "detail-back") >= .86:
             return self.detail(frame, gray)
-        if self.is_faction_chat(frame, gray):
-            unavailable = []
-            invites = self.invites(frame, gray, unavailable)
-            return Scene("chat", invites, unavailable_chat=tuple(sorted(unavailable)))
+        if self.score(gray, "chat-emoji") >= .86:
+            if self.is_faction_chat(frame, gray):
+                unavailable = []
+                invites = self.invites(frame, gray, unavailable)
+                return Scene("chat", invites, unavailable_chat=tuple(sorted(unavailable)))
+            if self.score(gray, "chat-find") >= .86:
+                return self.chat_channels(frame)
         if self.score(gray, "map-battle") >= .83 and self.score(gray, "map-chat") >= .83:
             return Scene("map")
         if self.score(gray, "home-gold") >= .86 and self.score(gray, "home-play") >= .86:
@@ -192,8 +208,6 @@ class Detector:
         return Scene("unknown")
 
     def is_faction_chat(self, frame, gray):
-        if self.score(gray, "chat-emoji") < .86:
-            return False
         if self.score(gray, "faction-notice") >= .86:
             return True
         header = crop(frame, FACTION_HEADER)
@@ -221,6 +235,30 @@ class Detector:
         labels = [label for label in button_labels(self.ocr.read(crops)) if label]
         titles = [label for label in labels if FACTION_TITLE.fullmatch(label)]
         return len(set(titles)) == 1 and (len(titles) >= 2 or len(labels) == 1)
+
+    def chat_channels(self, frame):
+        left, top, right, _ = CHANNEL_LIST
+        sidebar = crop(frame, CHANNEL_LIST)
+        ink = button_ink(sidebar)
+        rows = (np.count_nonzero(ink, axis=1) >= 5).astype(np.uint8)
+        rows = cv2.morphologyEx(rows[:, None], cv2.MORPH_CLOSE, np.ones((3, 1), np.uint8))[:, 0]
+        bands = np.flatnonzero(np.diff(rows.astype(np.int8), prepend=0, append=0)).reshape(-1, 2)
+        crops, positions = [], []
+        for start, end in bands:
+            if 8 <= end - start <= 25 and start > 1 and end < len(sidebar) - 1:
+                positions.append(top + int((start + end) // 2))
+                crops.extend(button_ocr_crops(sidebar[max(0, start - 4):end + 4]))
+        texts = button_labels(self.ocr.read(crops)) if crops else []
+        viewport, faction = [], []
+        for index, y in enumerate(positions):
+            labels = set(texts[2*index:2*index + 2]) - {""}
+            if labels:
+                key = blake2s("\0".join(sorted(labels)).encode(), digest_size=8).hexdigest()
+                viewport.append((key, y))
+            if len(labels) == 1 and FACTION_TITLE.fullmatch(next(iter(labels))):
+                faction.append(((left + right) // 2, y))
+        return Scene("chat_channels", viewport=tuple(viewport),
+                     faction_channel=faction[0] if len(faction) == 1 else None)
 
     def list_anchor(self, gray, name):
         box = self.locate(gray, LIST_ANCHORS[name], self.list_templates[name], .82)
@@ -251,30 +289,44 @@ class Detector:
                             self.result_templates["result-title"], .83)
         rank = self.locate(gray, RESULT_ANCHORS["result-rank"],
                            self.result_templates["result-rank"], .83)
-        if title is None and rank is None:
-            return None
-        confirm = self.locate(gray, RESULT_ANCHORS["result-confirm"],
-                              self.result_templates["result-confirm"], .84)
-        if title is None:
-            return Scene("result_wait") if confirm is not None else None
-        if rank is None or confirm is None:
-            return Scene("result_wait")
-        title_x, title_y = self.center(title)
+        if rank is None:
+            return Scene("result_wait") if title is not None else None
         rank_x, rank_y = self.center(rank)
-        confirm_x, confirm_y = self.center(confirm)
-        if (abs(confirm_x - title_x) > 35 or title_x - rank_x < 80
-                or not 215 <= rank_y - title_y <= 350
-                or not 242 <= confirm_y - rank_y <= 393):
+        if title is None:
+            confirm = self.result_confirmation_text(frame, frame.shape[1] // 2, rank_y)
+            return Scene("result_wait") if confirm is not None else None
+        title_x, title_y = self.center(title)
+        if title_x - rank_x < 80 or not 215 <= rank_y - title_y <= 350:
             return Scene("result_wait")
-        x1, y1, x2, y2 = confirm
-        width, height = x2 - x1, y2 - y1
-        button = crop(frame, (x1 + width//14, y1 + height//7,
-                              x2 - width//14, y2 - height//7))
-        if green_button(button):
-            labels = set(button_labels(self.ocr.read(button_ocr_crops(button)))) - {""}
-            if labels == {"确定"}:
-                return Scene("battle_result", close=(confirm_x, confirm_y))
-        return Scene("result_wait")
+        confirm = self.result_confirmation_text(frame, title_x, rank_y)
+        if confirm is None:
+            return Scene("result_wait")
+        return Scene("battle_result", close=self.center(confirm), confirm_text=confirm)
+
+    def result_confirmation_text(self, frame, title_x, rank_y):
+        height, width = frame.shape[:2]
+        left, top = max(0, title_x - 86), rank_y + 227
+        right, bottom = min(width, title_x + 87), min(height, rank_y + 409)
+        region = crop(frame, (left, top, right, bottom))
+        crops = [("zh-Hans-CN", region), ("zh-Hans-CN", 255 - button_ink(region))]
+        readings = []
+        for lines in self.ocr.read_lines(crops):
+            for text, (x1, y1, x2, y2) in lines:
+                if not (0 <= x1 < x2 <= region.shape[1] and 0 <= y1 < y2 <= region.shape[0]):
+                    continue
+                box = (left + x1, top + y1, left + x2, top + y2)
+                x, y = self.center(box)
+                if abs(x - title_x) <= 35 and 242 <= y - rank_y <= 393:
+                    readings.append((button_labels((text,))[0], box))
+        matches = [box for label, box in readings if label == "确定"]
+        if not matches:
+            return None
+        center = self.center(matches[0])
+        if any(not point_in_box(center, box) for box in matches):
+            return None
+        if any(point_in_box(center, box) for label, box in readings if label and label != "确定"):
+            return None
+        return matches[0]
 
     def matches_participate(self, button):
         shape = button_text_shape(button)

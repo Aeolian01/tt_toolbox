@@ -6,11 +6,14 @@ from .diagnostics import no_log
 from .vision import DETAILS, Invite, Scene
 
 NAVIGATION_DESTINATIONS = {
-    "open_gold": {"map", "chat"}, "open_chat": {"chat"}, "inspect": DETAILS | {"list"},
-    "back": {"map", "chat", "list"}, "close_list": {"map", "chat"},
+    "open_gold": {"map", "chat", "chat_channels"}, "open_chat": {"chat", "chat_channels"},
+    "switch_faction": {"chat"}, "inspect": DETAILS | {"list"},
+    "back": {"map", "chat", "chat_channels", "list"},
+    "close_list": {"map", "chat", "chat_channels"},
 }
 MAX_EMPTY_SCROLLS = 4
 LIST_RECHECKS = 2
+MAX_CHANNEL_SCROLLS = 8
 
 
 @dataclass(frozen=True)
@@ -32,7 +35,10 @@ class Action:
         return (scene.kind == self.source and (self.invite is None or self.invite in scene.invites)
                 and (self.viewport is None or self.viewport == scene.viewport)
                 and (self.list_buttons is None or self.list_buttons == (scene.invites, scene.uncertain))
-                and (self.kind not in {"close_list", "dismiss_result"} or self.point == scene.close))
+                and (self.kind != "switch_faction" or self.point == scene.faction_channel)
+                and (self.kind != "scroll_channels" or scene.faction_channel is None)
+                and (self.kind != "close_list" or self.point == scene.close)
+                and (self.kind != "dismiss_result" or scene.confirms_result_at(self.point)))
 
 
 class Session:
@@ -47,6 +53,7 @@ class Session:
         self.result_since = None
         self.result_clicked = False
         self.reset_list_scan()
+        self.reset_channel_scan()
 
     def reset_list_scan(self):
         self.scanning_up = True
@@ -54,6 +61,11 @@ class Session:
         self.empty_scrolls = 0
         self.list_recheck = None
         self.list_reads = 0
+
+    def reset_channel_scan(self):
+        self.channel_toward_top = True
+        self.channel_scrolls = 0
+        self.channel_retry_at = None
 
     def game_exited(self, now, log=no_log):
         if self.pending and self.pending.submits:
@@ -67,6 +79,7 @@ class Session:
         self.result_since = None
         self.result_clicked = False
         self.reset_list_scan()
+        self.reset_channel_scan()
 
     def record(self, action, now):
         if action.kind == "dismiss_result":
@@ -88,6 +101,8 @@ class Session:
             self.empty_scrolls += 1
             self.list_recheck = None
             self.list_reads = 0
+        elif action.kind == "scroll_channels":
+            self.channel_scrolls += 1
 
     def step(self, scene, now, log=no_log):
         state = scene.kind
@@ -151,6 +166,13 @@ class Session:
                 if state == "list" and scene.viewport == pending.viewport:
                     self.list_exhausted = not self.scanning_up
                     self.scanning_up = False
+            elif action == "scroll_channels":
+                if elapsed < 1.3 or state == "unknown":
+                    return None, "等待左侧频道列表滚动完成。"
+                if state == "chat_channels" and scene.viewport == pending.viewport:
+                    if not self.channel_toward_top:
+                        self.channel_scrolls = MAX_CHANNEL_SCROLLS
+                    self.channel_toward_top = False
             elif state not in NAVIGATION_DESTINATIONS[action]:
                 if elapsed < 4 or state == "unknown":
                     return None, "等待界面切换。"
@@ -167,8 +189,23 @@ class Session:
             return Action("open_gold", state, (216, 914)), "打开营地底部的夺金入口。"
         if state == "map":
             self.target = None
-            return Action("open_chat", state, (403, 788)), "打开势力聊天。"
+            return Action("open_chat", state, (403, 788)), "打开夺金聊天。"
+        if state == "chat_channels":
+            if scene.faction_channel is not None:
+                return (Action("switch_faction", state, scene.faction_channel, viewport=scene.viewport),
+                        "切换到势力频道。")
+            if self.channel_scrolls >= MAX_CHANNEL_SCROLLS:
+                if self.channel_retry_at is None:
+                    self.channel_retry_at = now + 12
+                if now < self.channel_retry_at:
+                    return None, "左侧未找到势力频道，稍后重试。"
+                self.reset_channel_scan()
+            upper, lower = (47, 206), (47, 565)
+            start, end = (upper, lower) if self.channel_toward_top else (lower, upper)
+            return (Action("scroll_channels", state, start, swipe_to=end, viewport=scene.viewport),
+                    "滑动左侧列表，查找势力频道。")
         if state == "chat":
+            self.reset_channel_scan()
             self.target = None
             for invite in scene.invites:
                 if invite.key not in self.skipped:

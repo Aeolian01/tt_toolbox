@@ -197,7 +197,9 @@ class Runtime:
                 self.log(event, 像素=self.screen_size, 页面=scene.kind)
                 self.last_error = None
                 self.connected = True
-            stable = scene == previous
+            stable = scene == previous or (
+                previous is not None and previous.kind == "battle_result" and previous.close is not None
+                and scene.confirms_result_at(previous.close))
             previous = scene
             message = "已连接，按 F8 开始。"
             if self.live():
@@ -213,7 +215,7 @@ class Runtime:
                 else:
                     self.last_game_focus = now
                     self.missing_since = None
-                    if stable and scene.kind in {"map", "chat"}:
+                    if stable and scene.kind in {"map", "chat", "chat_channels"}:
                         self.recovering = False
                     routable = stable and (scene.kind != "home" or self.recovering)
                     action, message = self.session.step(

@@ -96,6 +96,20 @@ class VisionTests(unittest.TestCase):
                 self.ocr.read.return_value = readings
                 self.assertEqual(self.detector.read(self.frame).kind, "unknown")
 
+    def test_chat_finds_shifted_faction_channel_only_in_verified_sidebar(self):
+        self.place("chat-emoji", 296, 750)
+        self.frame[240:257, 23:72] = 245
+        self.frame[326:342, 23:72] = 245
+        self.ocr.read.return_value = ["世界", "世界", "蓝 色 方", "蓝色方"]
+        self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
+        self.ocr.read.assert_not_called()
+        self.place("chat-find", 22, 652)
+        scene = self.detector.read(self.frame)
+        self.assertEqual(scene.kind, "chat_channels")
+        self.assertEqual(scene.faction_channel, (47, 334))
+        self.ocr.read.return_value = ["世界", "世界", "欢迎蓝色方", "蓝色方"]
+        self.assertIsNone(self.detector.read(self.frame).faction_channel)
+
     def test_detail_requires_both_a_green_button_and_participation_text(self):
         self.place("detail-roster", 8, 585)
         self.place("detail-back", 14, 895)
@@ -227,33 +241,53 @@ class VisionTests(unittest.TestCase):
                     .45, (255, 255, 255), 1)
         self.assertFalse(self.detector.read(self.frame).invites)
 
-    def test_result_requires_its_title_rank_and_green_confirm_button(self):
+    def test_result_requires_its_title_rank_and_exact_confirm_text(self):
         self.place("result-title", 129, 165)
         self.place("result-rank", 28, 463)
         self.place_color("result-confirm", 118, 760)
-        self.ocr.read.return_value = ["", "确 定"]
+        box = (37, 79, 81, 99)
+        self.ocr.read_lines.return_value = [[], [("确 定", box)]]
         self.assertEqual(self.detector.read(self.frame),
                          Scene("battle_result", close=(210, 790)))
-        self.ocr.read.return_value = ["确定", "确认"]
+        self.ocr.read_lines.return_value = [[("确定", box)], [("确认", box)]]
         self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
-        self.ocr.read.return_value = ["", "确定"]
+        self.ocr.read_lines.return_value = [[], [("确定", box)]]
         self.frame[165:221, 129:345] = 0
         self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
         self.place("result-title", 129, 165)
         self.frame[463:486, 28:110] = 0
         self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
         self.frame[165:221, 129:345] = 0
-        self.ocr.read.reset_mock()
+        self.ocr.read_lines.reset_mock()
         self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
-        self.ocr.read.assert_not_called()
+        self.ocr.read_lines.assert_not_called()
 
     def test_result_under_a_cover_or_loading_does_not_close(self):
         self.place("result-title", 129, 165)
         self.place("result-rank", 28, 463)
-        self.place("result-confirm", 118, 760)
-        self.ocr.read.return_value = ["确定", "确定"]
+        self.ocr.read_lines.return_value = [[], []]
         self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
-        self.ocr.read.assert_not_called()
+        self.ocr.read_lines.assert_called_once()
+
+    def test_result_uses_the_text_position_without_checking_button_size_or_color(self):
+        self.place("result-title", 129, 197)
+        self.place("result-rank", 44, 466)
+        for box, center in (((48, 48, 82, 66), (216, 761)), ((61, 93, 105, 122), (234, 811))):
+            with self.subTest(box=box):
+                self.ocr.read_lines.return_value = [[("确定", box)], []]
+                scene = self.detector.read(self.frame)
+                self.assertEqual(scene, Scene("battle_result", close=center))
+                self.assertTrue(scene.confirms_result_at((center[0] + 2, center[1] - 1)))
+                self.assertFalse(scene.confirms_result_at((center[0] + 40, center[1])))
+
+    def test_result_waits_for_an_unambiguous_confirm_text_at_the_dialog_bottom(self):
+        self.place("result-title", 129, 165)
+        self.place("result-rank", 28, 463)
+        self.ocr.read_lines.return_value = [[("确定", (40, 79, 78, 99)),
+                                              ("确定", (46, 112, 82, 132))], []]
+        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+        self.ocr.read_lines.return_value = [[("确定", (40, 0, 78, 20))], []]
+        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
 
     def test_home_requires_both_bottom_navigation_labels(self):
         self.place("home-gold", 190, 922)
@@ -274,6 +308,37 @@ class SessionTests(unittest.TestCase):
         self.run = Session()
         self.invite = Invite("tile", (270, 500))
         self.chat = Scene("chat", (self.invite,))
+
+    def test_faction_search_scrolls_the_sidebar_and_rechecks_target_before_switching(self):
+        start, _ = self.run.step(Scene("map"), 0)
+        self.run.record(start, 0)
+        hidden = Scene("chat_channels", viewport=(("other", 202),))
+        scroll, _ = self.run.step(hidden, 1)
+        self.assertEqual((scroll.kind, scroll.point, scroll.swipe_to),
+                         ("scroll_channels", (47, 206), (47, 565)))
+        self.run.record(scroll, 1)
+        visible = Scene("chat_channels", viewport=(("faction", 290),), faction_channel=(47, 290))
+        self.assertFalse(scroll.valid_for(visible))
+        self.assertIsNone(self.run.step(visible, 2)[0])
+        switch, _ = self.run.step(visible, 3)
+        self.assertTrue(switch.valid_for(visible))
+        self.assertFalse(switch.valid_for(Scene("chat_channels", viewport=visible.viewport,
+                                                faction_channel=(47, 310))))
+        self.assertEqual((switch.kind, switch.point), ("switch_faction", (47, 290)))
+        self.run.record(switch, 3)
+        self.assertEqual(self.run.step(self.chat, 4)[0].kind, "inspect")
+        self.assertEqual(self.run.count, 0)
+
+    def test_faction_search_reverses_at_boundary_then_waits_to_retry(self):
+        hidden = Scene("chat_channels", viewport=(("other", 202),))
+        first, _ = self.run.step(hidden, 0)
+        self.run.record(first, 0)
+        reverse, _ = self.run.step(hidden, 2)
+        self.assertEqual((reverse.point, reverse.swipe_to), (first.swipe_to, first.point))
+        self.run.record(reverse, 2)
+        self.assertIsNone(self.run.step(hidden, 4)[0])
+        self.assertIsNone(self.run.step(hidden, 15)[0])
+        self.assertEqual(self.run.step(hidden, 16)[0], first)
 
     def test_entire_flow_counts_only_confirmed_applications_and_skips_duplicate(self):
         open_chat, _ = self.run.step(Scene("map"), 0)
@@ -447,7 +512,10 @@ class GuardTests(unittest.TestCase):
         runtime = Runtime(device, observe=True)
         runtime.enabled.set()
         self.assertFalse(runtime.send(Action("open_chat", "map", (403, 788)), Mock(), (1080, 2400)))
+        self.assertFalse(runtime.send(Action("scroll_channels", "chat_channels", (47, 206),
+                                             swipe_to=(47, 565)), Mock(), (1080, 2400)))
         device.tap.assert_not_called()
+        device.swipe.assert_not_called()
 
     def test_result_click_is_rechecked_and_obeys_observe_or_pause(self):
         device = Mock()
@@ -471,7 +539,8 @@ class GuardTests(unittest.TestCase):
                         Scene("result_wait"), Scene("unknown")):
             detector.read.return_value = changed
             self.assertFalse(runtime.send(action, detector, (1080, 2400)))
-        detector.read.return_value = shown
+        detector.read.return_value = Scene("battle_result", close=(211, 791),
+                                           confirm_text=(190, 780, 232, 802))
         runtime.observe = True
         self.assertFalse(runtime.send(action, detector, (1080, 2400)))
         runtime.observe = False

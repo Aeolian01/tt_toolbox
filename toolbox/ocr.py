@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Read small numeric UI crops with a single local Windows OCR process."""
+"""Read UI text and line positions with a single local Windows OCR process."""
 import base64
 import json
 from pathlib import Path
@@ -10,6 +10,9 @@ import threading
 import cv2
 
 from .android import NO_WINDOW
+
+
+OCR_SCALE = 4
 
 
 class WindowsOcr:
@@ -47,18 +50,40 @@ class WindowsOcr:
         return reply
 
     def read(self, crops):
+        texts = self._read_crops(crops, with_bounds=False)
+        if not all(isinstance(text, str) for text in texts):
+            raise OSError("Windows OCR 返回的读数格式异常。")
+        return texts
+
+    def read_lines(self, crops):
+        results = self._read_crops(crops, with_bounds=True)
+        readings = []
+        try:
+            for lines in results:
+                batch = []
+                for line in lines:
+                    text, box = line["text"], line["box"]
+                    if not isinstance(text, str) or len(box) != 4:
+                        raise ValueError("Malformed OCR line")
+                    batch.append((text, tuple(round(coord / OCR_SCALE) for coord in box)))
+                readings.append(batch)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise OSError("Windows OCR 返回的文字位置格式异常。") from exc
+        return readings
+
+    def _read_crops(self, crops, with_bounds):
         payload = []
         for language, image in crops:
-            enlarged = cv2.resize(image, None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC)
+            enlarged = cv2.resize(image, None, fx=OCR_SCALE, fy=OCR_SCALE, interpolation=cv2.INTER_CUBIC)
             encoded = base64.b64encode(cv2.imencode(".png", enlarged)[1]).decode("ascii")
             payload.append({"lang": language, "png": encoded})
         try:
-            self.process.stdin.write(json.dumps({"crops": payload}) + "\n")
+            self.process.stdin.write(json.dumps({"crops": payload, "with_bounds": with_bounds}) + "\n")
             self.process.stdin.flush()
             texts = json.loads(self._reply(1.5))
         except (BrokenPipeError, ValueError) as exc:
             raise OSError("Windows OCR 连接异常，请重新连接。") from exc
-        if not isinstance(texts, list) or len(texts) != len(crops) or not all(isinstance(text, str) for text in texts):
+        if not isinstance(texts, list) or len(texts) != len(crops):
             raise OSError("Windows OCR 返回的读数格式异常。")
         return texts
 
