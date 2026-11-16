@@ -285,6 +285,44 @@ class RecognitionTests(unittest.TestCase):
                     frame[top:bottom, left:right, :] = detector.templates[name][:, :, None]
                 self.assertEqual(detector.identify(frame), state)
 
+    def test_shifted_entrance_heading_releases_battle_wait_before_reentry(self):
+        detector = RuinsDetector(None)
+        for x, y in ((155, 10), (108, 119), (206, 149)):
+            with self.subTest(heading=(x, y)):
+                frame = np.zeros((960, 432, 3), np.uint8)
+                title = detector.templates["entrance"]
+                height, width = title.shape
+                frame[y:y+height, x:x+width] = title[:, :, None]
+                self.assertEqual(detector.identify(frame), "unknown")
+                left, top, right, bottom = TEMPLATE_REGIONS["enter"]
+                frame[top:bottom, left:right] = detector.templates["enter"][:, :, None]
+                self.assertEqual(detector.identify(frame), "entrance")
+
+                run = Expedition(50)
+                run.spent, run.rounds = 48, 5
+                run.record(Move("battle"), encounter(70), 2)
+                lobby = detector.read(frame, detector.identify(frame))
+                self.assertIsNone(run.step(lobby, 22)[0])
+                self.assertIsNone(run.pending)
+
+                left, top, right, bottom = TEMPLATE_REGIONS["entry-1x"]
+                frame[top:bottom, left:right] = detector.templates["entry-1x"][:, :, None]
+                lobby = detector.read(frame, detector.identify(frame))
+                self.assertEqual(run.step(lobby, 23), (Move("enter"), ""))
+                self.assertEqual((run.spent, run.rounds), (48, 5))
+
+    def test_resampled_entry_badge_needs_a_clear_match_to_recover(self):
+        detector = RuinsDetector(None)
+        for value, expected in ((1, 1), (2, None)):
+            with self.subTest(multiplier=value):
+                name = f"entry-{value}x"
+                left, top, right, bottom = TEMPLATE_REGIONS[name]
+                frame = np.full((960, 432, 3), 51, np.uint8)
+                frame[top:bottom, left:right] = detector.templates[name][:, :, None]
+                preview = cv2.resize(frame, (248, 552), interpolation=cv2.INTER_AREA)
+                resampled = cv2.resize(preview, (432, 960), interpolation=cv2.INTER_LINEAR)
+                self.assertEqual(detector.entry_multiplier(resampled), expected)
+
     def test_shortage_recognizes_game_notice_and_ignores_a_numeric_balance(self):
         ocr = Mock()
         detector = RuinsDetector(ocr)

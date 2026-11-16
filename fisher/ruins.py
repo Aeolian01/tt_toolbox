@@ -219,7 +219,7 @@ class RuinsDetector:
             behind_reward or self.matches(gray, "entrance", .80, 20, 20, template=self.blurred_entrance)
         ) and self.has_reward_title(frame):
             return "reward_popup" if behind_reward else "reward_lobby"
-        if self.matches(gray, "entrance") and self.matches(gray, "enter"):
+        if self.matches(gray, "enter") and self.matches(gray, "entrance", pad_x=72, pad_y=100):
             return "entrance"
         has_floor_header = self.matches(gray, "floor", .82, 25)
         if has_floor_header:
@@ -304,16 +304,23 @@ class RuinsDetector:
 
     def entry_multiplier(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        scores = sorted(
-            (self.badge_score(gray, f"entry-{value}x"), value) for value in MULTIPLIERS
-        )
-        score, value = scores[-1]
-        return value if score >= .89 and score - scores[-2][0] >= .025 else None
+        # Small shifts from resampling can weaken the original badge match.
+        for smooth, minimum, margin in ((False, .89, .025), (True, .88, .08)):
+            scores = sorted((self.badge_score(gray, f"entry-{value}x", smooth=smooth), value)
+                            for value in MULTIPLIERS)
+            score, value = scores[-1]
+            if score >= minimum and score - scores[-2][0] >= margin:
+                return value
+        return None
 
-    def badge_score(self, gray, name):
+    def badge_score(self, gray, name, *, smooth=False):
         left, top, right, bottom = TEMPLATE_REGIONS[name]
         nearby = gray[top-2:bottom+2, left-2:right+2]
-        return float(cv2.matchTemplate(nearby, self.templates[name], cv2.TM_CCOEFF_NORMED).max())
+        template = self.templates[name]
+        if smooth:
+            nearby = cv2.GaussianBlur(nearby, (3, 3), 0)
+            template = cv2.GaussianBlur(template, (3, 3), 0)
+        return float(cv2.matchTemplate(nearby, template, cv2.TM_CCOEFF_NORMED).max())
 
     def read(self, frame, state, *, raw=None):
         zh = "zh-Hans-CN"
