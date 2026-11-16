@@ -198,7 +198,7 @@ class Detector:
         close = self.list_anchor(gray, "list-close")
         if close and (title := self.list_anchor(gray, "list-title")):
             return self.rally_list(frame, gray, title[1] + 16, close)
-        if self.score(gray, "detail-roster") >= .86 and self.score(gray, "detail-back") >= .86:
+        if self.detail_back(gray) is not None:
             return self.detail(frame, gray)
         if self.score(gray, "chat-emoji") >= .86:
             if self.is_faction_chat(frame, gray):
@@ -212,6 +212,12 @@ class Detector:
         if self.score(gray, "home-gold") >= .86 and self.score(gray, "home-play") >= .86:
             return Scene("home")
         return Scene("unknown")
+
+    def detail_back(self, gray):
+        if self.score(gray, "detail-roster") < .86:
+            return None
+        back = self.locate(gray, ANCHORS["detail-back"], (self.templates["detail-back"],), .86)
+        return self.center(back) if back is not None else None
 
     def is_faction_chat(self, frame, gray):
         if self.score(gray, "faction-notice") >= .86:
@@ -306,6 +312,8 @@ class Detector:
             return Scene("result_wait")
         confirm = self.result_confirmation_text(frame, title_x, rank_y)
         if confirm is None:
+            if back := self.detail_back(gray):
+                return Scene("result_covered", close=back)
             return Scene("result_wait")
         return Scene("battle_result", close=self.center(confirm), confirm_text=confirm)
 

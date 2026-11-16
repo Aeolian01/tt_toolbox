@@ -41,7 +41,7 @@ class Action:
                 and (not self.retry or self.detail_key is None or self.detail_key == scene.detail_key)
                 and (self.kind != "switch_faction" or self.point == scene.faction_channel)
                 and (self.kind != "scroll_channels" or scene.faction_channel is None)
-                and (self.kind != "close_list" or self.point == scene.close)
+                and (self.kind not in {"close_list", "uncover_result"} or self.point == scene.close)
                 and (self.kind != "dismiss_result" or scene.confirms_result_at(self.point)))
 
 
@@ -56,6 +56,7 @@ class Session:
         self.list_origin = None
         self.result_since = None
         self.result_sent_at = None
+        self.result_back_at = None
         self.reset_list_scan()
         self.reset_channel_scan()
 
@@ -82,12 +83,16 @@ class Session:
         self.list_origin = None
         self.result_since = None
         self.result_sent_at = None
+        self.result_back_at = None
         self.reset_list_scan()
         self.reset_channel_scan()
 
     def record(self, action, now):
         if action.kind == "dismiss_result":
             self.result_sent_at = now
+            return
+        if action.kind == "uncover_result":
+            self.result_back_at = now
             return
         self.pending = action
         self.sent_at = now
@@ -123,9 +128,15 @@ class Session:
 
     def step(self, scene, now, log=no_log):
         state = scene.kind
-        if state in RESULT_DIALOGS or state in {"result_wait", "rally_failure_wait"}:
+        if state in RESULT_DIALOGS or state in {"result_wait", "result_covered", "rally_failure_wait"}:
             if self.result_since is None:
                 self.result_since = now
+            if state == "result_covered":
+                if scene.close is not None and (
+                    self.result_back_at is None or now - self.result_back_at >= RESULT_RETRY_DELAY
+                ):
+                    return Action("uncover_result", state, scene.close), "关闭遮挡结算的总攻详情。"
+                return None, "等待总攻详情关闭。"
             if state in RESULT_DIALOGS and scene.close is not None:
                 if self.result_sent_at is None:
                     message = "关闭总攻未完成提示。" if state == "rally_failure" else "关闭总攻战斗结果。"
@@ -144,6 +155,7 @@ class Session:
                 log("结算弹窗", 状态="已关闭，恢复监听", 页面=state)
             self.result_since = None
             self.result_sent_at = None
+            self.result_back_at = None
         self.skipped = {key: expiry for key, expiry in self.skipped.items() if expiry > now}
         if self.pending is not None:
             pending = self.pending

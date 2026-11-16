@@ -273,6 +273,25 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
         self.ocr.read_lines.assert_called_once()
 
+    def test_result_behind_rally_details_uses_only_the_visible_back_button(self):
+        self.place("result-title", 129, 165)
+        self.place("result-rank", 28, 463)
+        self.place("detail-back", 16, 898)
+        self.ocr.read_lines.return_value = [[("参与", (40, 79, 78, 99))], []]
+        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+        self.place("detail-roster", 8, 585)
+        covered = self.detector.read(self.frame)
+        self.assertEqual(covered, Scene("result_covered", close=(35, 918)))
+        exit_detail, _ = Session().step(covered, 0)
+        self.assertEqual((exit_detail.kind, exit_detail.point), ("uncover_result", covered.close))
+        self.assertFalse(exit_detail.valid_for(Scene("result_covered", close=(33, 915))))
+        self.assertFalse(exit_detail.valid_for(Scene("eligible")))
+
+        self.ocr.read_lines.return_value = [[("确定", (40, 79, 78, 99))], []]
+        exposed = self.detector.read(self.frame)
+        self.assertEqual(exposed.kind, "battle_result")
+        self.assertFalse(exit_detail.valid_for(exposed))
+
     def test_result_uses_the_text_position_without_checking_button_size_or_color(self):
         self.place("result-title", 129, 197)
         self.place("result-rank", 44, 466)
@@ -542,6 +561,26 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.run.step(Scene("map"), 3)[0].kind, "open_chat")
         self.assertEqual(self.run.step(result, 4)[0].kind, "dismiss_result")
         self.assertEqual(self.run.count, 0)
+
+    def test_overlapping_result_is_revealed_then_dismissed_with_application_still_pending(self):
+        row = Invite("list:row", (336, 420), True)
+        select = Action("select", "list", row.point, row)
+        self.run.record(select, 0)
+        covered = Scene("result_covered", close=(33, 915))
+        back, _ = self.run.step(covered, 1)
+        self.run.record(back, 1)
+        self.assertIs(self.run.pending, select)
+        self.assertIsNone(self.run.step(covered, 2)[0])
+        self.assertEqual(self.run.step(covered, 7)[0].kind, "uncover_result")
+        self.assertIsNone(self.run.step(Scene("unknown"), 8)[0])
+        result = Scene("battle_result", close=(210, 790))
+        dismiss, _ = self.run.step(result, 9)
+        self.assertEqual(dismiss.kind, "dismiss_result")
+        self.run.record(dismiss, 9)
+        self.assertIsNone(self.run.step(result, 10)[0])
+        applied = Scene("list", applied=frozenset({row.key}), close=(216, 936))
+        self.run.step(applied, 11)
+        self.assertEqual(self.run.count, 1)
 
     def test_failure_popup_closes_then_resumes_listening_without_counting_success(self):
         self.run.count = 4

@@ -158,6 +158,8 @@ class Runtime:
             self.session.record(action, time.monotonic())
             if action.submits:
                 self.log("申请", 场次=target, 页面=action.source, 结果="已发送，等待游戏确认")
+            elif action.kind == "uncover_result":
+                self.log("结算弹窗", 状态="已点详情返回，等待显示确定按钮")
             elif action.kind == "dismiss_result":
                 if action.source == "rally_failure":
                     self.log("总攻失败弹窗", 标题="总攻未完成", 状态="已点确定，等待关闭")
