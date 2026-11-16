@@ -1,10 +1,10 @@
 # 塔塔冒险队工具箱
 
-一个 Windows 窗口连接同一台 Android Studio 模拟器，手动切换自动钓鱼、遗迹探险、夺金总攻和围猎臭臭。四个功能共用 ADB、预览、快捷键和本机设置。目标客户端是《塔塔冒险队》国服。
+一个 Windows 窗口连接一台 Android Studio 或 MuMu 模拟器，手动切换自动钓鱼、遗迹探险、夺金总攻和围猎臭臭。四个功能共用 ADB、预览、快捷键和本机设置。目标客户端是《塔塔冒险队》国服。
 
 ## 安装和运行
 
-使用 Windows、Python 3.13、Android Studio 模拟器和 Android SDK 的 Platform Tools。遗迹、总攻和围猎识别使用 Windows 的英文和简体中文 OCR。识别模板按 Pixel 8 竖屏界面制作。
+使用 Windows、Python 3.13 和 Android SDK Platform Tools。也可选择 MuMu 附带的 ADB。遗迹、总攻和围猎识别使用 Windows 的英文和简体中文 OCR。
 
 ```powershell
 py -3.13 -m venv .venv
@@ -17,6 +17,12 @@ py -3.13 -m venv .venv
 1. 打开国服游戏。在工具箱选择 ADB 和模拟器，再打开对应功能标签。
 2. 工具箱默认仅观察。按 **F8** 查看识别或开始当前功能，按 **F9** 暂停。准备自动操作时，取消仅观察并再次按 F8。
 3. 切换功能会暂停上一项。等新画面出现后按 F8 继续。同一模拟器在工具箱内切回时保留原计数。选择「新一轮」可明确重置当前有预算的任务。
+
+### 连接 MuMu
+
+1. 启动需要连接的 MuMu 实例。在 MuMu 的故障诊断或多开器中查看该实例的 ADB 端口。端口因实例而异。 [MuMu 官方说明](https://www.mumuplayer.com/help/win/fix-network-error.html)
+2. 在工具箱的「模拟器 / 端口」框输入端口数字或 `127.0.0.1:端口`，点击「连接或重载」。如果未找到 ADB，可点击「选择」定位 Platform Tools 的 `adb.exe` 或 MuMu 附带的 `adb_server.exe`。 [MuMu ADB 手册](https://www.mumuplayer.com/help/win/developers-essentials-manual.html)
+3. 建议把安卓画面设为 **1080×2400** 或 **720×1600** 竖屏。遗迹和总攻使用 9:20 的画面比例，围猎的截图分辨率须与实机校准一致。 [MuMu 分辨率设置](https://www.mumuplayer.com/help/win/synchronizer-guide.html)
 
 | 功能 | 控制和状态 |
 | --- | --- |

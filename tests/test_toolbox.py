@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 from pathlib import Path
+from queue import SimpleQueue
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -15,6 +16,7 @@ from toolbox.android import AdbDevice, InputGate, PACKAGE
 from toolbox.local import DEFAULTS, load_settings, read_json, write_json
 from toolbox.modes import Coordinator, DeviceChoice, Status
 from toolbox.video import VideoFrame
+from toolbox_app import App
 
 
 class FakeMode:
@@ -82,6 +84,31 @@ class Switching(unittest.TestCase):
         controller.select("fish", other, False)
         controller.poll(DEFAULTS)
         self.assertEqual(controller.current.saved.fish.casts, 0)
+
+
+class ConnectionTests(unittest.TestCase):
+    @patch("toolbox_app.threading.Thread", side_effect=lambda **kwargs: Mock(start=kwargs["target"]))
+    @patch("toolbox.android.subprocess.run")
+    def test_toolbox_connects_the_typed_mumu_port_even_with_studio_online(self, run, _):
+        studio = b"List of devices attached\nemulator-5554\tdevice\nusb-serial\tdevice\n"
+        run.side_effect = [
+            Mock(stdout=studio),
+            Mock(stdout=b"connected to 127.0.0.1:16384\n"),
+            Mock(stdout=studio + b"127.0.0.1:16384\tdevice\nlocalhost:7555\toffline\n"),
+            Mock(stdout=b"1234567890abcdef\n"),
+        ]
+        app = Mock(connection_results=SimpleQueue())
+        app.adb.get.return_value = sys.executable
+        app.serial.get.return_value = "16384"
+        App.connect(app)
+        token, _, options, device, error = app.connection_results.get_nowait()
+        self.assertIs(token, app.connect_token)
+        self.assertEqual(options, ["emulator-5554", "127.0.0.1:16384"])
+        self.assertEqual(error, "")
+        self.assertEqual((device.name, device.serial), ("MuMu", "127.0.0.1:16384"))
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(commands[1][1:], ["connect", device.serial])
+        self.assertEqual(commands[3][1:3], ["-s", device.serial])
 
 
 class InputSafety(unittest.TestCase):

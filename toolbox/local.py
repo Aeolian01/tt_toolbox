@@ -7,6 +7,8 @@ from pathlib import Path
 
 import cv2
 
+from .android import supported_serial
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "TataToolbox"
@@ -131,7 +133,7 @@ def load_settings(data=DATA, siblings=ROOT.parent):
     settings["device"] = deepcopy(DEFAULTS["device"])
     for source in (fish, ruins, rally, hunt):
         device = setting_values("device", source)
-        if device["adb"] and Path(device["adb"]).is_file() and device["serial"].startswith("emulator-"):
+        if device["adb"] and Path(device["adb"]).is_file() and supported_serial(device["serial"]):
             settings["device"] = device
             break
     import_hunt(hunt_dir, data / "hunt", notices)

@@ -141,8 +141,8 @@ class Worker:
                             start_error = None
                             self.controller.disconnected()
                     if device is None:
+                        device_key = f"{self.device.serial}/{self.device.instance_name()}"
                         device = self.device
-                        device_key = f"{device.serial}/{device.avd_name()}"
                     reading, foreground = self.reading(device)
                     stable = self.controller.update(reading)
                     if start_request is not None:

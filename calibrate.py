@@ -8,7 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from toolbox.android import AdbDevice, find_adb
+from toolbox.android import AdbDevice, emulator_selection, find_adb
 from toolbox.local import DATA as APP_DATA, read_json, write_png
 from toolbox.ocr import WindowsOcr
 from hunt.vision import Profile
@@ -56,13 +56,14 @@ def main():
             path = APP_DATA / "settings.json"
             prefs = read_json(path).get("device", {}) if path.is_file() else {}
             adb = args.adb or prefs.get("adb") or find_adb()
-            serial = args.serial or prefs.get("serial")
+            serial = emulator_selection(args.serial or prefs.get("serial") or "")
             if not serial:
                 devices = AdbDevice.devices(adb)
                 if len(devices) != 1:
-                    raise ValueError("请通过 --serial 选择 Android Studio 模拟器")
+                    raise ValueError("请通过 --serial 选择模拟器或指定 MuMu ADB 端口")
                 serial = devices[0]
             device = AdbDevice(adb, serial)
+            device.connect_tcp()
             if not device.foreground():
                 raise ValueError("请先把国服游戏切到前台")
             save(args.output, device.screenshot())

@@ -190,7 +190,7 @@ class Replay(unittest.TestCase):
         initial = Session("emulator-5554/Pixel", spent=1000, room_spent=800, room=200, pending=pending)
         Ledger(self.path).save(initial)
         device = Mock(serial="emulator-5554")
-        device.avd_name.return_value = "Pixel"
+        device.instance_name.return_value = "Pixel"
         worker = Worker(device, self.path.parent)
         worker.load = Mock(return_value=None)
         worker.profile = Mock(verified=True)

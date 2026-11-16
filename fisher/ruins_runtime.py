@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Connect the expedition controller to the selected Android Studio emulator."""
+"""Connect the expedition controller to the selected emulator."""
 from copy import deepcopy
 from dataclasses import dataclass
 import queue
@@ -232,7 +232,7 @@ class RuinsRuntime:
     def _connect(self, detector):
         self.size = self.device.dimensions()
         if abs(self.size[0] / self.size[1] - SCREEN_SIZE[0] / SCREEN_SIZE[1]) > .008:
-            raise ValueError("请使用与 Pixel 8 相同的竖屏比例（1080×2400）。")
+            raise ValueError("请使用 9:20 竖屏分辨率，例如 1080×2400 或 720×1600。")
         ocr = WindowsOcr()
         try:
             detector.ocr = ocr

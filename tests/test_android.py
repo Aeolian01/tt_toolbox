@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import sys
+from io import BytesIO
+import subprocess
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -11,8 +13,8 @@ from fisher.config import ROOT
 from fisher.controller import Decision
 from fisher.vision import Observation
 from fixtures import make_frame
-from toolbox.android import AdbDevice, focused_package, PACKAGE
-from toolbox.video import VideoFrame
+from toolbox.android import AdbDevice, emulator_selection, focused_package, PACKAGE
+from toolbox.video import VideoFrame, VideoStream
 
 
 class AndroidLayoutTests(unittest.TestCase):
@@ -77,7 +79,8 @@ class AndroidTransportTests(unittest.TestCase):
         self.assertIsNone(focused_package("mCurrentFocus=null"))
 
     def test_only_explicit_emulator_serials_allowed(self):
-        for serial in ("", "-d", "emulator-5554;echo", "physicalphone"):
+        for serial in ("", "-d", "emulator-5554;echo", "physicalphone",
+                       "192.168.1.2:5555", "127.0.0.1:0", "localhost:65536"):
             with self.subTest(serial=serial), self.assertRaises(ValueError):
                 AdbDevice(sys.executable, serial)
 
@@ -89,6 +92,67 @@ class AndroidTransportTests(unittest.TestCase):
             run.assert_not_called()
             self.assertTrue(device.tap((20, 30), lambda: False, lambda: True))
             run.assert_called_once_with("shell", "cmd", "input", "touchscreen", "tap", 20, 30, timeout=2)
+
+    @patch("toolbox.android.subprocess.run")
+    def test_mumu_disconnect_recovers_transport_without_replaying_the_command(self, run):
+        serial = emulator_selection("16384")
+        self.assertEqual(serial, "127.0.0.1:16384")
+        device = AdbDevice(sys.executable, serial)
+        run.side_effect = [
+            subprocess.CalledProcessError(1, [], stderr=b"adb: error: device offline"),
+            Mock(stdout=b"connected to 127.0.0.1:16384\n"),
+            Mock(stdout=b"Physical size: 720x1600\n"),
+        ]
+        with self.assertRaises(OSError):
+            device.dimensions()
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args.args[0][1:], ["connect", serial])
+        self.assertEqual(device.dimensions(), (720, 1600))
+
+    @patch("toolbox.android.subprocess.run")
+    def test_mumu_tap_targets_selected_instance_and_stops_if_port_changes_guest(self, run):
+        serial = "127.0.0.1:16384"
+        run.return_value.stdout = b"1234567890abcdef\n"
+        instance = AdbDevice(sys.executable, serial).instance_name()
+        device = AdbDevice(sys.executable, serial, instance=instance)
+        self.assertTrue(device.tap((20, 30), lambda: False, lambda: True))
+        self.assertEqual(run.call_args.args[0][1:],
+                         ["-s", serial, "shell", "input", "touchscreen", "tap", "20", "30"])
+        run.return_value.stdout = b"123456789abcdef0\n"
+        run.reset_mock()
+        self.assertFalse(device.tap((20, 30), lambda: False, lambda: True))
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][-2:], ["secure", "android_id"])
+        run.reset_mock()
+        with self.assertRaisesRegex(OSError, "另一台"):
+            device.screenshot()
+        run.assert_called_once()
+
+    @patch("toolbox.video.subprocess.Popen")
+    @patch("toolbox.video.av.CodecContext")
+    @patch("toolbox.video.time.perf_counter", side_effect=[0, 1, 180, 180, 181])
+    def test_mumu_video_renews_when_the_legacy_recorder_reaches_its_limit(self, _, codecs, popen):
+        stream = VideoStream(AdbDevice(sys.executable, "localhost:7555"), (720, 1600))
+        first = Mock(stdout=BytesIO(b"first"))
+        first.wait.return_value = 0
+        second = Mock(stdout=BytesIO(b"second"))
+        popen.side_effect = [first, second]
+        frame = Mock()
+        frame.to_ndarray.return_value = np.zeros((960, 432, 3), np.uint8)
+
+        def decode(packet):
+            if packet == b"second":
+                stream.stop.set()
+            return [frame]
+
+        codec = codecs.create.return_value
+        codec.parse.side_effect = lambda packet: [packet]
+        codec.decode.side_effect = decode
+        stream._run()
+        self.assertIsNone(stream.error)
+        self.assertEqual(stream.latest.number, 2)
+        self.assertEqual(popen.call_count, 2)
+        self.assertIn("--time-limit 180", popen.call_args.args[0][-1])
 
 
 class FakeDevice:

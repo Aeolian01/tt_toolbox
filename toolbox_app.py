@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""One Windows window for the four Android Studio assistants."""
+"""One Windows window for the four emulator assistants."""
 from copy import deepcopy
 import ctypes
 from datetime import datetime
@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from toolbox.android import AdbDevice, find_adb
+from toolbox.android import AdbDevice, emulator_selection, find_adb, loopback_port
 from toolbox.desktop_lock import SingleInstance
 from toolbox.local import DATA, DEFAULTS, load_settings, setting_values, write_json, write_png
 from toolbox.modes import Coordinator, DeviceChoice, MODES
@@ -77,8 +77,10 @@ class App:
         ttk.Label(connection, text="ADB").pack(side="left", padx=(0, 5))
         ttk.Entry(connection, textvariable=self.adb, width=30).pack(side="left", fill="x", expand=True)
         ttk.Button(connection, text="选择", command=self.pick_adb).pack(side="left", padx=5)
-        self.serials = ttk.Combobox(connection, textvariable=self.serial, width=17)
+        ttk.Label(connection, text="模拟器 / 端口").pack(side="left", padx=(0, 5))
+        self.serials = ttk.Combobox(connection, textvariable=self.serial, width=19)
         self.serials.pack(side="left", padx=(0, 5))
+        self.serials.bind("<Return>", lambda _: self.connect())
         ttk.Button(connection, text="连接或重载", command=self.connect).pack(side="left")
         ttk.Button(connection, text="保存画面", command=self.save_frame).pack(side="left", padx=(5, 0))
         ttk.Label(page, textvariable=self.connection).grid(row=2, column=0, columnspan=2,
@@ -186,8 +188,8 @@ class App:
             self.note.set(f"画面保存失败 · {exc}")
 
     def pick_adb(self):
-        path = filedialog.askopenfilename(title="选择 Android SDK 的 adb.exe",
-                                         filetypes=[("Android Debug Bridge", "adb.exe")])
+        path = filedialog.askopenfilename(title="选择 adb.exe 或 MuMu 自带的 adb_server.exe",
+                                         filetypes=[("Android Debug Bridge", ("adb.exe", "adb_server.exe"))])
         if path:
             self.adb.set(path)
             self.connect()
@@ -202,23 +204,29 @@ class App:
         self.note.set(self.import_note)
 
         def discover():
+            path, options = adb, []
             try:
-                path = adb or find_adb()
+                selected = emulator_selection(serial)
+                path = path or find_adb()
                 options = AdbDevice.devices(path)
-                if serial in options:
-                    selected = serial
-                elif not serial and len(options) == 1:
+                if (port := loopback_port(selected)) is not None and selected not in options:
+                    selected = next((serial for serial in options if loopback_port(serial) == port), selected)
+                    if selected not in options:
+                        AdbDevice(path, selected).connect_tcp()
+                        options = AdbDevice.devices(path)
+                    if selected not in options:
+                        raise OSError(f"MuMu 端口 {port} 未上线，请核对实例和 ADB 端口。")
+                if not selected and len(options) == 1:
                     selected = options[0]
-                else:
+                if selected not in options:
                     self.connection_results.put((token, path, options, None,
-                                                 "请选择列表中的模拟器后连接。" if options
-                                                 else "等待 Android Studio 模拟器上线。"))
+                                                 "请选择模拟器，或输入 MuMu 的 ADB 端口。"))
                     return
                 found = AdbDevice(path, selected)
-                choice = DeviceChoice(found.adb, found.serial, found.avd_name())
+                choice = DeviceChoice(found.adb, found.serial, found.instance_name())
                 self.connection_results.put((token, found.adb, options, choice, ""))
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                self.connection_results.put((token, adb, [], None, f"连接失败 · {exc}"))
+                self.connection_results.put((token, path, options, None, f"连接失败 · {exc}"))
 
         threading.Thread(target=discover, name="toolbox-connect", daemon=True).start()
 
@@ -264,12 +272,10 @@ class App:
             self.serials.configure(values=options)
             if error:
                 self.connection.set(error)
-                if len(options) == 1:
-                    self.serial.set(options[0])
                 continue
             self.device = device
             self.serial.set(device.serial)
-            self.connection.set(f"{device.avd} · {device.serial}")
+            self.connection.set(f"{device.name} · {device.serial}")
             self.settings["device"] = {"adb": device.adb, "serial": device.serial}
             self.change_mode()
             if self.settings_ready:

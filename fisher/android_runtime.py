@@ -245,8 +245,15 @@ class AndroidRuntime:
                         raise OSError("未收到模拟器画面，请关闭其他录屏后重新连接。")
                     self.stop.wait(.01)
                     continue
-                if self.active and (not self.focus_ok(now) or now-latest.received_at > .35):
+                if self.active and not self.focus_ok(now):
                     self.pause("游戏已切出或画面中断，已暂停。")
+                if now-latest.received_at > .35:
+                    if now < self.stream.renewing_until:
+                        self.pending = None
+                        self.stop.wait(.01)
+                        continue
+                    if self.active:
+                        self.pause("游戏已切出或画面中断，已暂停。")
                 if self.pending is not None and self.active:
                     self.dispatch(self.pending)
                 if (latest.number != last_number and now-last_detect >= .075

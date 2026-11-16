@@ -269,7 +269,7 @@ class Runtime:
                 size = self.device.dimensions()
                 if abs(size[0] / size[1] - SCREEN_SIZE[0] / SCREEN_SIZE[1]) > .008:
                     self.note_screen_size(size)
-                    raise ValueError("请使用 Pixel 8 的竖屏比例（1080×2400）。")
+                    raise ValueError("请使用 9:20 竖屏分辨率，例如 1080×2400 或 720×1600。")
                 stage = "启动 OCR 或识别模板"
                 ocr = WindowsOcr()
                 if detector is None:
@@ -284,7 +284,7 @@ class Runtime:
                                      self.session.count)
                 reason = next((label for label in ("模拟器连接中断", "模拟器响应超时",
                                                     "模拟器截图无效或尺寸已变化", "请使用竖屏",
-                                                    "请使用 Pixel 8 的竖屏比例") if label in message),
+                                                    "请使用 9:20 竖屏分辨率") if label in message),
                               type(exc).__name__)
                 error = stage, reason
                 if not self.stop.is_set() and error != self.last_error:

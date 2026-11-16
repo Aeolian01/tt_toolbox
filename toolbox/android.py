@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Android Studio transport and aspect-ratio adapter. Local ADB only."""
+"""Local ADB transport for Android Studio and MuMu emulators."""
 from functools import cached_property
+from hashlib import blake2s
 from pathlib import Path
 import os
 import re
+import shutil
 import subprocess
 import threading
 
@@ -15,13 +17,35 @@ PACKAGE = "com.lilithgame.pgame.android.cn"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+def loopback_port(serial):
+    match = re.fullmatch(r"(?:127\.0\.0\.1|localhost):([0-9]{1,5})", serial)
+    port = int(match[1]) if match else 0
+    return port if 1 <= port <= 65535 else None
+
+
+def supported_serial(serial):
+    return re.fullmatch(r"emulator-[0-9]+", serial) is not None or loopback_port(serial) is not None
+
+
+def emulator_selection(value):
+    if re.fullmatch(r"[0-9]{1,5}", value):
+        value = f"127.0.0.1:{int(value)}"
+    if value and not supported_serial(value):
+        raise ValueError("请选择 Android Studio 模拟器，或输入 MuMu 的本机 ADB 端口。")
+    if (port := loopback_port(value)) is not None:
+        return f"127.0.0.1:{port}"
+    return value
+
+
 def find_adb():
     roots = [os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"),
              str(Path.home()/"AppData/Local/Android/Sdk")]
     for root in roots:
         if root and (path := Path(root)/"platform-tools/adb.exe").is_file():
             return str(path)
-    raise OSError("未找到模拟器连接程序，请选择 Android SDK 中的 adb.exe。")
+    if path := shutil.which("adb.exe"):
+        return path
+    raise OSError("未找到 ADB，请选择 adb.exe 或 MuMu 自带的 adb_server.exe。")
 
 
 def focused_package(text):
@@ -31,34 +55,51 @@ def focused_package(text):
 
 
 class AdbDevice:
-    def __init__(self, adb, serial, gate=None):
+    def __init__(self, adb, serial, gate=None, *, instance=None):
         self.adb = str(Path(adb).resolve())
         if not Path(self.adb).is_file():
             raise ValueError("模拟器连接程序不存在。")
-        if not re.fullmatch(r"emulator-\d+", serial):
-            raise ValueError("请选择 Android Studio 模拟器。")
+        if not supported_serial(serial):
+            raise ValueError("请选择 Android Studio 模拟器，或输入 MuMu 的本机 ADB 端口。")
         self.serial = serial
         self.gate = gate
+        self.tcp = loopback_port(serial) is not None
+        self.instance = instance
 
     @staticmethod
     def devices(adb):
         result = subprocess.run([str(adb), "devices"], capture_output=True, timeout=5,
                                 creationflags=NO_WINDOW, check=True)
-        return [line.split()[0] for line in result.stdout.decode().splitlines()
-                if re.fullmatch(r"emulator-\d+\s+device", line.strip())]
+        rows = (line.split() for line in result.stdout.decode(errors="replace").splitlines())
+        return [serial for serial, state in (row for row in rows if len(row) == 2)
+                if state == "device" and supported_serial(serial)]
+
+    def connect_tcp(self):
+        if self.tcp:
+            try:
+                subprocess.run([self.adb, "connect", self.serial], capture_output=True, timeout=5,
+                               creationflags=NO_WINDOW, check=True)
+            except subprocess.SubprocessError as exc:
+                raise OSError("MuMu ADB 连不上，请核对模拟器端口。") from exc
 
     def run(self, *args, timeout=3):
         command = [self.adb, "-s", self.serial, *map(str, args)]
         try:
-            result = subprocess.run(command, capture_output=True, timeout=timeout,
-                                    creationflags=NO_WINDOW, check=True)
+            return subprocess.run(command, capture_output=True, timeout=timeout,
+                                  creationflags=NO_WINDOW, check=True).stdout
         except subprocess.TimeoutExpired as exc:
             raise OSError("模拟器响应超时，已停止操作。") from exc
         except subprocess.CalledProcessError as exc:
+            error = (exc.stderr or b"").lower()
+            if self.tcp and (b"device offline" in error or b"not found" in error and b"device " in error):
+                try:
+                    self.connect_tcp()
+                except OSError:
+                    pass
             raise OSError("模拟器连接中断，请重新连接。") from exc
-        return result.stdout
 
     def screenshot(self, size=None):
+        self.verify_instance()
         data = self.run("exec-out", "screencap", "-p", timeout=3)
         image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
         if image is None or (size is not None and image.shape[1::-1] != size):
@@ -71,6 +112,21 @@ class AdbDevice:
         if len(lines) != 2 or lines[1] != "OK":
             raise OSError("无法读取模拟器名称。")
         return lines[0]
+
+    def instance_name(self):
+        if not self.tcp:
+            return self.avd_name()
+        android_id = self.run("shell", "settings", "get", "secure", "android_id").strip().lower()
+        if not re.fullmatch(rb"[0-9a-f]{1,16}", android_id):
+            raise OSError("无法读取 MuMu 实例标识，请等待安卓启动完成后重新连接。")
+        name = "MuMu-" + blake2s(android_id.zfill(16), digest_size=8).hexdigest()
+        if self.instance is not None and self.instance != name:
+            raise OSError("该 ADB 端口已对应另一台 MuMu 实例，请重新连接。")
+        return name
+
+    def verify_instance(self):
+        if self.tcp and self.instance is not None:
+            self.instance_name()
 
     def foreground(self):
         return self.focused_app() == PACKAGE
@@ -99,6 +155,7 @@ class AdbDevice:
     def launch_game(self, cancelled):
         if cancelled():
             return False
+        self.verify_instance()
         component = self.resolve_activity("LAUNCHER", PACKAGE)
         if self.focused_app() != self.launcher_package or self.game_running() or cancelled():
             return False
@@ -107,12 +164,13 @@ class AdbDevice:
                            cancelled, 8)
 
     def dimensions(self):
+        self.verify_instance()
         text = self.run("shell", "wm", "size").decode()
         matches = re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)", text)
         if not matches:
             raise ValueError("无法读取模拟器分辨率。")
         w, h = map(int, matches[-1])
-        if not .4 <= w/h <= .6:
+        if not h or not .4 <= w/h <= .6:
             raise ValueError("请使用竖屏模拟器，再重新连接。")
         return w, h
 
@@ -120,19 +178,24 @@ class AdbDevice:
         if cancelled():
             return False
         try:
+            self.verify_instance()
             ready = guard()
         except OSError:
             # The input subprocess has not started.
             return False
         if not ready:
             return False
-        return self._input(("shell", "cmd", "input", "touchscreen", "tap", *point), cancelled, 2)
+        command = ("shell", "input") if self.tcp else ("shell", "cmd", "input")
+        return self._input((*command, "touchscreen", "tap", *point), cancelled, 2)
 
     def swipe(self, start, end, cancelled, guard):
-        if cancelled() or not guard():
+        if cancelled():
             return False
-        return self._input(("shell", "cmd", "input", "touchscreen", "swipe", *start, *end, 425),
-                           cancelled, 2)
+        self.verify_instance()
+        if not guard():
+            return False
+        command = ("shell", "input") if self.tcp else ("shell", "cmd", "input")
+        return self._input((*command, "touchscreen", "swipe", *start, *end, 425), cancelled, 2)
 
     def _input(self, args, cancelled, timeout):
         if self.gate is None:

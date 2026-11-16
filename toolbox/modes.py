@@ -12,7 +12,7 @@ from hunt.worker import Worker
 from rally.runtime import Runtime as RallyRuntime
 from rally.session import Session as RallySession
 
-from .android import AdbDevice, InputGate
+from .android import AdbDevice, InputGate, loopback_port
 
 
 MODES = {"fish": "自动钓鱼", "ruins": "遗迹探险", "rally": "夺金总攻", "hunt": "围猎臭臭"}
@@ -31,7 +31,11 @@ HUNT_LABELS = {"lobby": "围猎大厅", "arena": "围猎场", "reward": "围猎�
 class DeviceChoice:
     adb: str
     serial: str
-    avd: str
+    instance: str
+
+    @property
+    def name(self):
+        return "MuMu" if loopback_port(self.serial) is not None else self.instance
 
 
 @dataclass
@@ -60,7 +64,7 @@ class ModeRuntime:
     def __init__(self, mode, choice, observe, values, saved, data):
         self.mode, self.observe = mode, observe
         self.gate = InputGate()
-        device = AdbDevice(choice.adb, choice.serial, self.gate)
+        device = AdbDevice(choice.adb, choice.serial, self.gate, instance=choice.instance)
         self.last = Status(reason="正在连接模拟器")
         self.new_hunt = False
         if mode == "fish":
@@ -200,7 +204,7 @@ class Coordinator:
             self.current = self.factory(self.mode, self.device, self.observe,
                                         settings.get(self.mode, {}), saved, self.data)
         if self.current is None:
-            return Status(reason="请选择并连接 Android Studio 模拟器。")
+            return Status(reason="请选择模拟器，或输入 MuMu 的 ADB 端口后连接。")
         return self.current.status()
 
     def start(self, values):
