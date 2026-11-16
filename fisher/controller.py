@@ -97,6 +97,7 @@ class Controller:
         self.unknown_since = None
         self.last_press = -math.inf
         self.pending_ack = None
+        self.ack_recheck = False
         self.cast_count = 0
         self.result_count = 0
         self.result_presses = 0
@@ -120,6 +121,7 @@ class Controller:
         self.state, self.entered = new, now
         if self.pending_ack and new != self.pending_ack[0]:
             self.pending_ack = None
+            self.ack_recheck = False
         if new == "RESULT":
             self.result_count += 1
             self.result_presses = 0
@@ -140,7 +142,8 @@ class Controller:
         """仅在真实按键成功后调用；离线回放可显式模拟提交。"""
         self.last_press = now
         if action == "CAST":
-            self.cast_count += 1
+            if not self.pending_ack or self.pending_ack[0] != "IDLE":
+                self.cast_count += 1
             self.pending_ack = ("IDLE", now)
         elif action == "HOOK":
             self.pending_ack = ("BITE", now)
@@ -154,6 +157,7 @@ class Controller:
             self.result_presses += 1
             jitter = self.cfg["result_retry_jitter_ms"] / 1000
             self.next_result_press_at = now + self.cfg["result_retry_s"] + self.rng.uniform(-jitter, jitter)
+        self.ack_recheck = False
 
     def step(self, obs, frame_time, now=None):
         now = frame_time if now is None else now
@@ -168,7 +172,8 @@ class Controller:
             self.unknown_since = now if self.unknown_since is None else self.unknown_since
             limit=self.cfg["unknown_timeout_s"]
             if limit and now-self.unknown_since >= limit:
-                return Decision(reason="画面长时间无法确认，已暂停；检查遮挡、弹窗和框选范围", pause=True, pause_code="unknown_timeout")
+                self.unknown_since = now
+                return Decision(reason="画面识别超时，正在重新核对钓鱼界面")
             elapsed=max(0,now-self.unknown_since)
             return Decision(reason=f"画面未确认，已等待{elapsed:.0f}秒"+
                             (f"／{limit:g}秒" if limit else "（不自动超时）"))
@@ -180,7 +185,7 @@ class Controller:
             self.pending_timing = (obs, frame_time) if obs.state == "TIMING" else None
         fast_timing = (self.cfg.get("timing_mode") == "phase" and obs.confidence >= .68 and
                        (obs.state == "BITE" or (obs.state == "TIMING" and obs.track_left is not None)))
-        if self.candidate_count < 2 and not fast_timing:
+        if self.candidate_count < 2 and (not fast_timing or self.ack_recheck):
             check_at = now+.025 if obs.state == "TIMING" and self.cfg.get("timing_mode") == "contact" else None
             return Decision(reason="等待连续帧确认", check_at=check_at)
         if obs.state != self.state:
@@ -191,13 +196,20 @@ class Controller:
                 self._timing(previous, previous_time, now)
             self.pending_timing = None
         if self.pending_ack:
-            if now-self.pending_ack[1] > self.cfg["action_ack_timeout_s"]:
-                return Decision(reason="按键后画面未进入下一阶段，已暂停；请检查空格映射", pause=True, pause_code="action_ack_timeout")
+            if now-self.pending_ack[1] >= self.cfg["action_ack_timeout_s"]:
+                if not self.ack_recheck:
+                    self.candidate_count = 0
+                    self.ack_recheck = True
+                    return Decision(reason="点击超时，正在用新画面核对")
+                action = "CAST" if self.pending_ack[0] == "IDLE" else "HOOK"
+                return Decision(action, "原按钮仍可用，重新核对后重试")
             return Decision(reason="已按键，等待阶段变化")
         if self.state == "WAIT":
-            expired = now-self.entered > self.cfg["wait_timeout_s"]
-            return Decision(reason="等待上钩超时，已暂停" if expired else "等待鱼上钩",
-                            pause=expired, pause_code="wait_timeout" if expired else "")
+            if now-self.entered > self.cfg["wait_timeout_s"]:
+                self.entered = now
+                self.candidate_count = 0
+                return Decision(reason="等待上钩超时，正在重新核对提示")
+            return Decision(reason="等待鱼上钩")
         if self.state == "IDLE":
             if not self.cfg["continuous_fishing"] and self.cast_count >= self.cfg["max_casts"]:
                 return Decision(reason="达到下钩次数上限", pause=True, pause_code="cast_limit")
@@ -219,7 +231,11 @@ class Controller:
     def _timing(self, obs, t, now):
         limit=self.cfg.get("timing_timeout_s",120)
         if limit and now-self.entered > limit:
-            return Decision(reason="判定阶段超时，已暂停",pause=True,pause_code="timing_timeout")
+            self.entered = now
+            self.candidate_count = 0
+            self.motion.clear()
+            self.contact.motion.clear("timeout")
+            return Decision(reason="判定识别超时，正在重新寻找有效时机")
         if self.cfg.get("timing_mode") == "phase":
             result = Decision(**self.phase.step(obs,t,now))
             self.target, self.shot_locked = self.phase.target, self.phase.locked
@@ -259,7 +275,7 @@ class Controller:
                 self.motion.add(t, obs.marker)
                 return Decision(reason="检测到下一轮变化，重新估计速度")
             if now-self.last_press > 6:
-                return Decision(reason="按键后未确认下一轮，已暂停", pause=True, pause_code="hit_ack_timeout")
+                return Decision(reason="点击回显超时，正在重新核对黄条和浮标")
             return Decision(reason="本轮已触发，等待黄条变化或浮标复位")
         if now-self.last_press < self.cfg["min_action_interval_s"]:
             return Decision(reason="按键间隔保护")

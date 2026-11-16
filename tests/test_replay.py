@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from hunt.runtime import Controller
-from hunt.session import Ledger, Pending, Scene, Session
+from hunt.session import ACTION_TIMEOUT, Ledger, Pending, Scene, Session
 from hunt.vision import Reading
 from hunt.worker import Worker
 
@@ -162,6 +162,29 @@ class Replay(unittest.TestCase):
         self.assertEqual((self.session.spent, self.session.room_spent), (1200, 1000))
         self.assertEqual(self.clicks, [(10, 10)])
 
+    def test_timed_out_shot_rechecks_balance_and_reuses_paid_reservation(self):
+        self.in_200(room_spent=800, spent=1000, budget=1200)
+        with patch("hunt.runtime.time", return_value=100):
+            self.feed(ROOM_200)
+        self.reload()
+        with patch("hunt.runtime.time", return_value=100 + ACTION_TIMEOUT - 1):
+            self.feed(ROOM_200)
+        with patch("hunt.runtime.time", return_value=100 + ACTION_TIMEOUT):
+            self.feed(ROOM_200, fresh=replace(ROOM_200, coins=89800))
+            self.assertEqual(self.clicks, [(10, 10)])
+            self.feed(ROOM_200, fresh=replace(ROOM_200, lock_on_shaman=False))
+            self.assertEqual(self.clicks, [(10, 10)])
+            self.feed(ROOM_200)
+        self.assertEqual(self.clicks, [(10, 10), (10, 10)])
+        self.assertEqual((self.session.spent, self.session.room_spent, self.session.pending.reserved),
+                         (1000, 800, 200))
+        charged = replace(ROOM_200, coins=89800)
+        self.feed(charged)
+        self.feed(charged)
+        self.assertEqual((self.session.spent, self.session.room_spent), (1200, 1000))
+        self.assertIsNone(self.session.pending)
+        self.assertEqual(len(self.clicks), 2)
+
     def test_worker_resume_uses_new_frames_and_keeps_the_pending_shot(self):
         pending = Pending("shot", 90000, 200)
         initial = Session("emulator-5554/Pixel", spent=1000, room_spent=800, room=200, pending=pending)
@@ -199,7 +222,8 @@ class Replay(unittest.TestCase):
         with self.assertRaises(OSError):
             self.feed(ROOM_200, tap=lost_ack)
         self.reload()
-        self.feed(ROOM_200)
+        with patch("hunt.runtime.time", return_value=10_000):
+            self.feed(ROOM_200)
         self.assertEqual(self.clicks, [(10, 10)])
         self.assertEqual(self.session.pending, Pending("shot", 90000, 200))
 

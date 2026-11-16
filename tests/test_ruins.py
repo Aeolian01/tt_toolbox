@@ -9,7 +9,8 @@ import numpy as np
 
 from toolbox.video import VideoFrame
 from fisher.ruins import (
-    Expedition, Move, RuinsDetector, Scene, TEMPLATE_REGIONS, native_crop, probability, verified_probability,
+    BALANCE_ROWS, Expedition, Move, RuinsDetector, Scene, TEMPLATE_REGIONS, balance_crops,
+    native_crop, probability, verified_probability,
 )
 from fisher.ruins_odds import SYMBOLS
 from fisher.ruins_runtime import RuinsRuntime
@@ -177,6 +178,20 @@ class ExpeditionTests(unittest.TestCase):
         self.assertEqual(run.step(advance(5), 14), (None, ""))
         self.assertEqual(run.step(Scene("reward"), 15), (Move("dismiss"), ""))
 
+    def test_timed_out_encounter_retries_only_after_the_same_scene_is_confirmed(self):
+        for chance, action, timeout in ((90, "battle", 16), (20, "retreat", 10)):
+            with self.subTest(action=action):
+                run = Expedition(10)
+                source = encounter(chance)
+                run.spent = 5
+                move = Move(action)
+                run.record(move, source, 10)
+                self.assertIsNone(run.step(source, 9 + timeout)[0])
+                self.assertIsNone(run.step(encounter(None), 10 + timeout)[0])
+                self.assertEqual(run.step(source, 10 + timeout)[0], move)
+                run.record(move, source, 10 + timeout)
+                self.assertEqual(run.spent, 5)
+
     def test_battle_can_finish_without_a_reward_screen_and_return_to_advance(self):
         run = Expedition(None)
         run.spent, run.rounds = 65, 5
@@ -196,6 +211,41 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual(RuinsDetector.balance("297", "297"), 297)
         self.assertEqual(RuinsDetector.balance("", "0"), 0)
         self.assertIsNone(RuinsDetector.balance("297", "292"))
+        self.assertEqual(RuinsDetector.balance("23456", "123456", glyph_count=6), 123456)
+
+    def test_balance_crop_tracks_width_and_ignores_torch_icon(self):
+        detector = RuinsDetector(None)
+        previous_width = 0
+        for label in ("8", "64", "166", "1024", "98765432"):
+            with self.subTest(label=label):
+                frame = np.full((960, 432, 3), (81, 53, 48), np.uint8)
+                cv2.circle(frame, (175, 881), 8, (12, 164, 244), -1)
+                offset = 185
+                for digit in label:
+                    sample = detector.odds_glyphs.glyphs[0, SYMBOLS.index(digit)].astype(np.uint8) * 255
+                    x, y, w, h = cv2.boundingRect(sample)
+                    shape = (round(12*w/h), 12)
+                    ink = cv2.resize(sample[y:y+h, x:x+w], shape, interpolation=cv2.INTER_AREA)
+                    frame[875:887, offset:offset + shape[0]][ink >= 105] = 245
+                    offset += shape[0] + 2
+                crops, glyphs = balance_crops(frame, BALANCE_ROWS["advance"])
+                self.assertEqual(len(glyphs), len(label))
+                self.assertEqual(detector.read_balance((label,), glyphs), int(label))
+                width = crops[0][1].shape[1]
+                self.assertGreater(width, previous_width)
+                self.assertFalse(np.any(crops[0][1][:, :, 2] == 244))
+                previous_width = width
+
+    def test_single_balance_requires_intact_numeric_context(self):
+        detector = RuinsDetector(Mock())
+        glyph = np.zeros((11, 8), np.uint8)
+        cv2.ellipse(glyph, (4, 5), (3, 4), 0, 0, 360, 255, 1)
+        detector.ocr.read.return_value = ["27083", "37061"]
+        self.assertEqual(detector.read_single_balance(glyph), 0)
+        detector.ocr.read.return_value = ["27083", "37861"]
+        self.assertIsNone(detector.read_single_balance(glyph))
+        detector.ocr.read.return_value = ["21083", "3O761"]
+        self.assertIsNone(detector.read_single_balance(glyph))
 
     def test_screen_anchors_keep_actions_bound_to_their_page(self):
         detector = RuinsDetector(None)

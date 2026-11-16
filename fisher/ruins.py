@@ -8,7 +8,7 @@ import unicodedata
 import cv2
 import numpy as np
 
-from .ruins_odds import GLYPH_ASSET, OddsGlyphs, color_ink
+from .ruins_odds import GLYPH_ASSET, SYMBOLS, OddsGlyphs, color_ink
 
 ROOT = Path(__file__).resolve().parents[1]
 SCREEN_SIZE = (432, 960)
@@ -34,7 +34,8 @@ POINTS = {
     "enter": (253, 847), "advance": (216, 813), "battle": (315, 758),
     "retreat": (108, 758), "dismiss": (216, 903), "collect": (216, 900),
 }
-RETRYABLE_CLICKS = frozenset(("enter", "advance", "dismiss", "collect"))
+BALANCE_ROWS = {"entrance": (29, 67, 130, 93), "advance": (166, 871, 274, 894)}
+RETRYABLE_CLICKS = frozenset(("enter", "advance", "battle", "retreat", "dismiss", "collect"))
 REWARD_STATES = frozenset(("reward", "reward_accept"))
 LABELS = {
     "unknown": "未识别画面", "entrance": "遗迹入口", "advance": "可以前进",
@@ -74,13 +75,28 @@ def number(text, pattern, low, high):
 
 
 def balance_crops(frame, bounds):
-    digits = crop(frame, bounds)
-    gray = cv2.cvtColor(digits, cv2.COLOR_BGR2GRAY)
-    # Keep the white digits and remove the dark badge outline.
-    mask = cv2.threshold(gray, 139, 255, cv2.THRESH_BINARY_INV)[1]
-    return [("en-US", digits), ("en-US", cv2.copyMakeBorder(
-        mask, 5, 5, 7, 7, cv2.BORDER_CONSTANT, value=255,
+    row = crop(frame, bounds)
+    hsv = cv2.cvtColor(row, cv2.COLOR_BGR2HSV)
+    ink = cv2.inRange(hsv, (0, 0, 165), (179, 90, 255))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    glyphs = sorted((x, y, x + w, y + h) for x, y, w, h, area in stats[1:]
+                    if h >= 7 and 2 <= w <= h + 3 and area >= 12)
+    if not 1 <= len(glyphs) <= 8:
+        return [], []
+    left, right = glyphs[0][0], max(box[2] for box in glyphs)
+    top, bottom = min(box[1] for box in glyphs), max(box[3] for box in glyphs)
+    if (left == 0 or right == row.shape[1] or top == 0 or bottom == row.shape[0]
+            or any(next_box[0] - box[2] > 7 for box, next_box in zip(glyphs, glyphs[1:]))
+            or bottom - min(box[3] for box in glyphs) > 3):
+        return [], []
+    digits = crop(row, (left, max(0, top - 3), right, bottom + 3))
+    background = tuple(float(value) for value in np.median(digits[0], axis=0))
+    digits = cv2.copyMakeBorder(digits, 0, 0, 3, 3, cv2.BORDER_CONSTANT, value=background)
+    mask = 255 - crop(ink, (left, top, right, bottom))
+    crops = [("en-US", digits), ("en-US", cv2.copyMakeBorder(
+        mask, 7, 7, 4, 4, cv2.BORDER_CONSTANT, value=255,
     ))]
+    return crops, [crop(ink, box) for box in glyphs]
 
 
 def probability(*texts):
@@ -195,11 +211,13 @@ class RuinsDetector:
     def read(self, frame, state, *, raw=None):
         zh = "zh-Hans-CN"
         if state == "entrance":
-            balances = self.ocr.read(balance_crops(frame, (33, 67, 96, 93)))
-            return Scene(state, multiplier=self.entry_multiplier(frame), balance=self.balance(*balances))
+            crops, glyphs = balance_crops(frame, BALANCE_ROWS[state])
+            balances = self.ocr.read(crops) if crops else ()
+            return Scene(state, multiplier=self.entry_multiplier(frame), balance=self.read_balance(balances, glyphs))
         if state == "advance":
-            balance, masked_balance, floor, badge = self.ocr.read([
-                *balance_crops(frame, (198, 868, 246, 897)),
+            crops, glyphs = balance_crops(frame, BALANCE_ROWS[state])
+            *balances, floor, badge = self.ocr.read([
+                *crops,
                 (zh, crop(frame, (122, 2, 309, 40))),
                 (zh, crop(frame, (177, 43, 256, 73))),
             ])
@@ -208,7 +226,7 @@ class RuinsDetector:
             if multiplier is None and self.badge_score(gray, "inside-1x") >= .96:
                 multiplier = 1
             return Scene(state, floor=self.floor(floor), multiplier=multiplier,
-                         balance=self.balance(balance, masked_balance))
+                         balance=self.read_balance(balances, glyphs))
         if state == "encounter":
             return self.read_encounter(frame, frame if raw is None else raw)
         return Scene(state)
@@ -236,10 +254,46 @@ class RuinsDetector:
         base, bonus = verified_probability(odds, glyphs)
         return Scene("encounter", floor=self.floor(floor), base_chance=base, bonus=bonus)
 
+    def read_balance(self, texts, glyphs):
+        if not glyphs:
+            return None
+        symbols = [self.odds_glyphs.match(glyph) for glyph in glyphs]
+        template = "".join(symbols) if all(symbol and symbol.isdigit() for symbol in symbols) else ""
+        if len(glyphs) == 1 and not template and not any(re.fullmatch(r"\d", normalized(text)) for text in texts):
+            return self.read_single_balance(glyphs[0])
+        return self.balance(*texts, template, glyph_count=len(glyphs))
+
+    def read_single_balance(self, glyph):
+        # Windows OCR often ignores an isolated digit. Add known digits as context.
+        contexts = (("27", "83"), ("37", "61"))
+        height = glyph.shape[0]
+        gap = np.zeros((height, 2), np.uint8)
+        crops = []
+        for prefix, suffix in contexts:
+            row = []
+            for symbol in f"{prefix}?{suffix}":
+                if symbol == "?":
+                    row.extend((glyph, gap))
+                    continue
+                sample = self.odds_glyphs.glyphs[0, SYMBOLS.index(symbol)].astype(np.uint8) * 255
+                x, y, w, h = cv2.boundingRect(sample)
+                resized = cv2.resize(sample[y:y+h, x:x+w], (max(2, round(w * height / h)), height),
+                                     interpolation=cv2.INTER_AREA)
+                row.extend((cv2.threshold(resized, 104, 255, cv2.THRESH_BINARY)[1], gap))
+            line = 255 - np.hstack(row[:-1])
+            crops.append(("en-US", cv2.copyMakeBorder(line, 7, 7, 4, 4, cv2.BORDER_CONSTANT, value=255)))
+        readings = []
+        for (prefix, suffix), text in zip(contexts, self.ocr.read(crops)):
+            match = re.fullmatch(rf"{prefix}(\d){suffix}", normalized(text))
+            if match:
+                readings.append(match[1])
+        return self.balance(*readings, glyph_count=1)
+
     @staticmethod
-    def balance(*texts):
+    def balance(*texts, glyph_count=None):
+        pattern = r"(\d{1,8})" if glyph_count is None else rf"(\d{{{glyph_count}}})"
         values = {value for text in texts
-                  if (value := number(text, r"(\d{1,8})", 0, 99_999_999)) is not None}
+                  if (value := number(text, pattern, 0, 99_999_999)) is not None}
         return values.pop() if len(values) == 1 else None
 
     @staticmethod
@@ -340,6 +394,8 @@ class Expedition:
             pending = self.pending
             if now - pending.sent_at >= pending.timeout:
                 if pending.move.action in RETRYABLE_CLICKS and scene.ready and scene == pending.source:
+                    if scene.state == "encounter":
+                        return Move("retreat" if scene.chance < self.retreat_below else "battle"), ""
                     return pending.move, ""
                 return None, f"上次「{ACTION_LABELS[pending.move.action]}」尚未确认，正在重新识别结果。"
             return None, ""

@@ -416,15 +416,44 @@ class SessionTests(unittest.TestCase):
                     self.assertTrue(action.valid_for(scene))
                     self.run.record(action, now)
 
-    def test_unconfirmed_list_click_retries_the_other_row_only(self):
+    def test_unconfirmed_list_click_retries_same_active_row_once_at_fresh_position(self):
         first = Invite("list:first", (336, 420), can_submit=True)
         second = Invite("list:second", (336, 590), can_submit=True)
         scene = Scene("list", (first, second), close=(216, 936))
         select, _ = self.run.step(scene, 0)
         self.run.record(select, 0)
         self.assertIsNone(self.run.step(scene, 2)[0])
-        followup, _ = self.run.step(scene, 11)
+        moved = Invite(first.key, (336, 455), can_submit=True)
+        current = Scene("list", (second, moved), close=scene.close)
+        retry, _ = self.run.step(current, 11)
+        self.assertEqual(retry.invite, moved)
+        self.assertTrue(retry.retry)
+        self.assertFalse(retry.valid_for(scene))
+        self.run.record(retry, 11)
+        followup, _ = self.run.step(current, 22)
         self.assertEqual(followup.invite, second)
+        self.assertEqual(self.run.count, 0)
+
+    def test_submitted_detail_can_retry_only_when_identity_is_confirmed(self):
+        opening, _ = self.run.step(self.chat, 0)
+        self.run.record(opening, 0)
+        same = Scene("eligible", detail_key="same")
+        apply, _ = self.run.step(same, 1)
+        self.run.record(apply, 1)
+        retry, _ = self.run.step(same, 11)
+        self.assertTrue(retry.retry)
+        self.assertFalse(retry.valid_for(Scene("eligible", detail_key="other")))
+        self.run.record(retry, 11)
+        self.assertEqual(self.run.step(Scene("applied"), 12)[0].kind, "back")
+        self.assertEqual(self.run.count, 1)
+
+    def test_changed_detail_after_submit_timeout_returns_to_listener(self):
+        opening, _ = self.run.step(self.chat, 0)
+        self.run.record(opening, 0)
+        apply, _ = self.run.step(Scene("eligible", detail_key="same"), 1)
+        self.run.record(apply, 1)
+        back, _ = self.run.step(Scene("eligible", detail_key="other"), 11)
+        self.assertEqual(back.kind, "back")
         self.assertEqual(self.run.count, 0)
 
     def test_uncertain_list_button_is_rechecked_before_swiping(self):
@@ -469,9 +498,14 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(close.kind, "dismiss_result")
         self.run.record(close, 3)
         self.assertIs(self.run.pending, select)
-        for scene in (result, Scene("unknown"), Scene("result_wait"), result):
+        for scene in (Scene("unknown"), Scene("result_wait")):
             self.assertIsNone(self.run.step(scene, 40)[0])
             self.assertEqual(self.run.count, 3)
+        retry, _ = self.run.step(result, 40)
+        self.assertEqual(retry.kind, "dismiss_result")
+        self.assertTrue(retry.retry)
+        self.run.record(retry, 40)
+        self.assertIsNone(self.run.step(result, 40.5)[0])
         self.assertIsNone(self.run.step(Scene("list", (row,), close=(216, 936)), 41)[0])
         self.assertIs(self.run.pending, select)
         applied = Scene("list", applied=frozenset({row.key}), close=(216, 936))

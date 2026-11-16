@@ -122,6 +122,40 @@ class AndroidDispatchTests(unittest.TestCase):
         self.assertEqual(r.controller.cast_count, 1)
         self.assertEqual(len(r.device.taps), 1)
 
+    def test_timed_out_cast_rechecks_two_frames_and_reuses_cast_count(self):
+        runtime = self.runtime()
+        controller = runtime.controller
+        controller.cfg["max_casts"] = 1
+        idle = runtime.scene.observation
+        controller.step(idle, 100)
+        controller.step(idle, 100.1)
+        controller.commit("CAST", 101)
+        self.assertIsNone(controller.step(idle, 105).action)
+        self.assertIsNone(controller.step(idle, 106).action)
+        self.assertIsNone(controller.step(idle, 106.1).action)
+        retry = controller.step(idle, 106.2)
+        self.assertEqual(retry.action, "CAST")
+        controller.commit(retry.action, 106.2)
+        self.assertEqual(controller.cast_count, 1)
+        wait = Observation("WAIT", .99)
+        self.assertIsNone(controller.step(wait, 107).action)
+        self.assertIsNone(controller.step(wait, 107.1).action)
+        self.assertIsNone(controller.pending_ack)
+
+    @patch("fisher.android_runtime.time.perf_counter", return_value=100)
+    def test_adb_timeout_does_not_stop_fishing_or_lose_cast_reservation(self, _):
+        runtime = self.runtime()
+
+        def timeout(point, cancelled, guard):
+            self.assertTrue(guard())
+            raise OSError("ADB timeout")
+
+        with patch.object(runtime.device, "tap", side_effect=timeout):
+            self.assertFalse(runtime.dispatch(Decision("CAST")))
+        self.assertTrue(runtime.active)
+        self.assertEqual(runtime.controller.pending_ack, ("IDLE", 100))
+        self.assertEqual(runtime.controller.cast_count, 1)
+
     @patch("fisher.android_runtime.time.perf_counter", return_value=100)
     def test_observation_mode_never_clicks(self, _):
         r = self.runtime(dry=True)

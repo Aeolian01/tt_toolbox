@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The hunt rules and durable ledger. No device or GUI dependencies."""
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import json
+import math
 from pathlib import Path
 
 from toolbox.local import write_json
@@ -10,6 +11,7 @@ from toolbox.local import write_json
 ROOM_CAP = 5000
 DEFAULT_BUDGET = 20000
 DEFAULT_STOCK = 5
+ACTION_TIMEOUT = 10
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,7 @@ class Pending:
     reserved: int = 0
     opening_locks: int | None = None
     reward: str | None = None
+    sent_at: float | None = None
 
 
 @dataclass
@@ -173,6 +176,20 @@ class Session:
             return "金猎币余额不足下一发"
         return None
 
+    def retry_action(self, scene, now):
+        pending = self.pending
+        if pending is None or pending.sent_at is None or now - pending.sent_at < ACTION_TIMEOUT:
+            return None
+        if pending.action == "shot" and (scene.coins != pending.opening_coins or scene.cost != pending.reserved):
+            return None
+        if pending.action == "lock" and scene.locks != pending.opening_locks:
+            return None
+        if pending.action == "reward" and scene.reward != pending.reward:
+            return None
+        # Run the current room, target, and budget rules before reusing a reservation.
+        action, _ = replace(self, pending=None).decision(scene)
+        return action if action == pending.action else None
+
     def reserve(self, action, scene):
         self.pending = Pending(action)
         if action == "shot":
@@ -204,6 +221,9 @@ class Ledger:
             raise ValueError("预算或房间记录无效")
         pending = session.pending
         if pending and (pending.action not in {"shot", "lock", "exit", "enter_1", "enter_200", "reward"}
+                        or pending.sent_at is not None and
+                        (type(pending.sent_at) not in (int, float) or not math.isfinite(pending.sent_at)
+                         or pending.sent_at < 0)
                         or pending.action == "shot" and
                         (type(pending.reserved) is not int or pending.reserved <= 0
                          or type(pending.opening_coins) is not int

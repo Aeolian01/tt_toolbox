@@ -188,9 +188,25 @@ class AndroidRuntime:
             self.pending = None
             return False
         point = self.scene.tap_point(decision.action, self.size)
+        checked = False
+
         def guard():
-            return self.guard() and (decision.valid_until is None or time.perf_counter() <= decision.valid_until)
-        sent = self.device.tap(point, lambda: self.cancel.is_set() or self.stop.is_set(), guard)
+            nonlocal checked
+            checked = self.guard() and (decision.valid_until is None or time.perf_counter() <= decision.valid_until)
+            return checked
+
+        try:
+            sent = self.device.tap(point, lambda: self.cancel.is_set() or self.stop.is_set(), guard)
+        except OSError:
+            # The tap may have reached the game even if ADB timed out.
+            self.pending = None
+            if checked:
+                self.controller.commit(decision.action, now)
+                if decision.action == "CAST":
+                    self.open_round = True
+            self.reason = "模拟器操作超时，正在重新核对钓鱼画面"
+            self.emit("notice", self.reason)
+            return False
         self.pending = None
         if sent:
             # Commit from request time: the configured input latency covers ADB transport.

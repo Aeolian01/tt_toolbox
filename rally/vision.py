@@ -64,6 +64,7 @@ class Scene:
     detail_reason: str = field(default="", compare=False)
     faction_channel: tuple[int, int] | None = None
     confirm_text: tuple[int, int, int, int] | None = field(default=None, compare=False)
+    detail_key: str | None = field(default=None, compare=False)
 
     def confirms_result_at(self, point):
         return self.kind == "battle_result" and (
@@ -392,7 +393,9 @@ class Detector:
         texts = self.ocr.read(button_ocr_crops(button))
         status = button_status(texts, self.score(gray, "detail-participate") >= .67)
         kind = status if status != "eligible" or green_button(button) else "detail"
-        return Scene(kind, detail_reason=button_skip_reason(texts) if kind == "detail" else "")
+        header = button_ink(crop(frame, (8, 54, 424, 300)))
+        key = blake2s(header.tobytes(), digest_size=8).hexdigest() if cv2.countNonZero(header) else None
+        return Scene(kind, detail_reason=button_skip_reason(texts) if kind == "detail" else "", detail_key=key)
 
     def chat_unavailable_reasons(self, frame, rows):
         buttons = [crop(frame, (150, y + 75, 373, y + 105)) for _, y in rows]

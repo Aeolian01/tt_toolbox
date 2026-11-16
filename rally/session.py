@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Track submitted applications separately from navigating between screens."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .diagnostics import no_log
 from .vision import DETAILS, Invite, Scene
@@ -14,6 +14,7 @@ NAVIGATION_DESTINATIONS = {
 MAX_EMPTY_SCROLLS = 4
 LIST_RECHECKS = 2
 MAX_CHANNEL_SCROLLS = 8
+RESULT_RETRY_DELAY = 5
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,8 @@ class Action:
     swipe_to: tuple[int, int] | None = None
     viewport: tuple[tuple[str, int], ...] | None = None
     list_buttons: tuple[tuple[Invite, ...], frozenset[str]] | None = None
+    detail_key: str | None = None
+    retry: bool = False
 
     @property
     def submits(self):
@@ -35,6 +38,7 @@ class Action:
         return (scene.kind == self.source and (self.invite is None or self.invite in scene.invites)
                 and (self.viewport is None or self.viewport == scene.viewport)
                 and (self.list_buttons is None or self.list_buttons == (scene.invites, scene.uncertain))
+                and (not self.retry or self.detail_key is None or self.detail_key == scene.detail_key)
                 and (self.kind != "switch_faction" or self.point == scene.faction_channel)
                 and (self.kind != "scroll_channels" or scene.faction_channel is None)
                 and (self.kind != "close_list" or self.point == scene.close)
@@ -51,7 +55,7 @@ class Session:
         self.count = 0
         self.list_origin = None
         self.result_since = None
-        self.result_clicked = False
+        self.result_sent_at = None
         self.reset_list_scan()
         self.reset_channel_scan()
 
@@ -77,13 +81,13 @@ class Session:
         self.target = None
         self.list_origin = None
         self.result_since = None
-        self.result_clicked = False
+        self.result_sent_at = None
         self.reset_list_scan()
         self.reset_channel_scan()
 
     def record(self, action, now):
         if action.kind == "dismiss_result":
-            self.result_clicked = True
+            self.result_sent_at = now
             return
         self.pending = action
         self.sent_at = now
@@ -104,25 +108,41 @@ class Session:
         elif action.kind == "scroll_channels":
             self.channel_scrolls += 1
 
+    def retry_submission(self, pending, scene):
+        if pending.retry:
+            return None
+        if pending.kind == "apply" and pending.detail_key:
+            retry = replace(pending, retry=True)
+            if retry.valid_for(scene):
+                return retry
+        if scene.kind == "list" and self.target not in scene.applied and self.target not in scene.uncertain:
+            for invite in scene.invites:
+                if invite.key == self.target and invite.can_submit:
+                    return Action("select", "list", invite.point, invite, retry=True)
+        return None
+
     def step(self, scene, now, log=no_log):
         state = scene.kind
         if state in {"battle_result", "result_wait"}:
             if self.result_since is None:
                 self.result_since = now
-            if self.result_clicked:
-                return None, "已点确定，等待总攻结果关闭。"
             if state == "battle_result" and scene.close is not None:
-                return Action("dismiss_result", state, scene.close), "关闭总攻战斗结果。"
+                if self.result_sent_at is None:
+                    return Action("dismiss_result", state, scene.close), "关闭总攻战斗结果。"
+                if now - self.result_sent_at >= RESULT_RETRY_DELAY:
+                    return Action("dismiss_result", state, scene.close, retry=True), "重新核对并关闭总攻结果。"
+            if self.result_sent_at is not None:
+                return None, "已点确定，等待总攻结果关闭。"
             return None, "正在复核总攻结果和确定按钮。"
         if self.result_since is not None:
             if state == "unknown":
                 return None, "等待总攻结果关闭后的画面。"
             if self.pending is not None:
                 self.sent_at += now - self.result_since
-            if self.result_clicked:
+            if self.result_sent_at is not None:
                 log("结算弹窗", 状态="已关闭，恢复监听", 页面=state)
             self.result_since = None
-            self.result_clicked = False
+            self.result_sent_at = None
         self.skipped = {key: expiry for key, expiry in self.skipped.items() if expiry > now}
         if self.pending is not None:
             pending = self.pending
@@ -140,6 +160,8 @@ class Session:
                 elif elapsed < 10 or state == "unknown":
                     return None, "等待确认参与结果。"
                 else:
+                    if retry := self.retry_submission(pending, scene):
+                        return retry, "申请回显超时，重新核对同一场总攻。"
                     log("申请", 场次=self.target, 结果="未确认", 页面=state,
                         原因="等待游戏回显超时")
             elif action == "select":
@@ -154,6 +176,8 @@ class Session:
                     if elapsed < 10 or state == "unknown":
                         return None, "等待选中场次的详情或申请结果。"
                     if pending.submits:
+                        if retry := self.retry_submission(pending, scene):
+                            return retry, "申请回显超时，重新核对同一场总攻。"
                         log("申请", 场次=self.target, 结果="未确认", 页面=state,
                             原因="等待游戏回显超时")
                     else:
@@ -241,7 +265,7 @@ class Session:
                           list_buttons=(scene.invites, scene.uncertain)), "查找列表里的其他场次。"
         if state in DETAILS:
             if state == "eligible" and self.target is not None and self.target not in self.skipped:
-                return Action("apply", state, (247, 913)), "申请参与总攻。"
+                return Action("apply", state, (247, 913), detail_key=scene.detail_key), "申请参与总攻。"
             if self.target is not None and self.target not in self.skipped:
                 if state == "detail" and now - self.sent_at < 7:
                     return None, "重新核对详情页的参与条件。"
