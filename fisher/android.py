@@ -16,13 +16,12 @@ class Scene:
     full_height: int
 
     def tap_point(self, action, native_size):
-        # Fishing controls are bottom anchored. Claim dialogs use their detected view.
+        # Fishing controls are bottom anchored. Result dialogs use their detected view.
         x, y = (166, 490)
         offset = self.full_height-598
         if action == "CLOSE":
             y = 527 if self.observation.variant == "claim" else 518
-            if self.observation.variant == "claim":
-                offset = self.offset
+            offset = self.offset
         width, height = native_size
         return round(x*width/336), min(height-1, round((y+offset)*height/self.full_height))
 

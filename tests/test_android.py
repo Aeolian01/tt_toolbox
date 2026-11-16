@@ -51,7 +51,9 @@ class AndroidLayoutTests(unittest.TestCase):
         for offset in (25, 102, 128):
             frame = np.concatenate((np.zeros((offset, 336, 3), np.uint8), make_frame("RESULT"),
                                     np.zeros((149-offset, 336, 3), np.uint8)))
-            self.assertEqual(self.detector.detect(frame).observation.state, "RESULT")
+            scene = self.detector.detect(frame)
+            self.assertEqual(scene.observation.state, "RESULT")
+            self.assertEqual(scene.tap_point("CLOSE", (336, 747)), (166, offset + 518))
         frame[:] = 0
         # An isolated weight icon on an unrelated screen must not close anything.
         from fisher.vision import read_image

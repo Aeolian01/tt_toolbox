@@ -39,9 +39,10 @@ class Action:
                 and (self.viewport is None or self.viewport == scene.viewport)
                 and (self.list_buttons is None or self.list_buttons == (scene.invites, scene.uncertain))
                 and (not self.retry or self.detail_key is None or self.detail_key == scene.detail_key)
+                and (self.kind not in {"open_gold", "open_chat", "apply"} or self.point == scene.action_point)
                 and (self.kind != "switch_faction" or self.point == scene.faction_channel)
                 and (self.kind != "scroll_channels" or scene.faction_channel is None)
-                and (self.kind not in {"close_list", "uncover_result"} or self.point == scene.close)
+                and (self.kind not in {"back", "close_list", "uncover_result"} or self.point == scene.close)
                 and (self.kind != "dismiss_result" or scene.confirms_result_at(self.point)))
 
 
@@ -116,8 +117,8 @@ class Session:
     def retry_submission(self, pending, scene):
         if pending.retry:
             return None
-        if pending.kind == "apply" and pending.detail_key:
-            retry = replace(pending, retry=True)
+        if pending.kind == "apply" and pending.detail_key and scene.action_point is not None:
+            retry = replace(pending, point=scene.action_point, retry=True)
             if retry.valid_for(scene):
                 return retry
         if scene.kind == "list" and self.target not in scene.applied and self.target not in scene.uncertain:
@@ -222,11 +223,11 @@ class Session:
                 self.reset_list_scan()
             self.pending = None
 
-        if state == "home":
-            return Action("open_gold", state, (216, 914)), "打开营地底部的夺金入口。"
-        if state == "map":
+        if state == "home" and scene.action_point is not None:
+            return Action("open_gold", state, scene.action_point), "打开营地底部的夺金入口。"
+        if state == "map" and scene.action_point is not None:
             self.target = None
-            return Action("open_chat", state, (403, 788)), "打开夺金聊天。"
+            return Action("open_chat", state, scene.action_point), "打开夺金聊天。"
         if state == "chat_channels":
             if scene.faction_channel is not None:
                 return (Action("switch_faction", state, scene.faction_channel, viewport=scene.viewport),
@@ -278,7 +279,9 @@ class Session:
                           list_buttons=(scene.invites, scene.uncertain)), "查找列表里的其他场次。"
         if state in DETAILS:
             if state == "eligible" and self.target is not None and self.target not in self.skipped:
-                return Action("apply", state, (247, 913), detail_key=scene.detail_key), "申请参与总攻。"
+                if scene.action_point is None:
+                    return None, "等待确认参与按钮的位置。"
+                return Action("apply", state, scene.action_point, detail_key=scene.detail_key), "申请参与总攻。"
             if self.target is not None and self.target not in self.skipped:
                 if state == "detail" and now - self.sent_at < 7:
                     return None, "重新核对详情页的参与条件。"
@@ -286,5 +289,7 @@ class Session:
                           else scene.detail_reason or "参与条件未核实")
                 log("跳过", 场次=self.target, 页面=state, 原因=reason)
                 self.skipped[self.target] = now + (360 if state == "applied" else 15)
-            return Action("back", state, (33, 915)), "返回，继续寻找总攻。"
+            if scene.close is not None:
+                return Action("back", state, scene.close), "返回，继续寻找总攻。"
+            return None, "等待确认返回按钮的位置。"
         return None, "重新识别画面。请保持在夺金地图或势力聊天。"

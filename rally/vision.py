@@ -32,17 +32,17 @@ RESULT_SCALES = ((.88, .88), (.94, .94), (1, 1), (1.06, 1.06), (1.12, 1.12),
                  (1, .94), (1, 1.06))
 RESULT_DIALOGS = frozenset(("battle_result", "rally_failure"))
 ANCHORS = {
-    "home-gold": (180, 905, 253, 960),
-    "home-play": (96, 906, 167, 960),
-    "map-battle": (91, 833, 157, 895),
-    "map-chat": (379, 773, 425, 808),
+    "home-gold": (16, 804, 416, 960),
+    "home-play": (16, 804, 416, 960),
+    "map-battle": (12, 716, 262, 950),
+    "map-chat": (238, 642, 432, 900),
     "faction-notice": (72, 174, 221, 242),
     "chat-emoji": (289, 743, 333, 789),
     "chat-find": (16, 648, 77, 712),
-    "detail-roster": (4, 579, 151, 617),
-    "detail-back": (8, 888, 59, 943),
-    "detail-applied": (200, 893, 296, 936),
-    "detail-participate": (185, 889, 319, 938),
+    "detail-roster": (0, 470, 242, 737),
+    "detail-back": (0, 784, 122, 960),
+    "detail-applied": (68, 784, 432, 960),
+    "detail-participate": (68, 784, 432, 960),
 }
 
 
@@ -67,6 +67,7 @@ class Scene:
     faction_channel: tuple[int, int] | None = None
     confirm_text: tuple[int, int, int, int] | None = field(default=None, compare=False)
     detail_key: str | None = field(default=None, compare=False)
+    action_point: tuple[int, int] | None = None
 
     def confirms_result_at(self, point):
         return self.kind in RESULT_DIALOGS and (
@@ -188,6 +189,10 @@ class Detector:
         search = crop(gray, ANCHORS[name])
         return float(cv2.matchTemplate(search, self.templates[name], cv2.TM_CCOEFF_NORMED).max())
 
+    def anchor(self, gray, name, threshold, bounds=None):
+        box = self.locate(gray, bounds or ANCHORS[name], (self.templates[name],), threshold)
+        return self.center(box) if box is not None else None
+
     def read(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if failure := self.rally_failure(frame, gray):
@@ -198,8 +203,8 @@ class Detector:
         close = self.list_anchor(gray, "list-close")
         if close and (title := self.list_anchor(gray, "list-title")):
             return self.rally_list(frame, gray, title[1] + 16, close)
-        if self.detail_back(gray) is not None:
-            return self.detail(frame, gray)
+        if back := self.detail_back(gray):
+            return self.detail(frame, gray, back)
         if self.score(gray, "chat-emoji") >= .86:
             if self.is_faction_chat(frame, gray):
                 unavailable = []
@@ -207,17 +212,20 @@ class Detector:
                 return Scene("chat", invites, unavailable_chat=tuple(sorted(unavailable)))
             if self.score(gray, "chat-find") >= .86:
                 return self.chat_channels(frame)
-        if self.score(gray, "map-battle") >= .83 and self.score(gray, "map-chat") >= .83:
-            return Scene("map")
-        if self.score(gray, "home-gold") >= .86 and self.score(gray, "home-play") >= .86:
-            return Scene("home")
+        chat = self.anchor(gray, "map-chat", .83)
+        if chat and (battle := self.anchor(gray, "map-battle", .83)) and battle[1] > chat[1]:
+            return Scene("map", action_point=chat)
+        gold = self.anchor(gray, "home-gold", .86)
+        if (gold and (play := self.anchor(gray, "home-play", .86))
+                and 40 <= gold[0] - play[0] <= 150 and abs(gold[1] - play[1]) <= 20):
+            return Scene("home", action_point=gold)
         return Scene("unknown")
 
     def detail_back(self, gray):
-        if self.score(gray, "detail-roster") < .86:
-            return None
-        back = self.locate(gray, ANCHORS["detail-back"], (self.templates["detail-back"],), .86)
-        return self.center(back) if back is not None else None
+        back = self.anchor(gray, "detail-back", .86)
+        if back and (roster := self.anchor(gray, "detail-roster", .86)) and 195 <= back[1] - roster[1] <= 425:
+            return back
+        return None
 
     def is_faction_chat(self, frame, gray):
         if self.score(gray, "faction-notice") >= .86:
@@ -425,16 +433,29 @@ class Detector:
         return Scene("list", tuple(invites), frozenset(applied), close, tuple(viewport),
                      frozenset(uncertain), ignored=tuple(ignored))
 
-    def detail(self, frame, gray):
-        button = crop(frame, (84, 894, 410, 933))
-        if not green_button(button) and self.score(gray, "detail-applied") >= .85:
-            return Scene("applied")
+    def detail(self, frame, gray, back):
+        left, top = max(66, back[0] + 25), back[1] - 34
+        footer = (left, top, frame.shape[1], min(frame.shape[0], back[1] + 36))
+        mask = green_mask(crop(frame, footer))
+        _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+        green = [(x, y, w, h) for x, y, w, h, area in stats[1:]
+                 if w >= 100 and h >= 18 and area >= .48 * w * h]
+        point = None
+        if len(green) == 1:
+            x, y, w, h = green[0]
+            point = (left + x + w // 2, top + y + h // 2)
+            button = crop(frame, (left, max(top, top + y - 6), footer[2], top + y + h + 6))
+        else:
+            if self.anchor(gray, "detail-applied", .85, footer):
+                return Scene("applied", close=back)
+            button = crop(frame, footer)
         texts = self.ocr.read(button_ocr_crops(button))
-        status = button_status(texts, self.score(gray, "detail-participate") >= .67)
-        kind = status if status != "eligible" or green_button(button) else "detail"
+        status = button_status(texts, self.anchor(gray, "detail-participate", .67, footer) is not None)
+        kind = status if status != "eligible" or point is not None else "detail"
         header = button_ink(crop(frame, (8, 54, 424, 300)))
         key = blake2s(header.tobytes(), digest_size=8).hexdigest() if cv2.countNonZero(header) else None
-        return Scene(kind, detail_reason=button_skip_reason(texts) if kind == "detail" else "", detail_key=key)
+        return Scene(kind, close=back, detail_reason=button_skip_reason(texts) if kind == "detail" else "",
+                     detail_key=key, action_point=point if kind == "eligible" else None)
 
     def chat_unavailable_reasons(self, frame, rows):
         buttons = [crop(frame, (150, y + 75, 373, y + 105)) for _, y in rows]

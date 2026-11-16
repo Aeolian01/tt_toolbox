@@ -10,6 +10,15 @@ from rally.session import Action, Session
 from rally.vision import ASSETS, FACTION_HEADER, Detector, Invite, Scene, button_status
 
 
+HOME = Scene("home", action_point=(216, 914))
+MAP = Scene("map", action_point=(403, 788))
+APPLIED = Scene("applied", close=(33, 915))
+
+
+def eligible_detail(**kwargs):
+    return Scene("eligible", close=(33, 915), action_point=(247, 913), **kwargs)
+
+
 class VisionTests(unittest.TestCase):
     def setUp(self):
         self.ocr = Mock()
@@ -111,13 +120,15 @@ class VisionTests(unittest.TestCase):
         self.assertIsNone(self.detector.read(self.frame).faction_channel)
 
     def test_detail_requires_both_a_green_button_and_participation_text(self):
-        self.place("detail-roster", 8, 585)
-        self.place("detail-back", 14, 895)
+        self.place("detail-roster", 28, 545)
+        self.place("detail-back", 27, 822)
         self.ocr.read.return_value = ["参 与", "参与"]
         self.assertEqual(self.detector.read(self.frame).kind, "detail")
-        self.frame[892:936, 74:423] = (35, 208, 142)
-        self.place("detail-participate", 221, 899)
-        self.assertEqual(self.detector.read(self.frame).kind, "eligible")
+        self.frame[821:862, 103:374] = (35, 208, 142)
+        self.place("detail-participate", 212, 825)
+        scene = self.detector.read(self.frame)
+        self.assertEqual((scene.kind, scene.action_point, scene.close),
+                         ("eligible", (238, 841), (46, 842)))
         self.ocr.read.return_value = ["参与 50", "参与"]
         self.assertEqual(self.detector.read(self.frame).kind, "detail")
 
@@ -157,13 +168,13 @@ class VisionTests(unittest.TestCase):
                     inspect, _ = session.step(chat, start)
                     self.assertEqual(inspect.invite.key, expected.key)
                     session.record(inspect, start)
-                    apply, _ = session.step(Scene("eligible"), start + 1)
+                    apply, _ = session.step(eligible_detail(), start + 1)
                     self.assertEqual(apply.kind, "apply")
                     session.record(apply, start + 1)
-                    back, _ = session.step(Scene("applied"), start + 2)
+                    back, _ = session.step(APPLIED, start + 2)
                     self.assertEqual(back.kind, "back")
                     session.record(back, start + 2)
-                    open_chat, _ = session.step(Scene("map"), start + 3)
+                    open_chat, _ = session.step(MAP, start + 3)
                     self.assertEqual(open_chat.kind, "open_chat")
                     session.record(open_chat, start + 3)
 
@@ -285,7 +296,7 @@ class VisionTests(unittest.TestCase):
         exit_detail, _ = Session().step(covered, 0)
         self.assertEqual((exit_detail.kind, exit_detail.point), ("uncover_result", covered.close))
         self.assertFalse(exit_detail.valid_for(Scene("result_covered", close=(33, 915))))
-        self.assertFalse(exit_detail.valid_for(Scene("eligible")))
+        self.assertFalse(exit_detail.valid_for(eligible_detail()))
 
         self.ocr.read_lines.return_value = [[("确定", (40, 79, 78, 99))], []]
         exposed = self.detector.read(self.frame)
@@ -331,10 +342,25 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
 
     def test_home_requires_both_bottom_navigation_labels(self):
-        self.place("home-gold", 190, 922)
+        self.place("home-gold", 207, 850)
         self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
-        self.place("home-play", 110, 926)
-        self.assertEqual(self.detector.read(self.frame), Scene("home"))
+        self.place("home-play", 120, 854)
+        scene = self.detector.read(self.frame)
+        self.assertEqual(scene, Scene("home", action_point=(229, 864)))
+        action, _ = Session().step(scene, 0)
+        self.assertEqual((action.kind, action.point), ("open_gold", scene.action_point))
+
+    def test_map_uses_shifted_chat_control_and_rechecks_its_position(self):
+        self.place("map-chat", 353, 717)
+        self.assertEqual(self.detector.read(self.frame).kind, "unknown")
+        self.place("map-battle", 110, 793)
+        scene = self.detector.read(self.frame)
+        action, _ = Session().step(scene, 0)
+        self.assertEqual((action.kind, action.point), ("open_chat", (370, 728)))
+        self.assertTrue(action.valid_for(scene))
+        self.frame[717:740, 353:387] = 0
+        self.place("map-chat", 370, 750)
+        self.assertFalse(action.valid_for(self.detector.read(self.frame)))
 
     def test_button_text_keeps_unconfirmed_or_cost_actions_out(self):
         self.assertEqual(button_status(["参与", ""], True), "eligible")
@@ -351,7 +377,7 @@ class SessionTests(unittest.TestCase):
         self.chat = Scene("chat", (self.invite,))
 
     def test_faction_search_scrolls_the_sidebar_and_rechecks_target_before_switching(self):
-        start, _ = self.run.step(Scene("map"), 0)
+        start, _ = self.run.step(MAP, 0)
         self.run.record(start, 0)
         hidden = Scene("chat_channels", viewport=(("other", 202),))
         scroll, _ = self.run.step(hidden, 1)
@@ -382,19 +408,19 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.run.step(hidden, 16)[0], first)
 
     def test_entire_flow_counts_only_confirmed_applications_and_skips_duplicate(self):
-        open_chat, _ = self.run.step(Scene("map"), 0)
+        open_chat, _ = self.run.step(MAP, 0)
         self.assertEqual(open_chat.kind, "open_chat")
         self.run.record(open_chat, 0)
         inspect, _ = self.run.step(self.chat, 2)
         self.assertEqual(inspect.kind, "inspect")
         self.run.record(inspect, 2)
-        self.assertIsNone(self.run.step(Scene("map"), 3)[0])
-        apply, _ = self.run.step(Scene("eligible"), 4)
+        self.assertIsNone(self.run.step(MAP, 3)[0])
+        apply, _ = self.run.step(eligible_detail(), 4)
         self.assertEqual(apply.kind, "apply")
         self.run.record(apply, 4)
         self.assertEqual(self.run.count, 0)
-        self.assertIsNone(self.run.step(Scene("eligible"), 6)[0])
-        back, _ = self.run.step(Scene("applied"), 7)
+        self.assertIsNone(self.run.step(eligible_detail(), 6)[0])
+        back, _ = self.run.step(APPLIED, 7)
         self.assertEqual(back.kind, "back")
         self.assertEqual(self.run.count, 1)
         self.run.record(back, 7)
@@ -404,17 +430,17 @@ class SessionTests(unittest.TestCase):
     def test_timed_out_submission_is_not_sent_again(self):
         inspect, _ = self.run.step(self.chat, 0)
         self.run.record(inspect, 0)
-        apply, _ = self.run.step(Scene("eligible"), 1)
+        apply, _ = self.run.step(eligible_detail(), 1)
         self.run.record(apply, 1)
         self.assertIsNone(self.run.step(Scene("unknown"), 14)[0])
-        back, _ = self.run.step(Scene("eligible"), 15)
+        back, _ = self.run.step(eligible_detail(), 15)
         self.assertEqual(back.kind, "back")
         self.assertEqual(self.run.count, 0)
         self.run.record(back, 15)
         self.assertIsNone(self.run.step(self.chat, 18)[0])
 
     def test_manually_opened_detail_does_not_submit(self):
-        action, _ = self.run.step(Scene("eligible"), 0)
+        action, _ = self.run.step(eligible_detail(), 0)
         self.assertEqual(action.kind, "back")
 
     def test_relaunch_resumes_via_home_and_keeps_application_state(self):
@@ -424,11 +450,11 @@ class SessionTests(unittest.TestCase):
         self.run.game_exited(2)
         self.assertIn(invite.key, self.run.skipped)
         self.assertIsNone(self.run.pending)
-        enter, _ = self.run.step(Scene("home"), 7)
+        enter, _ = self.run.step(HOME, 7)
         self.assertEqual(enter.kind, "open_gold")
         self.assertFalse(enter.valid_for(Scene("unknown")))
         self.run.record(enter, 7)
-        chat, _ = self.run.step(Scene("map"), 8)
+        chat, _ = self.run.step(MAP, 8)
         self.assertEqual(chat.kind, "open_chat")
         self.run.record(chat, 8)
         self.assertIsNone(self.run.step(Scene("chat"), 9)[0])
@@ -443,10 +469,10 @@ class SessionTests(unittest.TestCase):
         done = Scene("list", close=close)
         steps = (
             (0, self.chat, "inspect", 0), (1, both, "select", 0),
-            (2, one_left, "select", 1), (3, Scene("eligible"), "apply", 1),
-            (4, Scene("applied"), "back", 2), (5, done, "scroll_list", 2),
+            (2, one_left, "select", 1), (3, eligible_detail(), "apply", 1),
+            (4, APPLIED, "back", 2), (5, done, "scroll_list", 2),
             (7, done, "scroll_list", 2), (9, done, "close_list", 2),
-            (10, Scene("map"), "open_chat", 2), (11, self.chat, None, 2),
+            (10, MAP, "open_chat", 2), (11, self.chat, None, 2),
         )
         for now, scene, expected, count in steps:
             with self.subTest(now=now):
@@ -478,22 +504,22 @@ class SessionTests(unittest.TestCase):
     def test_submitted_detail_can_retry_only_when_identity_is_confirmed(self):
         opening, _ = self.run.step(self.chat, 0)
         self.run.record(opening, 0)
-        same = Scene("eligible", detail_key="same")
+        same = eligible_detail(detail_key="same")
         apply, _ = self.run.step(same, 1)
         self.run.record(apply, 1)
         retry, _ = self.run.step(same, 11)
         self.assertTrue(retry.retry)
-        self.assertFalse(retry.valid_for(Scene("eligible", detail_key="other")))
+        self.assertFalse(retry.valid_for(eligible_detail(detail_key="other")))
         self.run.record(retry, 11)
-        self.assertEqual(self.run.step(Scene("applied"), 12)[0].kind, "back")
+        self.assertEqual(self.run.step(APPLIED, 12)[0].kind, "back")
         self.assertEqual(self.run.count, 1)
 
     def test_changed_detail_after_submit_timeout_returns_to_listener(self):
         opening, _ = self.run.step(self.chat, 0)
         self.run.record(opening, 0)
-        apply, _ = self.run.step(Scene("eligible", detail_key="same"), 1)
+        apply, _ = self.run.step(eligible_detail(detail_key="same"), 1)
         self.run.record(apply, 1)
-        back, _ = self.run.step(Scene("eligible", detail_key="other"), 11)
+        back, _ = self.run.step(eligible_detail(detail_key="other"), 11)
         self.assertEqual(back.kind, "back")
         self.assertEqual(self.run.count, 0)
 
@@ -558,7 +584,7 @@ class SessionTests(unittest.TestCase):
         action, _ = self.run.step(result, 1)
         self.run.record(action, 1)
         self.assertIsNone(self.run.step(result, 2)[0])
-        self.assertEqual(self.run.step(Scene("map"), 3)[0].kind, "open_chat")
+        self.assertEqual(self.run.step(MAP, 3)[0].kind, "open_chat")
         self.assertEqual(self.run.step(result, 4)[0].kind, "dismiss_result")
         self.assertEqual(self.run.count, 0)
 
@@ -590,7 +616,7 @@ class SessionTests(unittest.TestCase):
         self.run.record(action, 1)
         self.assertIsNone(self.run.step(failure, 2)[0])
         self.assertIsNone(self.run.step(Scene("unknown"), 3)[0])
-        self.assertEqual(self.run.step(Scene("map"), 4)[0].kind, "open_chat")
+        self.assertEqual(self.run.step(MAP, 4)[0].kind, "open_chat")
         self.assertEqual(self.run.count, 4)
 
 

@@ -17,11 +17,13 @@ from fisher.ruins_runtime import RuinsRuntime
 
 
 def advance(floor=1, multiplier=1, balance=50):
-    return Scene("advance", floor=floor, multiplier=multiplier, balance=balance)
+    return Scene("advance", floor=floor, multiplier=multiplier, balance=balance,
+                 action_points=(("advance", (216, 813)),))
 
 
 def encounter(base, bonus=0):
-    return Scene("encounter", floor=5, base_chance=base, bonus=bonus)
+    return Scene("encounter", floor=5, base_chance=base, bonus=bonus,
+                 action_points=(("battle", (312, 758)), ("retreat", (113, 757))))
 
 
 class ProbabilityTests(unittest.TestCase):
@@ -287,7 +289,7 @@ class RecognitionTests(unittest.TestCase):
 
     def test_shifted_entrance_heading_releases_battle_wait_before_reentry(self):
         detector = RuinsDetector(None)
-        for x, y in ((155, 10), (108, 119), (206, 149)):
+        for x, y, dx, dy in ((155, 10, -30, -32), (108, 119, 26, 20), (206, 149, 0, -64)):
             with self.subTest(heading=(x, y)):
                 frame = np.zeros((960, 432, 3), np.uint8)
                 title = detector.templates["entrance"]
@@ -295,7 +297,7 @@ class RecognitionTests(unittest.TestCase):
                 frame[y:y+height, x:x+width] = title[:, :, None]
                 self.assertEqual(detector.identify(frame), "unknown")
                 left, top, right, bottom = TEMPLATE_REGIONS["enter"]
-                frame[top:bottom, left:right] = detector.templates["enter"][:, :, None]
+                frame[top+dy:bottom+dy, left+dx:right+dx] = detector.templates["enter"][:, :, None]
                 self.assertEqual(detector.identify(frame), "entrance")
 
                 run = Expedition(50)
@@ -306,10 +308,28 @@ class RecognitionTests(unittest.TestCase):
                 self.assertIsNone(run.pending)
 
                 left, top, right, bottom = TEMPLATE_REGIONS["entry-1x"]
-                frame[top:bottom, left:right] = detector.templates["entry-1x"][:, :, None]
+                frame[top+dy:bottom+dy, left+dx:right+dx] = detector.templates["entry-1x"][:, :, None]
                 lobby = detector.read(frame, detector.identify(frame))
+                self.assertEqual(lobby.action_points, (("enter", (249+dx, 845+dy)),))
                 self.assertEqual(run.step(lobby, 23), (Move("enter"), ""))
                 self.assertEqual((run.spent, run.rounds), (48, 5))
+
+    def test_shifted_advance_button_and_floor_header_are_located_independently(self):
+        ocr = Mock()
+        ocr.read.return_value = ["探险第5层", ""]
+        ocr.read_lines.return_value = [[], []]
+        detector = RuinsDetector(ocr)
+        frame = np.zeros((960, 432, 3), np.uint8)
+        for name, dx, dy in (("floor", 20, 38), ("inside-1x", 20, 38),
+                             ("advance", -35, -43), ("advance_ring", -35, -43)):
+            left, top, right, bottom = TEMPLATE_REGIONS[name]
+            frame[top+dy:bottom+dy, left+dx:right+dx] = detector.templates[name][:, :, None]
+        scene = detector.read(frame, detector.identify(frame))
+        self.assertEqual((scene.state, scene.floor, scene.multiplier), ("advance", 5, 1))
+        self.assertEqual(scene.action_points, (("advance", (181, 770)),))
+        self.assertEqual(Expedition(1).step(scene, 10), (Move("advance", 1), ""))
+        frame[730:797, 114:149] = 0
+        self.assertEqual(detector.identify(frame), "wait")
 
     def test_resampled_entry_badge_needs_a_clear_match_to_recover(self):
         detector = RuinsDetector(None)
@@ -361,7 +381,7 @@ class RecognitionTests(unittest.TestCase):
         previous = advance(floor=4, balance=64)
         current = advance(floor=None, balance=63)
         stable = current.stable_with(previous)
-        self.assertEqual(stable, Scene("advance", multiplier=1))
+        self.assertEqual(stable, advance(floor=None, balance=None))
         self.assertTrue(stable.rechecks(current))
         self.assertIsNone(current.stable_with(advance(multiplier=2)))
 
@@ -493,6 +513,20 @@ class OddsImageTests(unittest.TestCase):
         self.assertEqual(native_ocr.ndim, 2)
         self.assertGreater(native_ocr.shape[1], 2 * canvas_ocr.shape[1])
 
+    def test_shifted_combat_cards_move_click_positions_and_native_odds_crop(self):
+        raw = np.zeros((2400, 1080, 3), np.uint8)
+        native_crop(raw, (295, 785, 408, 809))[:] = self.fixture("red")
+        frame = self.detector.canvas(raw)
+        for name, dx, dy in (("floor", -34, 44), ("fight", 15, -61), ("retreat", -24, -58)):
+            left, top, right, bottom = TEMPLATE_REGIONS[name]
+            frame[top+dy:bottom+dy, left+dx:right+dx] = self.detector.templates[name][:, :, None]
+        self.detector.ocr.read_lines.return_value = [[], []]
+        self.detector.ocr.read.return_value = ["探险第5层", "20%+5%", "20%", "20% + 5", ""]
+        scene = self.detector.read(frame, self.detector.identify(frame), raw=raw)
+        self.assertEqual((scene.state, scene.chance), ("encounter", 25))
+        self.assertEqual(scene.action_points, (("battle", (327, 697)), ("retreat", (89, 699))))
+        self.assertEqual(Expedition(1).step(scene, 10), (Move("retreat"), ""))
+
     def test_card_border_is_excluded_from_probability_ocr(self):
         frame = np.zeros((960, 432, 3), np.uint8)
         frame[837:886, 398:404] = (25, 150, 250)
@@ -547,7 +581,7 @@ class RuntimeTests(unittest.TestCase):
         self.runtime.cancel.clear()
         self.runtime.size = (1080, 2400)
         self.runtime.stream = Mock()
-        self.runtime.stream.latest = VideoFrame(None, 100, 10)
+        self.runtime.stream.latest = VideoFrame(None, 99.9, 10)
         self.runtime._capture = Mock(return_value=VideoFrame(None, 100, 11))
         self.detector = Mock()
         self.detector.identify.return_value = "encounter"
@@ -583,6 +617,29 @@ class RuntimeTests(unittest.TestCase):
         self.runtime.stream.latest = VideoFrame(None, 98, 10)
         self.runtime._send(Move("battle"), encounter(30), self.detector)
         self.assertEqual(self.runtime.expedition.pending.move, Move("battle"))
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_shifted_control_is_tapped_only_if_the_newest_frame_agrees(self, _):
+        source = Scene("advance", multiplier=1, action_points=(("advance", (181, 770)),))
+        current = Scene("advance", multiplier=1, action_points=(("advance", (186, 774)),))
+        self.detector.read.return_value = current
+        self.detector.canvas.return_value = np.zeros((960, 432, 3), np.uint8)
+        self.runtime.stream.latest = VideoFrame(None, 100, 12)
+        touches = []
+
+        def tap(point, cancelled, guard):
+            if not cancelled() and guard():
+                touches.append(point)
+                return True
+            return False
+
+        self.device.tap.side_effect = tap
+        self.detector.action_points.return_value = (("advance", (196, 790)),)
+        self.runtime._send(Move("advance", 1), source, self.detector)
+        self.assertEqual((touches, self.runtime.expedition.spent), ([], 0))
+        self.detector.action_points.return_value = current.action_points
+        self.runtime._send(Move("advance", 1), source, self.detector)
+        self.assertEqual((touches, self.runtime.expedition.spent), ([(465, 1935)], 1))
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
     def test_anywhere_reward_taps_above_the_footer_and_waits_for_confirmation(self, _):

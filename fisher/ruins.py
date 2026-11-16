@@ -30,10 +30,10 @@ TEMPLATE_REGIONS = {
     "inside-1x": (192, 48, 241, 69),
 }
 TEMPLATE_REGIONS.update({f"entry-{value}x": (294, 778, 345, 803) for value in MULTIPLIERS})
-POINTS = {
-    "enter": (253, 847), "advance": (216, 813), "battle": (315, 758),
-    "retreat": (108, 758), "dismiss": (216, 903),
-}
+HEADER_REGION = (38, 0, 394, 236)
+CONTROL_REGION = (12, 620, 420, 950)
+COMBAT_REGION = (12, 590, 420, 888)
+ADVANCE_RING_TO_CENTER = (67, 40)
 ANYWHERE_REWARD_POINT = (216, 650)
 REWARD_BUTTON_REGION = (12, 700, 420, 948)
 BALANCE_ROWS = {"entrance": (29, 67, 130, 93), "advance": (166, 871, 274, 894)}
@@ -66,6 +66,24 @@ def native_crop(frame, bounds):
                  round(left * width / base_width):round(right * width / base_width)]
 
 
+def shifted(bounds, offset):
+    left, top, right, bottom = bounds
+    x, y = offset
+    width, height = SCREEN_SIZE
+    return max(0, left+x), max(0, top+y), min(width, right+x), min(height, bottom+y)
+
+
+def anchor_offset(name, location):
+    left, top, _, _ = TEMPLATE_REGIONS[name]
+    return location[0] - left, location[1] - top
+
+
+def nearby(a, b, tolerance=8):
+    if a is None or b is None:
+        return a == b
+    return all(abs(x - y) <= tolerance for x, y in zip(a, b))
+
+
 def normalized(text):
     return re.sub(r"[\s。，·]+", "", unicodedata.normalize("NFKC", text))
 
@@ -81,6 +99,8 @@ def number(text, pattern, low, high):
 
 def balance_crops(frame, bounds):
     row = crop(frame, bounds)
+    if row.size == 0:
+        return [], []
     hsv = cv2.cvtColor(row, cv2.COLOR_BGR2HSV)
     ink = cv2.inRange(hsv, (0, 0, 165), (179, 90, 255))
     _, _, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
@@ -144,6 +164,7 @@ class Scene:
     bonus: int = 0
     reward_button: tuple[int, int] | None = None
     reward_at_entrance: bool = False
+    action_points: tuple[tuple[str, tuple[int, int]], ...] = ()
 
     @property
     def chance(self):
@@ -163,9 +184,13 @@ class Scene:
         if ((self.state, self.multiplier, self.base_chance, self.bonus, self.reward_at_entrance)
                 != (other.state, other.multiplier, other.base_chance, other.bonus, other.reward_at_entrance)):
             return False
-        if self.reward_button is None or other.reward_button is None:
-            return self.reward_button == other.reward_button
-        return all(abs(a - b) <= 8 for a, b in zip(self.reward_button, other.reward_button))
+        return nearby(self.reward_button, other.reward_button) and self.controls_match(other.action_points)
+
+    def controls_match(self, points, tolerance=8):
+        return len(self.action_points) == len(points) and all(
+            name == other_name and nearby(point, other_point, tolerance)
+            for (name, point), (other_name, other_point) in zip(self.action_points, points)
+        )
 
     def stable_with(self, previous):
         if previous is None or not self.same_action(previous):
@@ -196,48 +221,68 @@ class RuinsDetector:
     def canvas(self, raw):
         return cv2.resize(raw, SCREEN_SIZE, interpolation=cv2.INTER_AREA)
 
-    def matches(self, gray, name, threshold=.84, pad_x=4, pad_y=4, *, template=None):
-        left, top, right, bottom = TEMPLATE_REGIONS[name]
-        search = gray[max(0, top-pad_y):bottom+pad_y, max(0, left-pad_x):right+pad_x]
-        scores = cv2.matchTemplate(search, self.templates[name] if template is None else template,
-                                   cv2.TM_CCOEFF_NORMED)
-        return float(scores.max()) >= threshold
+    def locate(self, gray, name, region, threshold=.84, *, template=None):
+        left, top, _, _ = region
+        search = crop(gray, region)
+        template = self.templates[name] if template is None else template
+        if any(actual < needed for actual, needed in zip(search.shape, template.shape)):
+            return None
+        _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(search, template, cv2.TM_CCOEFF_NORMED))
+        return (left+x, top+y) if score >= threshold else None
+
+    def center(self, name, location):
+        height, width = self.templates[name].shape
+        return location[0] + width//2, location[1] + height//2
+
+    def floor_header(self, gray):
+        return self.locate(gray, "floor", HEADER_REGION, .82)
+
+    def action_points(self, gray, state):
+        if state == "entrance":
+            enter = self.locate(gray, "enter", CONTROL_REGION)
+            if enter is not None and self.locate(gray, "entrance", HEADER_REGION) is not None:
+                return (("enter", self.center("enter", enter)),)
+        if state == "advance":
+            label = self.locate(gray, "advance", CONTROL_REGION, .76)
+            if label is not None:
+                dx, dy = anchor_offset("advance", label)
+                ring = self.locate(gray, "advance_ring", shifted((141, 765, 192, 848), (dx, dy)), .92)
+                if ring is not None:
+                    point = tuple(value + distance for value, distance in zip(ring, ADVANCE_RING_TO_CENTER))
+                    return (("advance", point),)
+        if state == "encounter" and self.floor_header(gray) is not None:
+            fight = self.locate(gray, "fight", COMBAT_REGION)
+            retreat = self.locate(gray, "retreat", COMBAT_REGION)
+            if (fight is not None and retreat is not None
+                    and 158 <= fight[0] - retreat[0] <= 255 and abs(fight[1] - retreat[1]) <= 18):
+                return (("battle", self.center("fight", fight)),
+                        ("retreat", self.center("retreat", retreat)))
+        return ()
 
     def identify(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
-        if (self.matches(gray, "settlement", pad_x=72, pad_y=100)
+        if (self.locate(gray, "settlement", HEADER_REGION) is not None
                 and self.settlement_button(gray) is not None):
             return "settlement"
-        behind_reward = self.matches(gray, "reward_floor", .76, 25, 12)
+        lobby_reward = self.locate(gray, "entrance", HEADER_REGION, .80, template=self.blurred_entrance)
+        behind_reward = not lobby_reward and self.locate(gray, "reward_floor", HEADER_REGION, .76)
         if behind_reward:
-            if self.matches(gray, "reward_accept", .86, 4, 8):
+            if self.locate(gray, "reward_accept", REWARD_BUTTON_REGION, .86) is not None:
                 return "reward_accept"
             # The shared “点击任意位置” text can be followed by “继续” or “领取”.
-            if self.matches(gray, "reward", .85, 28, 24):
+            if self.locate(gray, "reward", REWARD_BUTTON_REGION, .85) is not None:
                 return "reward"
-        if self.ocr is not None and (
-            behind_reward or self.matches(gray, "entrance", .80, 20, 20, template=self.blurred_entrance)
-        ) and self.has_reward_title(frame):
-            return "reward_popup" if behind_reward else "reward_lobby"
-        if self.matches(gray, "enter") and self.matches(gray, "entrance", pad_x=72, pad_y=100):
-            return "entrance"
-        has_floor_header = self.matches(gray, "floor", .82, 25)
-        if has_floor_header:
-            if self.matches(gray, "fight") and self.matches(gray, "retreat"):
-                return "encounter"
-        if self.matches(gray, "advance", .76) and self.matches(gray, "advance_ring", .92):
-            return "advance"
-        return "wait" if has_floor_header else "unknown"
+        if self.ocr is not None and (behind_reward or lobby_reward) and self.has_reward_title(frame):
+            return "reward_lobby" if lobby_reward else "reward_popup"
+        for state in ("entrance", "encounter", "advance"):
+            if self.action_points(gray, state):
+                return state
+        return "wait" if self.floor_header(gray) is not None else "unknown"
 
     def settlement_button(self, gray):
-        template = self.templates["collect"]
-        left, top, _, _ = REWARD_BUTTON_REGION
-        scores = cv2.matchTemplate(crop(gray, REWARD_BUTTON_REGION), template, cv2.TM_CCOEFF_NORMED)
-        _, score, _, (x, y) = cv2.minMaxLoc(scores)
-        if score >= .84:
-            height, width = template.shape
-            return (left + x + width//2, top + y + height//2)
+        if location := self.locate(gray, "collect", REWARD_BUTTON_REGION):
+            return self.center("collect", location)
         return None
 
     def has_reward_title(self, frame):
@@ -268,8 +313,9 @@ class RuinsDetector:
         if cv2.countNonZero(green) < .04 * green.size:
             return None
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        at_entrance = self.matches(gray, "entrance", .80, 20, 24, template=self.blurred_entrance)
-        if not at_entrance and not self.matches(gray, "reward_floor", .76, 25, 12):
+        at_entrance = self.locate(gray, "entrance", HEADER_REGION, .80,
+                                  template=self.blurred_entrance) is not None
+        if not at_entrance and self.locate(gray, "reward_floor", HEADER_REGION, .76) is None:
             return None
         middle = row.shape[1] // 2
         yellow = cv2.inRange(hsv[:, middle:], (12, 110, 135), (33, 255, 255))
@@ -315,76 +361,96 @@ class RuinsDetector:
 
     def entry_multiplier(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        badge = crop(gray, (215, 640, 420, 925))
         # Small shifts from resampling can weaken the original badge match.
         for smooth, minimum, margin in ((False, .89, .025), (True, .88, .08)):
-            scores = sorted((self.badge_score(gray, f"entry-{value}x", smooth=smooth), value)
-                            for value in MULTIPLIERS)
+            search = cv2.GaussianBlur(badge, (3, 3), 0) if smooth else badge
+            scores = []
+            for value in MULTIPLIERS:
+                template = self.templates[f"entry-{value}x"]
+                if smooth:
+                    template = cv2.GaussianBlur(template, (3, 3), 0)
+                score = float(cv2.matchTemplate(search, template, cv2.TM_CCOEFF_NORMED).max())
+                scores.append((score, value))
+            scores.sort()
             score, value = scores[-1]
             if score >= minimum and score - scores[-2][0] >= margin:
                 return value
         return None
 
-    def badge_score(self, gray, name, *, smooth=False):
-        left, top, right, bottom = TEMPLATE_REGIONS[name]
-        nearby = gray[top-2:bottom+2, left-2:right+2]
-        template = self.templates[name]
-        if smooth:
-            nearby = cv2.GaussianBlur(nearby, (3, 3), 0)
-            template = cv2.GaussianBlur(template, (3, 3), 0)
-        return float(cv2.matchTemplate(nearby, template, cv2.TM_CCOEFF_NORMED).max())
-
     def read(self, frame, state, *, raw=None):
         zh = "zh-Hans-CN"
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if state == "settlement":
-            return Scene(state, reward_button=self.settlement_button(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)))
+            return Scene(state, reward_button=self.settlement_button(gray))
         if self.ocr is not None and state in {"unknown", "wait", "reward_accept", "reward_popup", "reward_lobby"}:
             if reward := self.read_reward_buttons(frame):
                 return reward
+        if state == "reward_accept":
+            if location := self.locate(gray, "reward_accept", REWARD_BUTTON_REGION, .86):
+                return Scene(state, reward_button=self.center("reward_accept", location))
+        points = self.action_points(gray, state)
         if state == "entrance":
-            crops, glyphs = balance_crops(frame, BALANCE_ROWS[state])
+            title = self.locate(gray, "entrance", HEADER_REGION)
+            offset = (0, anchor_offset("entrance", title)[1]) if title is not None else (0, 0)
+            crops, glyphs = balance_crops(frame, shifted(BALANCE_ROWS[state], offset))
             balances = self.ocr.read(crops) if crops else ()
-            return Scene(state, multiplier=self.entry_multiplier(frame), balance=self.read_balance(balances, glyphs))
+            return Scene(state, multiplier=self.entry_multiplier(frame),
+                         balance=self.read_balance(balances, glyphs), action_points=points)
+        if state not in ("advance", "encounter"):
+            return Scene(state)
+        heading = self.floor_header(gray)
+        offset = anchor_offset("floor", heading) if heading is not None else (0, 0)
+        floor_bounds = shifted((122, 2, 309, 40), offset)
         if state == "advance":
-            crops, glyphs = balance_crops(frame, BALANCE_ROWS[state])
+            offset_from_ring = (0, 0)
+            if points:
+                ring = tuple(value - distance for value, distance in zip(points[0][1], ADVANCE_RING_TO_CENTER))
+                offset_from_ring = anchor_offset("advance_ring", ring)
+            crops, glyphs = balance_crops(frame, shifted(BALANCE_ROWS[state], offset_from_ring))
+            badge_region = shifted((177, 43, 256, 73), offset)
             *balances, floor, badge = self.ocr.read([
                 *crops,
-                (zh, crop(frame, (122, 2, 309, 40))),
-                (zh, crop(frame, (177, 43, 256, 73))),
+                (zh, crop(frame, floor_bounds)),
+                (zh, crop(frame, badge_region)),
             ])
             multiplier = self.multiplier(badge)
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            if multiplier is None and self.badge_score(gray, "inside-1x") >= .96:
+            if multiplier is None and self.locate(gray, "inside-1x", badge_region, .96) is not None:
                 multiplier = 1
             return Scene(state, floor=self.floor(floor), multiplier=multiplier,
-                         balance=self.read_balance(balances, glyphs))
-        if state == "encounter":
-            return self.read_encounter(frame, frame if raw is None else raw)
-        return Scene(state)
+                         balance=self.read_balance(balances, glyphs), action_points=points)
+        return self.read_encounter(frame, frame if raw is None else raw, floor_bounds, points)
 
-    def read_encounter(self, frame, raw):
+    def read_encounter(self, frame, raw, floor_bounds, points):
         zh = "zh-Hans-CN"
         # The vertical card border can be recognized as a digit after the percentage.
-        right = 393
-        chance = crop(frame, (231, 837, right, 886))
+        offset = (0, 0)
+        if points:
+            x, y = points[0][1]
+            origin_x, origin_y = self.center("fight", TEMPLATE_REGIONS["fight"][:2])
+            offset = x - origin_x, y - origin_y
+        chance = crop(frame, shifted((231, 837, 393, 886), offset))
+        if chance.shape[:2] != (49, 162):
+            return Scene("encounter", action_points=points)
         hsv = cv2.cvtColor(chance, cv2.COLOR_BGR2HSV)
         bright = 255 - cv2.inRange(hsv, (0, 45, 150), (179, 255, 255))
         bright = cv2.copyMakeBorder(bright, 5, 5, 5, 5, cv2.BORDER_CONSTANT, value=255)
-        row = cv2.cvtColor(crop(frame, (235, 842, right, 876)), cv2.COLOR_BGR2GRAY)
+        row = cv2.cvtColor(crop(frame, shifted((235, 842, 393, 876), offset)), cv2.COLOR_BGR2GRAY)
         row = cv2.copyMakeBorder(row, 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=4)
 
-        native_chance = native_crop(raw, (230, 839, right, 884))
+        native_chance = native_crop(raw, shifted((230, 839, 393, 884), offset))
         native_ink = color_ink(native_chance)
         if native_ink.shape[1] > 440:
             scale = 440 / native_ink.shape[1]
             native_ink = cv2.resize(native_ink, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         native_mask = cv2.copyMakeBorder(255 - native_ink, 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=255)
         floor, *odds = self.ocr.read([
-            (zh, crop(frame, (122, 2, 309, 40))),
+            (zh, crop(frame, floor_bounds)),
             ("en-US", native_mask), (zh, chance), (zh, bright), (zh, row),
         ])
-        glyphs = self.odds_glyphs.read_color(native_crop(raw, (280, 846, right, 870)))
+        glyphs = self.odds_glyphs.read_color(native_crop(raw, shifted((280, 846, 393, 870), offset)))
         base, bonus = verified_probability(odds, glyphs)
-        return Scene("encounter", floor=self.floor(floor), base_chance=base, bonus=bonus)
+        return Scene("encounter", floor=self.floor(floor), base_chance=base, bonus=bonus, action_points=points)
 
     def read_balance(self, texts, glyphs):
         if not glyphs:
@@ -459,7 +525,9 @@ class Pending:
 
     def same_advance(self, scene):
         return (self.move.action == "advance" and scene.state == "advance" and scene.ready
-                and scene.floor is not None and scene.balance is not None and scene == self.source)
+                and scene.floor is not None and scene.floor == self.source.floor
+                and scene.balance is not None and scene.balance == self.source.balance
+                and scene.multiplier == self.source.multiplier)
 
     def accepted_by(self, scene, now):
         action, state = self.move.action, scene.state
