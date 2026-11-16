@@ -26,10 +26,13 @@ class FishingProgress:
     results: int = 0
     rounds: int = 0
     elapsed: float = 0.0
+    result_open: bool = False
+    open_round: bool = False
 
     def clear(self):
         self.casts = self.results = self.rounds = 0
         self.elapsed = 0.0
+        self.result_open = self.open_round = False
 
 
 class AndroidRuntime:
@@ -48,6 +51,7 @@ class AndroidRuntime:
         self.reason = "正在连接模拟器…"
         self.scene = None
         self.frame = None
+        self.read_after = float("-inf")
         self.pending = None
         self.stream = None
         self.focus = (False, 0.0)
@@ -87,6 +91,8 @@ class AndroidRuntime:
                 self.progress.results = self.controller.result_count
                 self.progress.rounds = self.completed_rounds
                 self.progress.elapsed += time.perf_counter() - self.active_since
+                self.progress.result_open = self.controller.state == "RESULT"
+                self.progress.open_round = self.open_round
             self.active_since = None
         self.active = False
         self.cancel.set()
@@ -127,16 +133,33 @@ class AndroidRuntime:
                 elif self.frame is None or now-self.frame.received_at > .35:
                     self.pause("画面尚未就绪，请稍后再试。")
                 elif not self.active:
+                    previous = self.controller
+                    last_press, pending_ack = previous.last_press, previous.pending_ack
+                    shot_target = previous.shot_target if previous.state == "TIMING" and previous.shot_locked else None
                     if value is not None:
                         self.cfg, delay_ms = value
                         self.video_delay = delay_ms / 1000
                         self.controller = Controller(self.cfg)
                     self.controller.reset(now - self.progress.elapsed)
+                    self.controller.entered = now
+                    self.controller.last_press = last_press
+                    if pending_ack and now - pending_ack[1] <= self.cfg["action_ack_timeout_s"]:
+                        self.controller.pending_ack = pending_ack
+                    if self.progress.result_open:
+                        self.controller.state = "RESULT"
+                    if shot_target is not None:
+                        self.controller.state = "TIMING"
+                        self.controller.target = shot_target
+                        self.controller.phase.target = shot_target
+                        self.controller.contact.target = shot_target
+                        self.controller.commit("HIT", last_press)
                     self.restore_counters()
                     self.completed_rounds = self.progress.rounds
                     self.active_since = now
-                    self.open_round = False
+                    self.open_round = self.progress.open_round
                     self.pending = None
+                    self.scene = self.frame = None
+                    self.read_after = now
                     self.cancel.clear()
                     self.active = True
                     self.reason = "仅观察，不点击" if self.cfg["dry_run"] else "自动钓鱼运行中"
@@ -210,7 +233,8 @@ class AndroidRuntime:
                     self.pause("游戏已切出或画面中断，已暂停。")
                 if self.pending is not None and self.active:
                     self.dispatch(self.pending)
-                if latest.number != last_number and now-last_detect >= .075:
+                if (latest.number != last_number and now-last_detect >= .075
+                        and (not self.active or latest.received_at > self.read_after)):
                     self.frame = latest
                     self.scene = detector.detect(latest.image)
                     last_number, last_detect = latest.number, now

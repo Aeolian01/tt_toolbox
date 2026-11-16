@@ -118,15 +118,32 @@ class ExpeditionTests(unittest.TestCase):
                 self.assertEqual(run.rounds, 1)
                 self.assertEqual(run.spent, 0)
 
-    def test_unchanged_screen_times_out_without_retry(self):
-        run = Expedition(20)
+    def test_verified_unchanged_advance_retries_the_same_budget_reservation(self):
+        run = Expedition(1)
         original = advance()
         run.record(Move("advance", 1), original, 10)
         self.assertEqual(run.step(original, 14), (None, ""))
-        move, reason = run.step(original, 21)
+        retry, reason = run.step(original, 21)
+        self.assertEqual((retry, reason), (Move("advance", 1), ""))
+        run.record(retry, original, 21)
+        self.assertEqual(run.step(original, 25), (None, ""))
+        move, reason = run.step(advance(2, balance=49), 26)
         self.assertIsNone(move)
-        self.assertIn("未确认", reason)
+        self.assertIn("预算", reason)
         self.assertEqual(run.spent, 1)
+
+    def test_paid_click_waits_for_an_exact_deduction_or_verified_unchanged_screen(self):
+        run = Expedition(20)
+        run.record(Move("advance", 5), advance(multiplier=5), 10)
+        deducted = advance(multiplier=5, balance=45)
+        self.assertEqual(run.step(deducted, 15), (None, ""))
+        for uncertain in (advance(multiplier=5, balance=None), advance(multiplier=5, balance=46),
+                          advance(multiplier=2, balance=45)):
+            self.assertIsNone(run.step(uncertain, 21)[0])
+            self.assertIsNotNone(run.pending)
+        self.assertEqual(run.step(deducted, 22), (Move("advance", 5), ""))
+        self.assertIsNone(run.pending)
+        self.assertEqual(run.spent, 5)
 
     def test_return_to_entrance_releases_pending_paid_click_without_refund(self):
         run = Expedition(20)
@@ -159,6 +176,18 @@ class ExpeditionTests(unittest.TestCase):
         run.record(Move("battle"), encounter(90), 10)
         self.assertEqual(run.step(advance(5), 14), (None, ""))
         self.assertEqual(run.step(Scene("reward"), 15), (Move("dismiss"), ""))
+
+    def test_battle_can_finish_without_a_reward_screen_and_return_to_advance(self):
+        run = Expedition(None)
+        run.spent, run.rounds = 65, 5
+        source = Scene("encounter", floor=8, base_chance=90)
+        run.record(Move("battle"), source, 10)
+        back = advance(8, balance=166)
+        self.assertEqual(run.step(back, 25), (None, ""))
+        self.assertIsNone(run.step(advance(8, balance=None), 26)[0])
+        self.assertEqual(run.step(back, 27), (Move("advance", 1), ""))
+        self.assertIsNone(run.pending)
+        self.assertEqual((run.spent, run.rounds), (65, 5))
 
 
 class RecognitionTests(unittest.TestCase):
@@ -330,7 +359,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertIsNone(self.runtime.expedition.pending)
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
-    def test_dispatched_paid_click_timeout_is_rechecked_without_resending(self, _):
+    def test_dispatched_paid_click_timeout_without_verified_balance_does_not_resend(self, _):
         source = advance()
         self.detector.identify.return_value = source.state
         self.detector.read.return_value = source
@@ -342,11 +371,25 @@ class RuntimeTests(unittest.TestCase):
         self.device.tap.side_effect = fail_after_guard
         with self.assertRaises(OSError):
             self.runtime._send(Move("advance", 1), source, self.detector)
-        self.runtime._progress(source, 111, self.detector)
+        self.runtime._progress(advance(balance=None), 111, self.detector)
         self.device.tap.assert_called_once()
         self.assertEqual(self.runtime.expedition.spent, 1)
         self.assertTrue(self.runtime.active)
         self.assertIn("尚未确认", self.runtime.reason)
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_paid_retry_rechecks_current_balance_before_touch(self, _):
+        source = advance()
+        self.runtime.expedition.record(Move("advance", 1), source, 88)
+        self.detector.identify.return_value = source.state
+        self.detector.read.return_value = advance(balance=49)
+        self.runtime._progress(source, 100, self.detector)
+        self.device.tap.assert_not_called()
+        self.detector.read.return_value = source
+        self.device.tap.side_effect = lambda point, cancelled, guard: guard() and not cancelled()
+        self.runtime._progress(source, 100, self.detector)
+        self.device.tap.assert_called_once()
+        self.assertEqual(self.runtime.expedition.spent, 1)
 
     def test_unreadable_screen_recovers_and_budget_stop_still_applies(self):
         with patch.object(self.runtime, "_send") as send:
@@ -361,6 +404,34 @@ class RuntimeTests(unittest.TestCase):
             self.runtime._progress(source, 127, self.detector)
             self.assertFalse(self.runtime.active)
             self.assertIn("预算", self.runtime.reason)
+
+    def test_resume_ignores_prestart_frames_and_preserves_paid_reservation(self):
+        source = advance()
+        self.runtime.active = False
+        self.runtime.cancel.set()
+        self.runtime.last_action = "前进"
+        self.runtime.expedition.record(Move("advance", 1), source, 99)
+        pending = self.runtime.expedition.pending
+        self.detector.read.return_value = source
+        self.runtime.stream.error = None
+        now, frames = 100, 0
+
+        def wait(_):
+            nonlocal now, frames
+            now += .3
+            frames += 1
+            if frames == 2:
+                self.runtime.command("start")
+            elif frames == 4:
+                self.runtime.stop.set()
+
+        with (patch("fisher.ruins_runtime.time.perf_counter", side_effect=lambda: now),
+              patch.object(self.runtime.stop, "wait", side_effect=wait),
+              patch.object(self.runtime, "_progress") as progress):
+            self.runtime._monitor(self.detector)
+        self.assertEqual([call.args[0] for call in progress.call_args_list], [None, source])
+        self.assertIs(self.runtime.expedition.pending, pending)
+        self.assertEqual((self.runtime.expedition.spent, self.runtime.last_action), (1, ""))
 
     def test_reconnect_preserves_progress_and_respects_f9(self):
         for manual_pause in (False, True):

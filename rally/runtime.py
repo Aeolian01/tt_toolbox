@@ -32,6 +32,7 @@ class Runtime:
         self.device = device
         self.observe = observe
         self.enabled = threading.Event()
+        self.recheck = threading.Event()
         self.stop = threading.Event()
         self.session = session if session is not None else Session()
         self.status = Status(None, "unknown", "正在连接模拟器…", self.session.count)
@@ -56,6 +57,10 @@ class Runtime:
         self.enabled.clear()
         self.stop.set()
 
+    def begin(self):
+        self.recheck.set()
+        self.enabled.set()
+
     def capture(self, size):
         image = self.device.screenshot()
         actual = image.shape[1::-1]
@@ -72,7 +77,7 @@ class Runtime:
         self.screen_size = size
 
     def live(self):
-        return self.enabled.is_set() and not self.stop.is_set()
+        return self.enabled.is_set() and not self.stop.is_set() and not self.recheck.is_set()
 
     def note_mode(self):
         mode = "仅观察" if self.observe else "监听中" if self.live() else "已暂停"
@@ -189,6 +194,9 @@ class Runtime:
     def monitor(self, detector, size):
         previous = None
         while not self.stop.is_set():
+            if self.recheck.is_set():
+                self.recheck.clear()
+                previous = None
             self.note_mode()
             frame = self.capture(size)
             scene = detector.read(frame)

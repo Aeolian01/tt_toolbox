@@ -11,6 +11,7 @@ from rally.diagnostics import RallyLog
 from rally.runtime import Runtime
 from rally.session import Action
 from rally.vision import Invite, Scene, button_skip_reason
+from toolbox.android import PACKAGE
 
 
 class RallyDiagnosticsTests(unittest.TestCase):
@@ -110,6 +111,35 @@ class RallyDiagnosticsTests(unittest.TestCase):
         self.assertEqual(waiting["原因"], "模拟器截图无效或尺寸已变化")
         self.assertEqual(disconnect["原因"], "模拟器连接中断")
         self.assertEqual(recovery["像素"], list(after))
+
+    def test_resume_waits_for_two_new_frames_and_preserves_pending_application(self):
+        invite = Invite("list:waiting", (336, 420), True)
+        action = Action("select", "list", invite.point, invite)
+        session = self.runtime.session
+        session.count = 3
+        session.record(action, 95)
+        scene = Scene("list")
+        detector = Mock()
+        detector.read.return_value = scene
+        self.runtime.capture = Mock()
+        self.device.focused_app.return_value = PACKAGE
+        frames = 0
+
+        def wait(_):
+            nonlocal frames
+            frames += 1
+            if frames == 2:
+                self.runtime.begin()
+            elif frames == 4:
+                self.runtime.stop.set()
+
+        with (patch("rally.runtime.time.monotonic", return_value=100),
+              patch.object(self.runtime.stop, "wait", side_effect=wait),
+              patch.object(session, "step", wraps=session.step) as step):
+            self.runtime.monitor(detector, (432, 960))
+        self.assertEqual([call.args[0] for call in step.call_args_list], [Scene("unknown"), scene])
+        self.assertEqual((session.count, session.pending), (3, action))
+        self.device.tap.assert_not_called()
 
     def test_unwritable_log_does_not_raise(self):
         file_path = self.path.parents[1] / "not-a-directory"

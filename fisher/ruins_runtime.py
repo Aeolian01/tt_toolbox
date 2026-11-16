@@ -64,6 +64,7 @@ class RuinsRuntime:
         self.reason = reason
 
     def _commands(self, stable):
+        started = False
         while not self.commands.empty():
             name, value = self.commands.get_nowait()
             if name == "pause":
@@ -92,7 +93,10 @@ class RuinsRuntime:
                         self.expedition.set_retreat_threshold(value)
                     self.cancel.clear()
                     self.active = True
-                    self.reason = "仅观察" if self.observe else "自动探险运行中"
+                    self.last_action = ""
+                    self.reason = "正在重新核对遗迹画面。"
+                    started = True
+        return started
 
     @staticmethod
     def fresh(frame):
@@ -180,7 +184,9 @@ class RuinsRuntime:
         last_sample = float("-inf")
         self.reason = "正在恢复画面…" if self._live() else "已连接 · 点击开始后执行"
         while not self.stop.is_set():
-            self._commands(stable)
+            if self._commands(stable):
+                stable = previous = None
+                last_sample = float("-inf")
             if self.stream.error:
                 raise OSError("视频预览中断。")
             if time.perf_counter() - last_sample >= .25:

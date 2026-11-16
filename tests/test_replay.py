@@ -2,10 +2,12 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 
 from hunt.runtime import Controller
 from hunt.session import Ledger, Pending, Scene, Session
 from hunt.vision import Reading
+from hunt.worker import Worker
 
 
 ROOM_1 = Scene("arena", 1, 90000, 4, 1)
@@ -159,6 +161,33 @@ class Replay(unittest.TestCase):
         self.reload()
         self.assertEqual((self.session.spent, self.session.room_spent), (1200, 1000))
         self.assertEqual(self.clicks, [(10, 10)])
+
+    def test_worker_resume_uses_new_frames_and_keeps_the_pending_shot(self):
+        pending = Pending("shot", 90000, 200)
+        initial = Session("emulator-5554/Pixel", spent=1000, room_spent=800, room=200, pending=pending)
+        Ledger(self.path).save(initial)
+        device = Mock(serial="emulator-5554")
+        device.avd_name.return_value = "Pixel"
+        worker = Worker(device, self.path.parent)
+        worker.load = Mock(return_value=None)
+        worker.profile = Mock(verified=True)
+        worker.reading = Mock(return_value=(Reading(ROOM_200, {"shot": (10, 10)}, "arena"), True))
+        statuses = []
+
+        def wait(_):
+            statuses.append(worker.status)
+            if len(statuses) == 2:
+                worker.begin(20000, 5, False)
+            elif len(statuses) == 4:
+                worker.stop.set()
+
+        with patch.object(worker.stop, "wait", side_effect=wait):
+            worker.run()
+        self.assertFalse(statuses[2].running)
+        self.assertTrue(statuses[3].running)
+        device.tap.assert_not_called()
+        self.assertEqual(Ledger(self.path).load().pending, pending)
+        self.assertEqual((statuses[3].spent, statuses[3].room_spent), (1000, 800))
 
     def test_transport_failure_does_not_resend_uncertain_shot(self):
         self.in_200()

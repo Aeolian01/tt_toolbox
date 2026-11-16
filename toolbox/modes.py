@@ -90,7 +90,7 @@ class ModeRuntime:
         elif self.mode == "ruins":
             runtime.command("start", (values["budget"], values["retreat_below"]))
         elif self.mode == "rally":
-            runtime.enabled.set()
+            runtime.begin()
         else:
             runtime.begin(values["budget"], values["stock"], self.new_hunt)
             self.new_hunt = False

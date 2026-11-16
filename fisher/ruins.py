@@ -34,7 +34,7 @@ POINTS = {
     "enter": (253, 847), "advance": (216, 813), "battle": (315, 758),
     "retreat": (108, 758), "dismiss": (216, 903), "collect": (216, 900),
 }
-RETRYABLE_CLICKS = frozenset(("enter", "dismiss", "collect"))
+RETRYABLE_CLICKS = frozenset(("enter", "advance", "dismiss", "collect"))
 REWARD_STATES = frozenset(("reward", "reward_accept"))
 LABELS = {
     "unknown": "未识别画面", "entrance": "遗迹入口", "advance": "可以前进",
@@ -281,11 +281,18 @@ class Pending:
         if action == "enter":
             return state == "advance"
         if action == "advance":
-            return (state in REWARD_STATES or state in ("encounter", "settlement")
-                    or (state == "advance" and scene.floor is not None
-                        and scene.floor > self.source.floor and now - self.sent_at >= 3.5))
+            if state in REWARD_STATES or state in ("encounter", "settlement"):
+                return True
+            if state != "advance" or not scene.ready or scene.multiplier != self.source.multiplier:
+                return False
+            if scene.floor > self.source.floor:
+                return now - self.sent_at >= 3.5
+            return (now - self.sent_at >= self.timeout and scene.floor == self.source.floor
+                    and scene.balance == self.source.balance - self.move.cost)
         if action == "battle":
-            return state in REWARD_STATES or state == "settlement"
+            return (state in REWARD_STATES or state == "settlement"
+                    or (now - self.sent_at >= self.timeout and state == "advance"
+                        and scene.ready and scene.floor >= self.source.floor))
         return (state in ("advance", "encounter", "settlement")
                 or (state in REWARD_STATES and state != self.source.state))
 
@@ -310,7 +317,9 @@ class Expedition:
         self.entered_multiplier = None
 
     def record(self, move, scene, now):
-        self.spent += move.cost
+        retry = self.pending and self.pending.move == move and self.pending.source == scene
+        if not retry:
+            self.spent += move.cost
         if move.action == "enter":
             self.entered_multiplier = scene.multiplier
         self.pending = Pending(move, scene, now)
@@ -332,7 +341,7 @@ class Expedition:
             if now - pending.sent_at >= pending.timeout:
                 if pending.move.action in RETRYABLE_CLICKS and scene.ready and scene == pending.source:
                     return pending.move, ""
-                return None, "上次点击尚未确认，正在重新识别结果。"
+                return None, f"上次「{ACTION_LABELS[pending.move.action]}」尚未确认，正在重新识别结果。"
             return None, ""
         if now < self.ready_at:
             return None, ""

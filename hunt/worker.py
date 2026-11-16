@@ -128,21 +128,31 @@ class Worker:
         device = None
         device_key = None
         start_error = None
+        start_request = None
         try:
             while not self.stop.is_set():
                 if self.request is None:
                     start_error = None
                 try:
+                    while not self.command.empty():
+                        request = self.command.get_nowait()
+                        if request[0] is self.request and not hold:
+                            start_request = request
+                            start_error = None
+                            self.controller.disconnected()
                     if device is None:
                         device = self.device
                         device_key = f"{device.serial}/{device.avd_name()}"
                     reading, foreground = self.reading(device)
                     stable = self.controller.update(reading)
-                    while not self.command.empty():
-                        token, budget, stock, new = self.command.get_nowait()
-                        if token is self.request and not hold:
+                    if start_request is not None:
+                        token, budget, stock, new = start_request
+                        if token is not self.request:
+                            start_request = None
+                        elif stable.scene.screen != "unknown":
                             start_error = self.begin_session(token, budget, stock, new,
                                                              device_key, stable)
+                            start_request = None
                     if hold:
                         reason = hold
                     elif start_error:
@@ -151,6 +161,8 @@ class Worker:
                         reason = "等待国服游戏回到前台"
                     elif self.size_mismatch:
                         reason = "原始截图分辨率与校准不符，等待恢复校准分辨率"
+                    elif start_request is not None:
+                        reason = "开始前正在重新核对围猎画面"
                     elif not self.allowed():
                         reason = ("仅观察 · 已有本轮记录，F8 继续"
                                   if self.controller.session else "仅观察 · F8 开始")
