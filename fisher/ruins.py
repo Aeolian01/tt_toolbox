@@ -22,7 +22,7 @@ TEMPLATE_REGIONS = {
     "advance_ring": (149, 773, 184, 840),
     "fight": (273, 717, 352, 799),
     "retreat": (68, 715, 159, 799),
-    "reward": (145, 893, 289, 913),
+    "reward": (145, 893, 250, 913),
     "reward_accept": (164, 884, 268, 914),
     "reward_floor": (151, 7, 232, 38),
     "settlement": (112, 82, 320, 133),
@@ -34,19 +34,22 @@ POINTS = {
     "enter": (253, 847), "advance": (216, 813), "battle": (315, 758),
     "retreat": (108, 758), "dismiss": (216, 903), "collect": (216, 900),
 }
+ANYWHERE_REWARD_POINT = (216, 650)
+REWARD_BUTTON_REGION = (12, 700, 420, 948)
 BALANCE_ROWS = {"entrance": (29, 67, 130, 93), "advance": (166, 871, 274, 894)}
 TORCH_NOTICE = re.compile(r"火把(?:数量|余额|道具)?(?:不足|不够)|(?:缺少|没有足够的)火把")
 TORCH_STOP_REASON = "游戏提示火把不足，已暂停。"
-RETRYABLE_CLICKS = frozenset(("enter", "advance", "battle", "retreat", "dismiss", "collect"))
-REWARD_STATES = frozenset(("reward", "reward_accept"))
+RETRYABLE_CLICKS = frozenset(("enter", "advance", "battle", "retreat", "dismiss", "collect", "open_all"))
+REWARD_STATES = frozenset(("reward", "reward_accept", "reward_popup", "reward_lobby", "reward_gacha"))
 LABELS = {
     "unknown": "未识别画面", "entrance": "遗迹入口", "advance": "可以前进",
     "encounter": "遇到臭臭", "reward": "探险奖励", "reward_accept": "可领取奖励",
+    "reward_popup": "恭喜获得", "reward_lobby": "恭喜获得", "reward_gacha": "扭蛋奖励",
     "settlement": "探险结束", "wait": "等待画面", "torch_empty": "火把不足",
 }
 ACTION_LABELS = {
     "enter": "入场", "advance": "前进", "battle": "战斗", "retreat": "撤退",
-    "dismiss": "收起奖励", "collect": "收下结算",
+    "dismiss": "领取奖励", "collect": "收下结算", "open_all": "开启全部扭蛋",
 }
 
 
@@ -139,6 +142,8 @@ class Scene:
     balance: int | None = None
     base_chance: int | None = None
     bonus: int = 0
+    reward_button: tuple[int, int] | None = None
+    reward_at_entrance: bool = False
 
     @property
     def chance(self):
@@ -150,11 +155,17 @@ class Scene:
             return self.multiplier is not None
         if self.state == "encounter":
             return self.chance is not None
+        if self.state == "reward_gacha":
+            return self.reward_button is not None
         return self.state in REWARD_STATES or self.state == "settlement"
 
     def same_action(self, other):
-        return ((self.state, self.multiplier, self.base_chance, self.bonus)
-                == (other.state, other.multiplier, other.base_chance, other.bonus))
+        if ((self.state, self.multiplier, self.base_chance, self.bonus, self.reward_at_entrance)
+                != (other.state, other.multiplier, other.base_chance, other.bonus, other.reward_at_entrance)):
+            return False
+        if self.reward_button is None or other.reward_button is None:
+            return self.reward_button == other.reward_button
+        return all(abs(a - b) <= 8 for a, b in zip(self.reward_button, other.reward_button))
 
     def stable_with(self, previous):
         if previous is None or not self.same_action(previous):
@@ -179,36 +190,102 @@ class RuinsDetector:
             if template is None:
                 raise ValueError(f"遗迹识别资源无法读取：{name}")
             self.templates[name] = template
+        self.blurred_entrance = cv2.GaussianBlur(self.templates["entrance"], (17, 17), 0)
         self.odds_glyphs = OddsGlyphs(template_dir / GLYPH_ASSET)
 
     def canvas(self, raw):
         return cv2.resize(raw, SCREEN_SIZE, interpolation=cv2.INTER_AREA)
 
+    def matches(self, gray, name, threshold=.84, pad_x=4, pad_y=4, *, template=None):
+        left, top, right, bottom = TEMPLATE_REGIONS[name]
+        search = gray[max(0, top-pad_y):bottom+pad_y, max(0, left-pad_x):right+pad_x]
+        scores = cv2.matchTemplate(search, self.templates[name] if template is None else template,
+                                   cv2.TM_CCOEFF_NORMED)
+        return float(scores.max()) >= threshold
+
     def identify(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
-        def matches(name, threshold=.84, pad_x=4, pad_y=4):
-            left, top, right, bottom = TEMPLATE_REGIONS[name]
-            search = gray[max(0, top-pad_y):bottom+pad_y, max(0, left-pad_x):right+pad_x]
-            scores = cv2.matchTemplate(search, self.templates[name], cv2.TM_CCOEFF_NORMED)
-            return float(scores.max()) >= threshold
-
-        if matches("settlement") and matches("collect"):
+        if self.matches(gray, "settlement") and self.matches(gray, "collect"):
             return "settlement"
-        if matches("reward_floor", .76, 25):
-            if matches("reward_accept", .86, 4, 8):
+        behind_reward = self.matches(gray, "reward_floor", .76, 25, 12)
+        if behind_reward:
+            if self.matches(gray, "reward_accept", .86, 4, 8):
                 return "reward_accept"
-            if matches("reward", .85, 8, 12):
+            # The shared “点击任意位置” text can be followed by “继续” or “领取”.
+            if self.matches(gray, "reward", .85, 28, 24):
                 return "reward"
-        if matches("entrance") and matches("enter"):
+        if self.ocr is not None and (
+            behind_reward or self.matches(gray, "entrance", .80, 20, 20, template=self.blurred_entrance)
+        ) and self.has_reward_title(frame):
+            return "reward_popup" if behind_reward else "reward_lobby"
+        if self.matches(gray, "entrance") and self.matches(gray, "enter"):
             return "entrance"
-        has_floor_header = matches("floor", .82, 25)
+        has_floor_header = self.matches(gray, "floor", .82, 25)
         if has_floor_header:
-            if matches("fight") and matches("retreat"):
+            if self.matches(gray, "fight") and self.matches(gray, "retreat"):
                 return "encounter"
-        if matches("advance", .76) and matches("advance_ring", .92):
+        if self.matches(gray, "advance", .76) and self.matches(gray, "advance_ring", .92):
             return "advance"
         return "wait" if has_floor_header else "unknown"
+
+    def has_reward_title(self, frame):
+        title = crop(frame, (64, 72, 368, 273))
+        hsv = cv2.cvtColor(title, cv2.COLOR_BGR2HSV)
+        gold = cv2.inRange(hsv, (13, 38, 135), (46, 255, 255))
+        readings = self.ocr.read_lines([("zh-Hans-CN", title), ("zh-Hans-CN", 255 - gold)])
+        return any(normalized(text).rstrip("!") == "恭喜获得"
+                   for lines in readings for text, _ in lines)
+
+    @staticmethod
+    def reward_button_point(lines, label, mask, offset):
+        points = set()
+        height, width = mask.shape
+        for text, (left, top, right, bottom) in lines:
+            if normalized(text) != label or not (0 <= left < right <= width and 0 <= top < bottom <= height):
+                continue
+            around = mask[max(0, top-5):bottom+5, max(0, left-12):right+12]
+            if cv2.countNonZero(around) >= .25 * around.size:
+                points.add((offset[0] + (left+right)//2, offset[1] + (top+bottom)//2))
+        return next(iter(points)) if len(points) == 1 else None
+
+    def read_reward_buttons(self, frame):
+        left, top, _, _ = REWARD_BUTTON_REGION
+        row = crop(frame, REWARD_BUTTON_REGION)
+        hsv = cv2.cvtColor(row, cv2.COLOR_BGR2HSV)
+        green = cv2.inRange(hsv, (34, 100, 120), (86, 255, 255))
+        if cv2.countNonZero(green) < .04 * green.size:
+            return None
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        at_entrance = self.matches(gray, "entrance", .80, 20, 24, template=self.blurred_entrance)
+        if not at_entrance and not self.matches(gray, "reward_floor", .76, 25, 12):
+            return None
+        middle = row.shape[1] // 2
+        yellow = cv2.inRange(hsv[:, middle:], (12, 110, 135), (33, 255, 255))
+        if cv2.countNonZero(yellow) >= .035 * yellow.size:
+            left_lines, right_lines = self.ocr.read_lines(
+                [("zh-Hans-CN", image) for image in (row[:, :middle], row[:, middle:])])
+            group = self.reward_button_point(left_lines, "再开一组", green[:, :middle], (left, top))
+            all_groups = self.reward_button_point(right_lines, "开启全部", yellow, (left+middle, top))
+            if group and all_groups and abs(group[1] - all_groups[1]) <= 14:
+                return Scene("reward_gacha", reward_button=all_groups, reward_at_entrance=at_entrance)
+            if group or all_groups:
+                return Scene("wait")
+        full_lines, = self.ocr.read_lines([("zh-Hans-CN", row)])
+        claim = self.reward_button_point(full_lines, "开心收下", green, (left, top))
+        if claim:
+            return Scene("reward_accept", reward_button=claim, reward_at_entrance=at_entrance)
+        return None
+
+    @staticmethod
+    def reward_button_unchanged(reference, latest, point):
+        x, y = point
+        height, width = reference.shape[:2]
+        left, right = max(5, x-55), min(width-5, x+55)
+        top, bottom = max(5, y-14), min(height-5, y+14)
+        label = cv2.cvtColor(reference[top:bottom, left:right], cv2.COLOR_BGR2GRAY)
+        search = cv2.cvtColor(latest[top-5:bottom+5, left-5:right+5], cv2.COLOR_BGR2GRAY)
+        return float(cv2.matchTemplate(search, label, cv2.TM_CCOEFF_NORMED).max()) >= .85
 
     def torch_shortage(self, frame):
         # Read game notices separately from the balance and the action buttons.
@@ -240,6 +317,9 @@ class RuinsDetector:
 
     def read(self, frame, state, *, raw=None):
         zh = "zh-Hans-CN"
+        if self.ocr is not None and state in {"unknown", "wait", "reward_accept", "reward_popup", "reward_lobby"}:
+            if reward := self.read_reward_buttons(frame):
+                return reward
         if state == "entrance":
             crops, glyphs = balance_crops(frame, BALANCE_ROWS[state])
             balances = self.ocr.read(crops) if crops else ()
@@ -365,6 +445,8 @@ class Pending:
         action, state = self.move.action, scene.state
         if state == "entrance":
             return action != "enter"
+        if (state == "reward_lobby" or scene.reward_at_entrance) and action in ("enter", "collect"):
+            return True
         if action == "collect":
             return False
         if action == "retreat":
@@ -417,7 +499,7 @@ class Expedition:
             self.entered_multiplier = scene.multiplier
         self.pending = Pending(move, scene, now)
         # A reward can leave its button visible during dismissal. Wait for the new screen to settle.
-        self.ready_at = now + (1.35 if move.action == "dismiss" else .8)
+        self.ready_at = now + (1.35 if move.action in ("dismiss", "open_all") else .8)
 
     def acknowledge(self, scene, now):
         if self.pending and self.pending.move.action == "advance":
@@ -464,8 +546,8 @@ class Expedition:
             if scene.state == "entrance":
                 return Move("enter"), ""
             return Move("advance", scene.multiplier), ""
-        if scene.state in REWARD_STATES:
-            return Move("dismiss"), ""
+        if scene.state in REWARD_STATES and scene.ready:
+            return Move("open_all" if scene.state == "reward_gacha" else "dismiss"), ""
         if scene.state == "settlement":
             return Move("collect"), ""
         return None, ""

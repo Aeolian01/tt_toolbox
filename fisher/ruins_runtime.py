@@ -11,7 +11,7 @@ import numpy as np
 
 from toolbox.video import VideoFrame, VideoStream
 from toolbox.ocr import WindowsOcr
-from .ruins import ACTION_LABELS, POINTS, SCREEN_SIZE, RuinsDetector, Scene
+from .ruins import ACTION_LABELS, ANYWHERE_REWARD_POINT, POINTS, SCREEN_SIZE, RuinsDetector, Scene
 
 MAX_FRAME_AGE = .55
 WAIT_FOR_GAME = "等待塔塔冒险队回到前台，画面确认后自动继续。"
@@ -142,7 +142,13 @@ class RuinsRuntime:
                 else:
                     self.reason = reason or "点击前画面变化，正在重新识别。"
                 return
-        x, y = POINTS[move.action]
+        target = current.reward_button if move.action in ("dismiss", "open_all") else None
+        if target is None:
+            if move.action == "open_all":
+                return
+            target = (ANYWHERE_REWARD_POINT if move.action == "dismiss" and current.state != "reward_accept"
+                      else POINTS[move.action])
+        x, y = target
         width, height = self.size
         point = (round(x * width / SCREEN_SIZE[0]), round(y * height / SCREEN_SIZE[1]))
         checked = False
@@ -153,8 +159,13 @@ class RuinsRuntime:
             if not self.fresh(frame):
                 return False
             if self.fresh(newest) and newest.received_at >= frame.received_at:
-                video_state = detector.identify(detector.canvas(newest.image))
-                if video_state not in (scene.state, "unknown", "wait"):
+                canvas = detector.canvas(newest.image)
+                if current.reward_button is not None:
+                    # Recheck the exact label without another OCR pass on the video stream.
+                    if not detector.reward_button_unchanged(detector.canvas(frame.image), canvas,
+                                                           current.reward_button):
+                        return False
+                elif detector.identify(canvas) not in (scene.state, "unknown", "wait"):
                     return False
             checked = self.device.foreground() and self.fresh(frame)
             return checked
