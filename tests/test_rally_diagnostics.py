@@ -49,6 +49,20 @@ class RallyDiagnosticsTests(unittest.TestCase):
         skipped, = self.entries("跳过")
         self.assertEqual((skipped["场次"], skipped["原因"]), (invite.key, "重复或冷却中"))
 
+    def test_close_failure_popup_logs_the_title(self):
+        self.runtime.enabled.set()
+        self.device.foreground.return_value = True
+        self.device.tap.side_effect = lambda point, cancelled, guard: not cancelled() and guard()
+        self.runtime.capture = Mock()
+        detector = Mock()
+        failure = Scene("rally_failure", close=(216, 629))
+        detector.read.return_value = failure
+        action, _ = self.runtime.session.step(failure, 1)
+        self.assertTrue(self.runtime.send(action, detector, (432, 960)))
+        entry, = self.entries("总攻失败弹窗")
+        self.assertEqual(entry["标题"], "总攻未完成")
+        self.assertEqual(self.runtime.session.count, 0)
+
     def test_unknown_screen_after_input_records_wait_then_timeout(self):
         invite = Invite("list:second", (336, 420), True)
         self.runtime.session.record(Action("select", "list", invite.point, invite), 1)

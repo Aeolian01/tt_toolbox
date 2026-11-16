@@ -21,6 +21,7 @@ RALLY_LABELS = {
     "chat_channels": "左侧频道列表",
     "detail": "总攻详情", "applied": "已申请", "unknown": "未识别画面",
     "battle_result": "总攻完成", "result_wait": "复核总攻结果",
+    "rally_failure": "总攻未完成", "rally_failure_wait": "复核总攻失败提示",
 }
 HUNT_LABELS = {"lobby": "围猎大厅", "arena": "围猎场", "reward": "围猎奖励"}
 

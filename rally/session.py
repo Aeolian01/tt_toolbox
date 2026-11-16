@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 
 from .diagnostics import no_log
-from .vision import DETAILS, Invite, Scene
+from .vision import DETAILS, RESULT_DIALOGS, Invite, Scene
 
 NAVIGATION_DESTINATIONS = {
     "open_gold": {"map", "chat", "chat_channels"}, "open_chat": {"chat", "chat_channels"},
@@ -123,12 +123,13 @@ class Session:
 
     def step(self, scene, now, log=no_log):
         state = scene.kind
-        if state in {"battle_result", "result_wait"}:
+        if state in RESULT_DIALOGS or state in {"result_wait", "rally_failure_wait"}:
             if self.result_since is None:
                 self.result_since = now
-            if state == "battle_result" and scene.close is not None:
+            if state in RESULT_DIALOGS and scene.close is not None:
                 if self.result_sent_at is None:
-                    return Action("dismiss_result", state, scene.close), "关闭总攻战斗结果。"
+                    message = "关闭总攻未完成提示。" if state == "rally_failure" else "关闭总攻战斗结果。"
+                    return Action("dismiss_result", state, scene.close), message
                 if now - self.result_sent_at >= RESULT_RETRY_DELAY:
                     return Action("dismiss_result", state, scene.close, retry=True), "重新核对并关闭总攻结果。"
             if self.result_sent_at is not None:

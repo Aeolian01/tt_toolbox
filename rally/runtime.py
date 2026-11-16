@@ -159,7 +159,10 @@ class Runtime:
             if action.submits:
                 self.log("申请", 场次=target, 页面=action.source, 结果="已发送，等待游戏确认")
             elif action.kind == "dismiss_result":
-                self.log("结算弹窗", 状态="已点确定，等待关闭")
+                if action.source == "rally_failure":
+                    self.log("总攻失败弹窗", 标题="总攻未完成", 状态="已点确定，等待关闭")
+                else:
+                    self.log("结算弹窗", 状态="已点确定，等待关闭")
         elif target is not None:
             self.log("跳过", 场次=target, 页面=action.source, 原因=reason)
         return sent
@@ -206,7 +209,7 @@ class Runtime:
                 self.last_error = None
                 self.connected = True
             stable = scene == previous or (
-                previous is not None and previous.kind == "battle_result" and previous.close is not None
+                previous is not None and previous.kind == scene.kind and previous.close is not None
                 and scene.confirms_result_at(previous.close))
             previous = scene
             message = "已连接，按 F8 开始。"

@@ -214,7 +214,7 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(self.detector.read(self.frame).kind, "applied")
         self.ocr.read.assert_not_called()
 
-    def test_list_recovers_the_free_participate_button_when_one_read_is_blank(self):
+    def test_list_recovers_the_free_participate_button_when_ocr_is_blank(self):
         self.place("list-title", 78, 244)
         self.place("list-close", 200, 920)
         for start, captain_end in ((310, 155), (480, 166)):
@@ -230,16 +230,20 @@ class VisionTests(unittest.TestCase):
         action, _ = Session().step(before, 0)
         self.assertEqual((action.kind, action.point), ("select", (336, 407)))
         self.assertNotIn(action.invite.key, before.applied)
+        self.ocr.read.return_value[0] = ""
+        self.assertEqual(self.detector.read(self.frame).invites, before.invites)
+        self.ocr.read.return_value[0] = "参与"
         for conflict in ("查看", "购买", "参与 20"):
             with self.subTest(conflict=conflict):
                 self.ocr.read.return_value[1] = conflict
                 result = self.detector.read(self.frame)
                 self.assertFalse(result.invites)
                 self.assertIn(action.invite.key, result.uncertain)
-        self.ocr.read.return_value[1] = ""
         cv2.putText(self.frame, "20", (364, 413), cv2.FONT_HERSHEY_SIMPLEX,
                     .45, (255, 255, 255), 1)
-        self.assertFalse(self.detector.read(self.frame).invites)
+        for raw in ("参与", ""):
+            self.ocr.read.return_value[:2] = [raw, ""]
+            self.assertFalse(self.detector.read(self.frame).invites)
 
     def test_result_requires_its_title_rank_and_exact_confirm_text(self):
         self.place("result-title", 129, 165)
@@ -288,6 +292,24 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
         self.ocr.read_lines.return_value = [[("确定", (40, 0, 78, 20))], []]
         self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+
+    def test_attack_failure_rechecks_title_and_confirm_without_reading_the_body(self):
+        self.place("failure-title", 153, 377)
+        self.ocr.read.return_value = ["总 攻 未 完 成", "总攻未完成"]
+        box = (84, 52, 130, 74)
+        self.ocr.read_lines.return_value = [[("确 定", box)], [("确定", box)]]
+        failure = self.detector.read(self.frame)
+        self.assertEqual(failure, Scene("rally_failure", close=(216, 629)))
+        action, _ = Session().step(failure, 0)
+        self.assertTrue(action.valid_for(failure))
+        self.assertFalse(action.valid_for(Scene("battle_result", close=failure.close)))
+
+        self.ocr.read_lines.return_value = [[("确定", (14, 52, 60, 74))], []]
+        self.assertEqual(self.detector.read(self.frame), Scene("rally_failure_wait"))
+        self.ocr.read.return_value = ["总攻未完成", "总攻已完成"]
+        self.assertEqual(self.detector.read(self.frame), Scene("rally_failure_wait"))
+        self.ocr.read.return_value = ["系统提示", "系统提示"]
+        self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
 
     def test_home_requires_both_bottom_navigation_labels(self):
         self.place("home-gold", 190, 922)
@@ -520,6 +542,17 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.run.step(Scene("map"), 3)[0].kind, "open_chat")
         self.assertEqual(self.run.step(result, 4)[0].kind, "dismiss_result")
         self.assertEqual(self.run.count, 0)
+
+    def test_failure_popup_closes_then_resumes_listening_without_counting_success(self):
+        self.run.count = 4
+        failure = Scene("rally_failure", close=(216, 629))
+        action, _ = self.run.step(failure, 1)
+        self.assertEqual((action.kind, action.point), ("dismiss_result", (216, 629)))
+        self.run.record(action, 1)
+        self.assertIsNone(self.run.step(failure, 2)[0])
+        self.assertIsNone(self.run.step(Scene("unknown"), 3)[0])
+        self.assertEqual(self.run.step(Scene("map"), 4)[0].kind, "open_chat")
+        self.assertEqual(self.run.count, 4)
 
 
 class GuardTests(unittest.TestCase):

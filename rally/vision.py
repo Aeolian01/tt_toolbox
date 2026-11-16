@@ -26,9 +26,11 @@ LIST_ANCHORS = {"list-title": (52, 185, 161, 375), "list-close": (172, 886, 260,
 RESULT_ANCHORS = {
     "result-title": (38, 105, 404, 330),
     "result-rank": (8, 340, 157, 607),
+    "failure-title": (111, 330, 323, 456),
 }
 RESULT_SCALES = ((.88, .88), (.94, .94), (1, 1), (1.06, 1.06), (1.12, 1.12),
                  (1, .94), (1, 1.06))
+RESULT_DIALOGS = frozenset(("battle_result", "rally_failure"))
 ANCHORS = {
     "home-gold": (180, 905, 253, 960),
     "home-play": (96, 906, 167, 960),
@@ -67,7 +69,7 @@ class Scene:
     detail_key: str | None = field(default=None, compare=False)
 
     def confirms_result_at(self, point):
-        return self.kind == "battle_result" and (
+        return self.kind in RESULT_DIALOGS and (
             point_in_box(point, self.confirm_text) if self.confirm_text else self.close == point)
 
 
@@ -177,9 +179,10 @@ class Detector:
         }
         participate = cv2.imdecode(np.frombuffer((ASSETS / "list-participate.png").read_bytes(),
                                                  np.uint8), cv2.IMREAD_COLOR)
-        self.participate_text = button_text_shape(participate) if participate is not None else None
-        if self.participate_text is None:
+        participate_text = button_text_shape(participate) if participate is not None else None
+        if participate_text is None:
             raise ValueError("总攻列表参与按钮模板无法读取。")
+        self.participate_text = cv2.GaussianBlur(participate_text, (5, 5), 0)
 
     def score(self, gray, name):
         search = crop(gray, ANCHORS[name])
@@ -187,6 +190,8 @@ class Detector:
 
     def read(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        if failure := self.rally_failure(frame, gray):
+            return failure
         result = self.battle_result(frame, gray)
         if result is not None:
             return result
@@ -304,11 +309,33 @@ class Detector:
             return Scene("result_wait")
         return Scene("battle_result", close=self.center(confirm), confirm_text=confirm)
 
+    def rally_failure(self, frame, gray):
+        title = self.locate(gray, RESULT_ANCHORS["failure-title"],
+                            self.result_templates["failure-title"], .82)
+        if title is None:
+            return None
+        x, y = self.center(title)
+        title_crop = crop(frame, (x - 87, y - 26, x + 83, y + 31))
+        titles = set(button_labels(self.ocr.read(button_ocr_crops(title_crop)))) - {""}
+        if "总攻未完成" not in titles:
+            return None
+        if titles != {"总攻未完成"}:
+            return Scene("rally_failure_wait")
+        confirm = self.confirmation_text(frame, (x - 108, y + 175, x + 108, y + 307), x, (y + 184, y + 298))
+        if confirm is None:
+            return Scene("rally_failure_wait")
+        return Scene("rally_failure", close=self.center(confirm), confirm_text=confirm)
+
     def result_confirmation_text(self, frame, title_x, rank_y):
         height, width = frame.shape[:2]
         left, top = max(0, title_x - 86), rank_y + 227
         right, bottom = min(width, title_x + 87), min(height, rank_y + 409)
-        region = crop(frame, (left, top, right, bottom))
+        return self.confirmation_text(frame, (left, top, right, bottom), title_x,
+                                      (rank_y + 242, rank_y + 393))
+
+    def confirmation_text(self, frame, bounds, center_x, y_range):
+        left, top, _, _ = bounds
+        region = crop(frame, bounds)
         crops = [("zh-Hans-CN", region), ("zh-Hans-CN", 255 - button_ink(region))]
         readings = []
         for lines in self.ocr.read_lines(crops):
@@ -317,7 +344,7 @@ class Detector:
                     continue
                 box = (left + x1, top + y1, left + x2, top + y2)
                 x, y = self.center(box)
-                if abs(x - title_x) <= 35 and 242 <= y - rank_y <= 393:
+                if abs(x - center_x) <= 35 and y_range[0] <= y <= y_range[1]:
                     readings.append((button_labels((text,))[0], box))
         matches = [box for label, box in readings if label == "确定"]
         if not matches:
@@ -336,8 +363,10 @@ class Detector:
         if shape is None or abs(shape.shape[1] - expected.shape[1]) > 5:
             return False
         shape = cv2.resize(shape, expected.shape[::-1], interpolation=cv2.INTER_LINEAR)
+        # Smooth the normalized strokes so a small change in pixel sampling survives.
+        shape = cv2.GaussianBlur(shape, (5, 5), 0)
         score = cv2.matchTemplate(shape, expected, cv2.TM_CCOEFF_NORMED)[0, 0]
-        return score >= .78
+        return score >= .85
 
     def rally_list(self, frame, gray, top, close):
         # The pale strip down the left edge of each card follows the list as it scrolls.
@@ -372,8 +401,10 @@ class Detector:
             readings = button_labels(texts[2 * index:2 * index + 2])
             labels = set(readings) - {""}
             if green:
-                template = labels == {"参与"} and "" in readings and self.matches_participate(button)
-                if len(labels) == 1 and button_status(readings, template, LIST_LABELS) == "eligible":
+                # Fill in missing reads only when no text contradicts the full glyph match.
+                template = "" in readings and labels <= {"参与"} and self.matches_participate(button)
+                eligible = len(labels) == 1 and button_status(readings, False, LIST_LABELS) == "eligible"
+                if template or eligible:
                     invites.append(Invite(key, point, labels <= LIST_APPLY_LABELS))
                 else:
                     uncertain.add(key)
