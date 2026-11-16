@@ -323,6 +323,31 @@ class RecognitionTests(unittest.TestCase):
                 resampled = cv2.resize(preview, (432, 960), interpolation=cv2.INTER_LINEAR)
                 self.assertEqual(detector.entry_multiplier(resampled), expected)
 
+    def test_shifted_settlement_title_and_button_release_battle_wait(self):
+        detector = RuinsDetector(None)
+        frame = np.zeros((960, 432, 3), np.uint8)
+        title = detector.templates["settlement"]
+        height, width = title.shape
+        frame[29:29+height, 112:112+width] = title[:, :, None]
+        self.assertEqual(detector.identify(frame), "unknown")
+
+        button = detector.templates["collect"]
+        height, width = button.shape
+        frame[850:850+height, 204:204+width] = button[:, :, None]
+        scene = detector.read(frame, detector.identify(frame))
+        self.assertEqual(scene, Scene("settlement", reward_button=(238, 867)))
+
+        run = Expedition(None)
+        run.spent = 14
+        run.record(Move("battle"), encounter(38), 2)
+        self.assertEqual(run.step(scene, 22), (Move("collect"), ""))
+        run.record(Move("collect"), scene, 22)
+        self.assertIsNone(run.step(scene, 22.5)[0])
+        lobby = Scene("entrance", multiplier=1)
+        self.assertEqual(run.step(lobby, 24), (Move("enter"), ""))
+        run.acknowledge(lobby, 25)
+        self.assertEqual((run.spent, run.rounds), (14, 1))
+
     def test_shortage_recognizes_game_notice_and_ignores_a_numeric_balance(self):
         ocr = Mock()
         detector = RuinsDetector(ocr)

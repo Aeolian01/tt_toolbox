@@ -142,9 +142,9 @@ class RuinsRuntime:
                 else:
                     self.reason = reason or "点击前画面变化，正在重新识别。"
                 return
-        target = current.reward_button if move.action in ("dismiss", "open_all") else None
+        target = current.reward_button if move.action in ("dismiss", "open_all", "collect") else None
         if target is None:
-            if move.action == "open_all":
+            if move.action in ("open_all", "collect"):
                 return
             target = (ANYWHERE_REWARD_POINT if move.action == "dismiss" and current.state != "reward_accept"
                       else POINTS[move.action])

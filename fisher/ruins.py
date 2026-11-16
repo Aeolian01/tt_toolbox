@@ -32,7 +32,7 @@ TEMPLATE_REGIONS = {
 TEMPLATE_REGIONS.update({f"entry-{value}x": (294, 778, 345, 803) for value in MULTIPLIERS})
 POINTS = {
     "enter": (253, 847), "advance": (216, 813), "battle": (315, 758),
-    "retreat": (108, 758), "dismiss": (216, 903), "collect": (216, 900),
+    "retreat": (108, 758), "dismiss": (216, 903),
 }
 ANYWHERE_REWARD_POINT = (216, 650)
 REWARD_BUTTON_REGION = (12, 700, 420, 948)
@@ -206,7 +206,8 @@ class RuinsDetector:
     def identify(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
-        if self.matches(gray, "settlement") and self.matches(gray, "collect"):
+        if (self.matches(gray, "settlement", pad_x=72, pad_y=100)
+                and self.settlement_button(gray) is not None):
             return "settlement"
         behind_reward = self.matches(gray, "reward_floor", .76, 25, 12)
         if behind_reward:
@@ -228,6 +229,16 @@ class RuinsDetector:
         if self.matches(gray, "advance", .76) and self.matches(gray, "advance_ring", .92):
             return "advance"
         return "wait" if has_floor_header else "unknown"
+
+    def settlement_button(self, gray):
+        template = self.templates["collect"]
+        left, top, _, _ = REWARD_BUTTON_REGION
+        scores = cv2.matchTemplate(crop(gray, REWARD_BUTTON_REGION), template, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (x, y) = cv2.minMaxLoc(scores)
+        if score >= .84:
+            height, width = template.shape
+            return (left + x + width//2, top + y + height//2)
+        return None
 
     def has_reward_title(self, frame):
         title = crop(frame, (64, 72, 368, 273))
@@ -324,6 +335,8 @@ class RuinsDetector:
 
     def read(self, frame, state, *, raw=None):
         zh = "zh-Hans-CN"
+        if state == "settlement":
+            return Scene(state, reward_button=self.settlement_button(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)))
         if self.ocr is not None and state in {"unknown", "wait", "reward_accept", "reward_popup", "reward_lobby"}:
             if reward := self.read_reward_buttons(frame):
                 return reward
