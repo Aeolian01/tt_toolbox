@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Recognize conquest navigation, rally buttons and the battle result dialog."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import blake2s
 from pathlib import Path
 import re
@@ -12,11 +12,15 @@ import numpy as np
 
 SCREEN_SIZE = (432, 960)
 CHAT_LIST_TOP = 222
+FACTION_HEADER = (72, 133, 209, 179)
+FACTION_TITLE = re.compile(r"[红蓝黄绿紫橙青黑白粉灰棕]色方")
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "rally"
 DETAILS = frozenset(("detail", "eligible", "applied"))
 APPLIED_LABELS = frozenset(("申请中", "已申请", "已加入", "已参加", "已参与", "已确认"))
 LIST_APPLY_LABELS = frozenset(("参与", "申请", "申请参与"))
 LIST_LABELS = LIST_APPLY_LABELS | {"查看", "查看详情", "详情"}
+COST_LABEL = re.compile(r"饮料|消耗|付费|购买")
+BUTTON_COST = re.compile(rf"\d|{COST_LABEL.pattern}")
 LIST_ANCHORS = {"list-title": (52, 185, 161, 375), "list-close": (172, 886, 260, 960)}
 RESULT_ANCHORS = {
     "result-title": (38, 105, 404, 330),
@@ -30,7 +34,7 @@ ANCHORS = {
     "home-play": (96, 906, 167, 960),
     "map-battle": (91, 833, 157, 895),
     "map-chat": (379, 773, 425, 808),
-    "faction-notice": (81, 184, 185, 219),
+    "faction-notice": (72, 174, 221, 242),
     "chat-emoji": (289, 743, 333, 789),
     "detail-roster": (4, 579, 151, 617),
     "detail-back": (8, 888, 59, 943),
@@ -54,6 +58,9 @@ class Scene:
     close: tuple[int, int] | None = None
     viewport: tuple[tuple[str, int], ...] = ()
     uncertain: frozenset[str] = frozenset()
+    ignored: tuple[tuple[str, str], ...] = field(default=(), compare=False)
+    unavailable_chat: tuple[tuple[str, int], ...] = field(default=(), compare=False)
+    detail_reason: str = field(default="", compare=False)
 
 
 def crop(frame, box):
@@ -78,7 +85,7 @@ def button_labels(readings):
 
 def button_status(readings, template_match, eligible_labels=("参与",)):
     texts = button_labels(readings)
-    if any(re.search(r"\d|饮料|消耗|付费|购买", value) for value in texts):
+    if any(BUTTON_COST.search(value) for value in texts):
         return "detail"
     if any(value in APPLIED_LABELS for value in texts):
         return "applied"
@@ -86,6 +93,28 @@ def button_status(readings, template_match, eligible_labels=("参与",)):
     if count and (template_match or count == len(texts)):
         return "eligible"
     return "detail"
+
+
+def button_skip_reason(readings):
+    texts = set(button_labels(readings)) - {""}
+    statuses = (
+        ({"已过期", "已失效", "已结束", "已超时"}, "已过期或结束"),
+        ({"战斗中", "已开战", "进行中"}, "战斗中"),
+        (APPLIED_LABELS, "已申请或已参与"),
+        ({"不可参与", "人数已满", "已满"}, "当前不可参与"),
+    )
+    reasons = [reason for labels, reason in statuses if texts & labels]
+    if any(COST_LABEL.search(text) for text in texts):
+        reasons.append("按钮显示费用")
+    if len(reasons) > 1:
+        return "按钮读数不一致"
+    if reasons:
+        return reasons[0]
+    if any(BUTTON_COST.search(text) for text in texts):
+        return "按钮疑似有费用"
+    if len(texts) > 1:
+        return "按钮读数不一致"
+    return "按钮状态未核实"
 
 
 def button_ink(button):
@@ -152,13 +181,46 @@ class Detector:
             return self.rally_list(frame, gray, title[1] + 16, close)
         if self.score(gray, "detail-roster") >= .86 and self.score(gray, "detail-back") >= .86:
             return self.detail(frame, gray)
-        if self.score(gray, "faction-notice") >= .86 and self.score(gray, "chat-emoji") >= .86:
-            return Scene("chat", self.invites(frame, gray))
+        if self.is_faction_chat(frame, gray):
+            unavailable = []
+            invites = self.invites(frame, gray, unavailable)
+            return Scene("chat", invites, unavailable_chat=tuple(sorted(unavailable)))
         if self.score(gray, "map-battle") >= .83 and self.score(gray, "map-chat") >= .83:
             return Scene("map")
         if self.score(gray, "home-gold") >= .86 and self.score(gray, "home-play") >= .86:
             return Scene("home")
         return Scene("unknown")
+
+    def is_faction_chat(self, frame, gray):
+        if self.score(gray, "chat-emoji") < .86:
+            return False
+        if self.score(gray, "faction-notice") >= .86:
+            return True
+        header = crop(frame, FACTION_HEADER)
+        # Lab separates lightness from color so saturated titles survive preprocessing.
+        lab = cv2.cvtColor(header, cv2.COLOR_BGR2LAB).astype(np.float32)
+        delta = lab - np.median(lab, axis=(0, 1))
+        low, high = np.percentile(delta, (3, 97), axis=(0, 1))
+        channels = np.maximum(delta * np.where(high >= -low, 1, -1), 0)
+        chroma = np.abs(delta[:, :, 1:]).max(axis=2)
+        crops = [("zh-Hans-CN", header)]
+        for contrast in (*cv2.split(channels), chroma):
+            strength = np.percentile(contrast, 99.7)
+            if strength < 6:
+                continue
+            ink = np.clip(contrast * (255 / strength), 0, 255).astype(np.uint8)
+            _, shape = cv2.threshold(ink, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+            x, y, w, h = cv2.boundingRect(shape)
+            text = 255 - ink[y:y+h, x:x+w]
+            for padding in (7, 14):
+                padded = cv2.copyMakeBorder(text, padding, padding, padding, padding,
+                                            cv2.BORDER_CONSTANT, value=255)
+                crops.append(("zh-Hans-CN", padded))
+        if len(crops) == 1:
+            return False
+        labels = [label for label in button_labels(self.ocr.read(crops)) if label]
+        titles = [label for label in labels if FACTION_TITLE.fullmatch(label)]
+        return len(set(titles)) == 1 and (len(titles) >= 2 or len(labels) == 1)
 
     def list_anchor(self, gray, name):
         box = self.locate(gray, LIST_ANCHORS[name], self.list_templates[name], .82)
@@ -231,7 +293,7 @@ class Detector:
         pale = cv2.inRange(crop(hsv, (29, top, 43, end)), (0, 0, 185), (179, 70, 255))
         solid = (np.count_nonzero(pale, axis=1) >= 9).astype(np.int8)
         bands = np.flatnonzero(np.diff(solid, prepend=0, append=0)).reshape(-1, 2) + top
-        viewport, buttons, candidates = [], [], []
+        viewport, buttons, candidates, ignored = [], [], [], []
         for start, bottom in bands:
             if not 104 <= bottom - start <= 155:
                 continue
@@ -248,6 +310,8 @@ class Detector:
             if green or cv2.countNonZero(neutral) > .48 * neutral.size:
                 candidates.append((key, (336, int(bottom) - 35), green, button))
                 buttons.extend(button_ocr_crops(button))
+            else:
+                ignored.append((key, "按钮不可用或被遮挡"))
 
         invites, applied, uncertain = [], set(), set()
         texts = self.ocr.read(buttons) if buttons else []
@@ -260,10 +324,14 @@ class Detector:
                     invites.append(Invite(key, point, labels <= LIST_APPLY_LABELS))
                 else:
                     uncertain.add(key)
+                    ignored.append((key, button_skip_reason(readings)))
             elif button_status(readings, False, LIST_LABELS) == "applied":
                 applied.add(key)
+                ignored.append((key, "已申请或已参与"))
+            else:
+                ignored.append((key, button_skip_reason(readings)))
         return Scene("list", tuple(invites), frozenset(applied), close, tuple(viewport),
-                     frozenset(uncertain))
+                     frozenset(uncertain), ignored=tuple(ignored))
 
     def detail(self, frame, gray):
         button = crop(frame, (84, 894, 410, 933))
@@ -271,9 +339,35 @@ class Detector:
             return Scene("applied")
         texts = self.ocr.read(button_ocr_crops(button))
         status = button_status(texts, self.score(gray, "detail-participate") >= .67)
-        return Scene(status if status != "eligible" or green_button(button) else "detail")
+        kind = status if status != "eligible" or green_button(button) else "detail"
+        return Scene(kind, detail_reason=button_skip_reason(texts) if kind == "detail" else "")
 
-    def invites(self, frame, gray):
+    def chat_unavailable_reasons(self, frame, rows):
+        buttons = [crop(frame, (150, y + 75, 373, y + 105)) for _, y in rows]
+        crops = [variant for button in buttons for variant in button_ocr_crops(button)]
+        texts = self.ocr.read(crops) if crops else []
+        return tuple((key, button_skip_reason(texts[index * 2:index * 2 + 2]))
+                     for index, (key, _) in enumerate(rows))
+
+    @staticmethod
+    def chat_key(gray, y):
+        key = blake2s(digest_size=8)
+        # Sender and time stay constant while the card background animates.
+        labels = (((144, y - 34, 333, y - 12), 145),
+                  ((221, y - 58, 282, y - 40), 211))
+        has_label = False
+        for box, threshold in labels:
+            if box[1] >= CHAT_LIST_TOP:
+                shape = cv2.threshold(crop(gray, box), threshold, 255, cv2.THRESH_BINARY)[1]
+                if 0 < cv2.countNonZero(shape) < shape.size:
+                    key.update(shape.tobytes())
+                    has_label = True
+        if not has_label:
+            tile = crop(gray, (225, y + 22, 348, y + 42))
+            key.update(cv2.threshold(tile, 145, 255, cv2.THRESH_BINARY)[1].tobytes())
+        return key.hexdigest()
+
+    def invites(self, frame, gray, unavailable=None):
         search = crop(gray, (220, 225, 356, 639))
         template = self.templates["chat-rally"]
         scores = cv2.matchTemplate(search, template, cv2.TM_CCOEFF_NORMED)
@@ -284,9 +378,12 @@ class Detector:
                 break
             scores[max(0, top - 25):top + 26, :] = -1
             y = top + 225
-            if y + 105 > 724 or not green_button(crop(frame, (165, y + 82, 357, y + 101))):
+            if y + 105 > 724:
                 continue
-            rows.append(y)
+            if green_button(crop(frame, (165, y + 82, 357, y + 101))):
+                rows.append(y)
+            elif unavailable is not None:
+                unavailable.append((self.chat_key(gray, y), y))
 
         # Some rally tiers use different titles with the same chat-card layout.
         green = green_mask(crop(frame, (165, 303, 357, 724)))
@@ -299,23 +396,5 @@ class Detector:
             rows.extend(y for y, title in zip(other_rows, titles, strict=True)
                         if re.search(r"发起.{0,5}(?:总攻|特攻团)", re.sub(r"\s+", "", title)))
 
-        invites = []
-        for y in rows:
-            key = blake2s(digest_size=8)
-            # The card background animates. Hash the static chat labels above it.
-            labels = (
-                ((144, y - 34, 333, y - 12), 145),  # Sender
-                ((221, y - 58, 282, y - 40), 211),  # Time, printed in light gray
-            )
-            has_label = False
-            for box, threshold in labels:
-                if box[1] >= CHAT_LIST_TOP:
-                    shape = cv2.threshold(crop(gray, box), threshold, 255, cv2.THRESH_BINARY)[1]
-                    if 0 < cv2.countNonZero(shape) < shape.size:
-                        key.update(shape.tobytes())
-                        has_label = True
-            if not has_label:
-                tile = crop(gray, (225, y + 22, 348, y + 42))
-                key.update(cv2.threshold(tile, 145, 255, cv2.THRESH_BINARY)[1].tobytes())
-            invites.append(Invite(key.hexdigest(), (274, y + 32)))
-        return tuple(sorted(invites, key=lambda invite: invite.point[1], reverse=True))
+        return tuple(Invite(self.chat_key(gray, y), (274, y + 32))
+                     for y in sorted(rows, reverse=True))

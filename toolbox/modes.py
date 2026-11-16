@@ -69,7 +69,8 @@ class ModeRuntime:
             runtime = RuinsRuntime(device, saved.ruins, observe=observe)
         elif mode == "rally":
             session = deepcopy(saved.rally) if observe else saved.rally
-            runtime = RallyRuntime(device, observe=observe, session=session)
+            runtime = RallyRuntime(device, observe=observe, session=session,
+                                   log_path=data / "logs" / "rally.jsonl")
         else:
             runtime = Worker(device, data / "hunt")
         self.runtime = runtime

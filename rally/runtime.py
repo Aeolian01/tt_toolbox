@@ -9,8 +9,9 @@ import numpy as np
 
 from toolbox.android import PACKAGE
 from toolbox.ocr import WindowsOcr
+from .diagnostics import RallyLog, no_log
 from .session import Session
-from .vision import Detector, SCREEN_SIZE, Scene
+from .vision import Detector, SCREEN_SIZE, Scene, button_ink, crop
 
 
 EXIT_GRACE = 1.5
@@ -27,7 +28,7 @@ class Status:
 
 
 class Runtime:
-    def __init__(self, device, observe=False, session=None):
+    def __init__(self, device, observe=False, session=None, log_path=None):
         self.device = device
         self.observe = observe
         self.enabled = threading.Event()
@@ -39,32 +40,99 @@ class Runtime:
         self.missing_since = None
         self.recovering = False
         self.next_relaunch = 0.0
+        self.diagnostics = RallyLog(log_path) if log_path is not None else None
+        self.log = self.diagnostics.write if self.diagnostics else no_log
+        self.screen_size = None
+        self.last_error = None
+        self.connected = False
+        self.last_mode = None
+        self.last_scene = None
+        self.game_focused = None
+        self.last_availability = None
+        self.chat_buttons = ()
+        self.next_chat_read = 0.0
 
     def disconnect(self):
         self.enabled.clear()
         self.stop.set()
 
     def capture(self, size):
-        return cv2.resize(self.device.screenshot(size), SCREEN_SIZE, interpolation=cv2.INTER_AREA)
+        image = self.device.screenshot()
+        actual = image.shape[1::-1]
+        self.note_screen_size(actual)
+        if actual != size:
+            raise OSError("模拟器截图无效或尺寸已变化，正在重连。")
+        return cv2.resize(image, SCREEN_SIZE, interpolation=cv2.INTER_AREA)
+
+    def note_screen_size(self, size):
+        if self.screen_size is None:
+            self.log("模拟器分辨率", 像素=size)
+        elif size != self.screen_size:
+            self.log("模拟器分辨率变化", 之前=self.screen_size, 现在=size)
+        self.screen_size = size
 
     def live(self):
         return self.enabled.is_set() and not self.stop.is_set()
+
+    def note_mode(self):
+        mode = "仅观察" if self.observe else "监听中" if self.live() else "已暂停"
+        if mode != self.last_mode:
+            self.last_mode = mode
+            self.log("运行状态", 状态=mode, 累计=self.session.count)
+
+    def note_scene(self, detector, frame, scene, now):
+        if not self.diagnostics:
+            return
+        if scene.kind != self.last_scene:
+            self.last_scene = scene.kind
+            self.log("画面状态", 页面=scene.kind)
+        if scene.kind in {"chat", "list"}:
+            available = sum(invite.key not in self.session.skipped for invite in scene.invites)
+            availability = scene.kind, available, len(scene.ignored) + len(scene.unavailable_chat)
+            if availability != self.last_availability:
+                self.last_availability = availability
+                self.log("场次检查", 页面=scene.kind, 可处理=available, 不可用=availability[2])
+        else:
+            self.last_availability = None
+        for key, reason in scene.ignored:
+            self.log("跳过", 场次=key, 页面=scene.kind, 原因=reason)
+        if scene.kind != "chat" or now < self.next_chat_read:
+            return
+        buttons = tuple((key, hash(button_ink(crop(frame, (150, y + 75, 373, y + 105))).tobytes()))
+                        for key, y in scene.unavailable_chat)
+        if buttons == self.chat_buttons:
+            return
+        self.chat_buttons = buttons
+        self.next_chat_read = now + 2
+        try:
+            reasons = detector.chat_unavailable_reasons(frame, scene.unavailable_chat)
+        except (OSError, ValueError, cv2.error):
+            reasons = tuple((key, "禁用按钮状态未核实") for key, _ in scene.unavailable_chat)
+        for key, reason in reasons:
+            self.log("跳过", 场次=key, 页面="chat", 原因=reason)
 
     def send(self, action, detector, size):
         if self.observe or not self.live():
             return False
         checked = False
+        reason = "输入已取消"
         width, height = size
+        target = action.invite.key if action.invite is not None else (
+            self.session.target if action.submits else None)
 
         def scale(point):
             x, y = point
             return round(x * width / SCREEN_SIZE[0]), round(y * height / SCREEN_SIZE[1])
 
         def guard():
-            nonlocal checked
-            checked = (self.live() and self.device.foreground()
-                       and action.valid_for(detector.read(self.capture(size)))
-                       and self.device.foreground() and self.live())
+            nonlocal checked, reason
+            if self.live():
+                reason = "游戏不在前台"
+                if self.device.foreground():
+                    reason = "点击前画面复核失败"
+                    if action.valid_for(detector.read(self.capture(size))) and self.device.foreground():
+                        checked = self.live()
+                        reason = "输入已取消"
             return checked
 
         try:
@@ -77,9 +145,18 @@ class Runtime:
             if checked:
                 # Android may have received an input before ADB reports an error.
                 self.session.record(action, time.monotonic())
+                if action.submits:
+                    self.log("申请", 场次=target, 页面=action.source, 结果="发送状态未确认",
+                             原因="ADB 输入报错，等待核对游戏")
             raise
         if sent:
             self.session.record(action, time.monotonic())
+            if action.submits:
+                self.log("申请", 场次=target, 页面=action.source, 结果="已发送，等待游戏确认")
+            elif action.kind == "dismiss_result":
+                self.log("结算弹窗", 状态="已点确定，等待关闭")
+        elif target is not None:
+            self.log("跳过", 场次=target, 页面=action.source, 原因=reason)
         return sent
 
     def recover_on_launcher(self, focus, now):
@@ -101,7 +178,7 @@ class Runtime:
         if now - self.missing_since < EXIT_GRACE:
             return "正在核对游戏是否已退出。"
         if not self.recovering:
-            self.session.game_exited(now)
+            self.session.game_exited(now, self.log)
             self.recovering = True
         if now < self.next_relaunch:
             return "等待再次打开游戏。"
@@ -112,15 +189,25 @@ class Runtime:
     def monitor(self, detector, size):
         previous = None
         while not self.stop.is_set():
+            self.note_mode()
             frame = self.capture(size)
             scene = detector.read(frame)
+            if not self.connected or self.last_error is not None:
+                event = "重连成功" if self.last_error is not None else "连接成功"
+                self.log(event, 像素=self.screen_size, 页面=scene.kind)
+                self.last_error = None
+                self.connected = True
             stable = scene == previous
             previous = scene
             message = "已连接，按 F8 开始。"
             if self.live():
                 now = time.monotonic()
                 focus = self.device.focused_app()
-                if focus != PACKAGE:
+                in_game = focus == PACKAGE
+                if in_game != self.game_focused:
+                    self.game_focused = in_game
+                    self.log("游戏前台", 状态="在前台" if in_game else "离开前台")
+                if not in_game:
                     previous = None
                     message = self.recover_on_launcher(focus, now)
                 else:
@@ -129,7 +216,9 @@ class Runtime:
                     if stable and scene.kind in {"map", "chat"}:
                         self.recovering = False
                     routable = stable and (scene.kind != "home" or self.recovering)
-                    action, message = self.session.step(scene if routable else Scene("unknown"), now)
+                    action, message = self.session.step(
+                        scene if routable else Scene("unknown"), now,
+                        no_log if self.observe else self.log)
                     if scene.kind == "unknown" and self.recovering:
                         message = "等待游戏加载到营地或夺金地图。"
                     if action and not self.observe and not self.send(action, detector, size):
@@ -140,27 +229,53 @@ class Runtime:
                 self.last_game_focus = None
                 self.missing_since = None
                 self.recovering = False
+                self.game_focused = None
             self.status = Status(frame, scene.kind, message, self.session.count)
+            if stable:
+                self.note_scene(detector, frame, scene, time.monotonic())
             self.stop.wait(.3)
 
     def run(self):
+        self.log("监听启动", 仅观察=self.observe)
+        try:
+            self.reconnect()
+        finally:
+            self.log("监听停止", 累计=self.session.count)
+            if self.diagnostics is not None:
+                self.diagnostics.close()
+
+    def reconnect(self):
         detector = None
         while not self.stop.is_set():
             ocr = None
+            stage = "读取模拟器尺寸"
             try:
+                self.note_mode()
                 size = self.device.dimensions()
                 if abs(size[0] / size[1] - SCREEN_SIZE[0] / SCREEN_SIZE[1]) > .008:
+                    self.note_screen_size(size)
                     raise ValueError("请使用 Pixel 8 的竖屏比例（1080×2400）。")
+                stage = "启动 OCR 或识别模板"
                 ocr = WindowsOcr()
                 if detector is None:
                     detector = Detector(ocr)
                 else:
                     detector.ocr = ocr
+                stage = "读取画面、识别或发送操作"
                 self.monitor(detector, size)
             except (OSError, ValueError, cv2.error) as exc:
                 message = str(exc).removesuffix("，请重新连接。").removesuffix("，已停止操作。")
                 self.status = Status(self.status.frame, "unknown", f"自动重连 · {message}",
                                      self.session.count)
+                reason = next((label for label in ("模拟器连接中断", "模拟器响应超时",
+                                                    "模拟器截图无效或尺寸已变化", "请使用竖屏",
+                                                    "请使用 Pixel 8 的竖屏比例") if label in message),
+                              type(exc).__name__)
+                error = stage, reason
+                if not self.stop.is_set() and error != self.last_error:
+                    disconnected = self.connected and reason in {"模拟器连接中断", "模拟器响应超时"}
+                    self.log("连接中断" if disconnected else "重连等待", 阶段=stage, 原因=reason)
+                    self.last_error = error
             finally:
                 if ocr:
                     ocr.close()

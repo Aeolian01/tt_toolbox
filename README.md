@@ -31,6 +31,8 @@ py -3.13 -m venv .venv
 
 「保存画面」将当前预览保存在本机 `captures`。截图、配置、账本和 OCR 都只在本机处理。
 
+夺金总攻的日志位于 `%LOCALAPPDATA%\TataToolbox\logs\rally.jsonl`。可按时间或匿名场次编号查看申请回显、跳过原因、连接状态和模拟器像素尺寸变化。日志按约 1 MB 轮转，保留两份历史。
+
 ## 测试
 
 ```powershell

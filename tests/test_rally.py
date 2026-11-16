@@ -7,7 +7,7 @@ import numpy as np
 
 from rally.runtime import Runtime
 from rally.session import Action, Session
-from rally.vision import ASSETS, Detector, Invite, Scene, button_status
+from rally.vision import ASSETS, FACTION_HEADER, Detector, Invite, Scene, button_status
 
 
 class VisionTests(unittest.TestCase):
@@ -40,6 +40,61 @@ class VisionTests(unittest.TestCase):
         self.frame[634:667, 154:370] = (133, 133, 133)
         self.assertEqual(self.detector.read(self.frame), Scene("chat"))
         self.ocr.read.assert_not_called()
+
+    def test_chat_recognizes_shifted_notice_as_announcement_content_changes(self):
+        self.place("faction-notice", 96, 190)
+        self.place("chat-emoji", 296, 750)
+        self.place("chat-rally", 227, 555)
+        self.frame[634:667, 154:370] = (35, 208, 142)
+        self.frame[219:288, 96:391] = 248
+        before = self.detector.read(self.frame)
+        self.frame[219:288, 96:391] = 135
+        self.assertEqual(before.kind, "chat")
+        self.assertEqual(len(before.invites), 1)
+        self.assertEqual(self.detector.read(self.frame), before)
+        self.ocr.read.assert_not_called()
+
+    def test_chat_accepts_faction_titles_when_announcement_is_missing(self):
+        self.place("chat-emoji", 296, 750)
+        self.place("chat-rally", 227, 555)
+        self.frame[634:667, 154:370] = (35, 208, 142)
+        self.frame[147:164, 88:143] = 242
+        for title in ("红 色 方", "蓝色方", "黄色方", "绿色方", "紫色方"):
+            with self.subTest(title=title):
+                self.ocr.read.return_value = [title, "", ""]
+                scene = self.detector.read(self.frame)
+                self.assertEqual(scene.kind, "chat")
+                self.assertEqual(len(scene.invites), 1)
+        self.ocr.read.return_value = ["黄 色 泞", "黄色方", "黄 色 方"]
+        self.assertEqual(self.detector.read(self.frame).kind, "chat")
+
+    def test_chat_reads_colored_header_with_matching_background_brightness(self):
+        self.place("chat-emoji", 296, 750)
+        x1, y1, x2, y2 = FACTION_HEADER
+        header = self.frame[y1:y2, x1:x2]
+        header[:] = (96, 75, 140)
+        header[14:31, 16:70] = (255, 115, 0)
+        levels = cv2.cvtColor(header, cv2.COLOR_BGR2GRAY)
+        self.assertLessEqual(abs(int(levels[0, 0]) - int(levels[18, 20])), 2)
+
+        def read_title(crops):
+            return ["蓝色方" if image.ndim == 2 and image.min() == 0 and image.max() == 255 else ""
+                    for _, image in crops]
+
+        self.ocr.read.side_effect = read_title
+        self.assertEqual(self.detector.read(self.frame).kind, "chat")
+
+    def test_faction_title_requires_chat_anchor_and_does_not_match_chat_content(self):
+        self.frame[147:164, 88:143] = 242
+        self.ocr.read.return_value = ["蓝色方", "蓝色方", ""]
+        self.assertEqual(self.detector.read(self.frame).kind, "unknown")
+        self.ocr.read.assert_not_called()
+        self.place("chat-emoji", 296, 750)
+        for readings in (["世界", "世界", ""], ["私聊", "", ""], ["欢迎蓝色方", "", ""],
+                         ["红色方", "世界", ""], ["红色方", "红色方", "蓝色方"], ["", "", ""]):
+            with self.subTest(readings=readings):
+                self.ocr.read.return_value = readings
+                self.assertEqual(self.detector.read(self.frame).kind, "unknown")
 
     def test_detail_requires_both_a_green_button_and_participation_text(self):
         self.place("detail-roster", 8, 585)

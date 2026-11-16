@@ -2,6 +2,7 @@
 """Track submitted applications separately from navigating between screens."""
 from dataclasses import dataclass
 
+from .diagnostics import no_log
 from .vision import DETAILS, Invite, Scene
 
 NAVIGATION_DESTINATIONS = {
@@ -22,6 +23,11 @@ class Action:
     viewport: tuple[tuple[str, int], ...] | None = None
     list_buttons: tuple[tuple[Invite, ...], frozenset[str]] | None = None
 
+    @property
+    def submits(self):
+        return self.kind == "apply" or (
+            self.kind == "select" and self.invite is not None and self.invite.can_submit)
+
     def valid_for(self, scene: Scene):
         return (scene.kind == self.source and (self.invite is None or self.invite in scene.invites)
                 and (self.viewport is None or self.viewport == scene.viewport)
@@ -34,6 +40,7 @@ class Session:
         self.target = None
         self.pending = None
         self.sent_at = 0.0
+        self.wait_logged = False
         self.skipped = {}
         self.count = 0
         self.list_origin = None
@@ -48,7 +55,10 @@ class Session:
         self.list_recheck = None
         self.list_reads = 0
 
-    def game_exited(self, now):
+    def game_exited(self, now, log=no_log):
+        if self.pending and self.pending.submits:
+            log("申请", 场次=self.target, 结果="未确认", 原因="游戏退出",
+                页面=self.pending.source)
         if self.pending and self.pending.kind == "select" and self.pending.invite.can_submit:
             self.skipped[self.target] = now + 360
         self.pending = None
@@ -64,6 +74,7 @@ class Session:
             return
         self.pending = action
         self.sent_at = now
+        self.wait_logged = False
         if action.kind in ("inspect", "select"):
             self.target = action.invite.key
             if action.kind == "inspect":
@@ -78,7 +89,7 @@ class Session:
             self.list_recheck = None
             self.list_reads = 0
 
-    def step(self, scene, now):
+    def step(self, scene, now, log=no_log):
         state = scene.kind
         if state in {"battle_result", "result_wait"}:
             if self.result_since is None:
@@ -93,6 +104,8 @@ class Session:
                 return None, "等待总攻结果关闭后的画面。"
             if self.pending is not None:
                 self.sent_at += now - self.result_since
+            if self.result_clicked:
+                log("结算弹窗", 状态="已关闭，恢复监听", 页面=state)
             self.result_since = None
             self.result_clicked = False
         self.skipped = {key: expiry for key, expiry in self.skipped.items() if expiry > now}
@@ -100,20 +113,36 @@ class Session:
             pending = self.pending
             action = pending.kind
             elapsed = now - self.sent_at
+            if pending.submits and elapsed >= 10 and state == "unknown" and not self.wait_logged:
+                log("申请", 场次=self.target, 结果="仍待确认", 页面=state,
+                    原因="暂时无法核实游戏画面")
+                self.wait_logged = True
             confirmed_in_list = state == "list" and self.target in scene.applied
             if action == "apply":
                 if state == "applied" or confirmed_in_list:
                     self.count += 1
+                    log("申请", 场次=self.target, 结果="已确认", 页面=state, 累计=self.count)
                 elif elapsed < 10 or state == "unknown":
                     return None, "等待确认参与结果。"
+                else:
+                    log("申请", 场次=self.target, 结果="未确认", 页面=state,
+                        原因="等待游戏回显超时")
             elif action == "select":
                 if confirmed_in_list or state == "applied":
                     if pending.invite.can_submit:
                         self.count += 1
+                        log("申请", 场次=self.target, 结果="已确认", 页面=state, 累计=self.count)
+                    else:
+                        log("跳过", 场次=self.target, 页面=state, 原因="已申请或已参与")
                     self.skipped[self.target] = now + 360
                 elif state not in DETAILS:
                     if elapsed < 10 or state == "unknown":
                         return None, "等待选中场次的详情或申请结果。"
+                    if pending.submits:
+                        log("申请", 场次=self.target, 结果="未确认", 页面=state,
+                            原因="等待游戏回显超时")
+                    else:
+                        log("跳过", 场次=self.target, 页面=state, 原因="未打开场次详情")
                     self.skipped[self.target] = now + (360 if pending.invite.can_submit else 15)
                     self.target = None
             elif action == "scroll_list":
@@ -126,6 +155,7 @@ class Session:
                 if elapsed < 4 or state == "unknown":
                     return None, "等待界面切换。"
                 if action == "inspect":
+                    log("跳过", 场次=self.target, 页面=state, 原因="未打开场次或总攻列表")
                     self.skipped[self.target] = now + 8
                     self.target = None
             elif action == "close_list":
@@ -143,12 +173,14 @@ class Session:
             for invite in scene.invites:
                 if invite.key not in self.skipped:
                     return Action("inspect", state, invite.point, invite), "打开最新可参与总攻。"
+                log("跳过", 场次=invite.key, 页面=state, 原因="重复或冷却中")
             return None, "等待势力聊天里的新总攻。"
         if state == "list":
             self.target = None
             for invite in scene.invites:
                 if invite.key not in self.skipped:
                     return Action("select", state, invite.point, invite), "处理列表里的可参与场次。"
+                log("跳过", 场次=invite.key, 页面=state, 原因="重复或冷却中")
             if scene.uncertain:
                 fingerprint = (scene.viewport, scene.uncertain)
                 if fingerprint != self.list_recheck:
@@ -160,6 +192,9 @@ class Session:
                 if scene.close is None:
                     return None, "等待确认总攻列表的关闭按钮。"
                 if self.list_origin is not None:
+                    reason = "到达列表边界" if self.list_exhausted else "连续滑动未找到可参与场次"
+                    log("跳过", 场次=self.list_origin, 页面=state, 原因=reason,
+                        滑动次数=self.empty_scrolls)
                     self.skipped[self.list_origin] = now + 15
                 return Action("close_list", state, scene.close, viewport=scene.viewport,
                               list_buttons=(scene.invites, scene.uncertain)), "关闭总攻列表，继续监听。"
@@ -173,6 +208,9 @@ class Session:
             if self.target is not None and self.target not in self.skipped:
                 if state == "detail" and now - self.sent_at < 7:
                     return None, "重新核对详情页的参与条件。"
+                reason = ("已申请或已参与" if state == "applied"
+                          else scene.detail_reason or "参与条件未核实")
+                log("跳过", 场次=self.target, 页面=state, 原因=reason)
                 self.skipped[self.target] = now + (360 if state == "applied" else 15)
             return Action("back", state, (33, 915)), "返回，继续寻找总攻。"
         return None, "重新识别画面。请保持在夺金地图或势力聊天。"
