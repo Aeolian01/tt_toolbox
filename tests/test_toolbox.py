@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
+import cv2
 import numpy as np
 
 from fisher.android import Scene
@@ -17,6 +18,7 @@ from toolbox.android import AdbDevice, InputGate, PACKAGE
 from toolbox.local import DEFAULTS, load_settings, read_json, write_json
 from toolbox.modes import Coordinator, DeviceChoice, ModeRuntime, Status
 from toolbox.mumu import MuMuInstance, MuMuRecovery
+from toolbox.navigation import HomeNavigator
 from toolbox.video import VideoFrame
 from toolbox_app import App
 
@@ -42,6 +44,61 @@ class FakeMode:
     def pause(self):
         self.gate.set(False)
 
+
+class HomeNavigationTests(unittest.TestCase):
+    def render(self, navigator, tab, event=None, *, ended=False):
+        frame = np.zeros((960, 432, 3), np.uint8)
+
+        def place(name, x, y):
+            template = navigator.templates[name]
+            h, w = template.shape
+            frame[y:y+h, x:x+w] = template[:, :, None]
+
+        for name, x, y in (("play", 109, 923), ("gold", 191, 919), (tab, 355, 925)):
+            place(name, x, y)
+        if event is not None:
+            cv2.rectangle(frame, (355, 220), (423, 298), (250, 250, 250), 2)
+            if event != "generic":
+                place(event, 367, 230)
+            if ended:
+                place("ended", 363, 270)
+        return frame
+
+    def test_camp_and_shifted_activity_use_current_button_and_native_size(self):
+        device = Mock()
+        clicks = []
+
+        def tap(point, cancelled, guard):
+            if cancelled() or not guard():
+                return False
+            clicks.append(point)
+            return True
+
+        device.tap.side_effect = tap
+        size = (1080, 2400)
+        navigator = HomeNavigator(device, "hunt")
+        home = self.render(navigator, "candy")
+        candy = self.render(navigator, "camp", "hunt")
+        device.screenshot.return_value = home
+        for i, frame in enumerate((home, home, home, candy, candy, candy)):
+            device.screenshot.return_value = frame
+            navigator.step(frame, size, 100 + i * .5, lambda: True)
+        self.assertEqual(clicks, [(975, 2348), (972, 648)])
+
+    def test_navigation_skips_ended_or_other_known_event_and_a_dark_home(self):
+        device = Mock()
+        fish = HomeNavigator(device, "fish")
+        hunt_frame = self.render(fish, "camp", "hunt")
+        self.assertEqual(fish.find(hunt_frame), ("wait", None))
+        self.assertIsNone(fish.find(hunt_frame // 2))
+        self.assertEqual(fish.find(self.render(fish, "camp", "generic")), ("event", (389, 259)))
+        ruins = HomeNavigator(device, "ruins")
+        ended = self.render(ruins, "camp", "ruins", ended=True)
+        self.assertEqual(ruins.find(ended), ("wait", None))
+        home = self.render(fish, "candy")
+        fish.step(home, (432, 960), 1., lambda: False)
+        fish.step(home, (432, 960), 2., lambda: False)
+        device.tap.assert_not_called()
 
 class Switching(unittest.TestCase):
     def test_hunt_shows_previous_exit_under_current_status_in_the_next_room(self):

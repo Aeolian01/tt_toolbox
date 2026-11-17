@@ -11,7 +11,7 @@ from hunt.coins import read_balance
 from hunt.density import SweepFloor, SweepTrack
 from hunt.score import ScoreBadge, parse_player_score
 from hunt.sweep import SweepMonitor
-from hunt.vision import GrayEdgeKill, Profile, Reticle, ScaledTemplate, Template, read_number, stock_read
+from hunt.vision import GrayEdgeKill, Profile, Reticle, ScaledTemplate, Template, read_number
 from toolbox.video import VideoFrame
 
 
@@ -269,7 +269,12 @@ class Vision(unittest.TestCase):
             ["2531 万", "25 · 3 丨 万", "25 · 驸 万", "25 · 31 万", "2S31 万", "2531 万"],
             ["2531 万", "25.31 万", "25 · 31 万"],
         ]
-        reading = self.profile().read(self.image, ocr)
+        profile = self.profile()
+        without_debit = profile.read(self.image, ocr, read_lobby_coins=False)
+        self.assertEqual(without_debit.scene.screen, "lobby")
+        self.assertIn("enter_200", without_debit.controls)
+        ocr.read.assert_not_called()
+        reading = profile.read(self.image, ocr)
         self.assertEqual(reading.scene.coins_quantized, 253100)
         first = ocr.read.call_args_list[0].args[0][0][1]
         shifted = ocr.read.call_args_list[2].args[0][0][1]
@@ -478,11 +483,20 @@ class Vision(unittest.TestCase):
         self.texts[3] = "Lock: x12 available"
         self.assertIsNone(profile.read(self.image, FakeOcr(self.texts)).scene.locks)
 
-    def test_clipped_rage_count_prefix_can_be_read_without_loosening_lock_counts(self):
-        self.assertIsNone(stock_read("Stock: K6 coins", ("Stock:", "coins")))
-        self.assertEqual(stock_read("Stock: K6 coins", ("Stock:", "coins"), cropped_marker=True), 6)
-        self.assertIsNone(stock_read("Stock: (36 coins", ("Stock:", "coins")))
-        self.assertEqual(stock_read("Stock: (36 coins", ("Stock:", "coins"), cropped_marker=True), 36)
+    def test_1x_matches_rage_button_without_ocr_on_legacy_count_crop(self):
+        scene = self.profile_data["screens"]["arena_200"]
+        scene["multiplier"] = 1
+        scene["controls"] = {"exit": "shot", "rage": "cost"}
+        scene["fields"]["multiplier"]["expected"] = 1
+        scene["fields"]["rage_count"] = scene["fields"].pop("cost")
+        profile = self.profile()
+        reading = profile.read(self.image, FakeOcr(["20000", "20000", "5", "5", "1", "1"]))
+        self.assertIn("rage", reading.controls)
+        self.assertEqual(reading.scene.locks, 5)
+        reduced = profile.read(self.image, FakeOcr(["5", "5", "1", "1"]), read_farm_coins=False)
+        self.assertIsNone(reduced.scene.coins)
+        self.assertEqual(reduced.scene.locks, 5)
+        self.assertEqual(reduced.controls, reading.controls)
 
     def test_incomplete_calibration_cannot_enable_live_input(self):
         self.assertFalse(self.profile().verified)

@@ -23,6 +23,7 @@ SHAMAN_SCORE = 300000
 SCORE_POPUP_WINDOW = 2.5
 RETICLE_SWITCH_WINDOW = 3.2
 POWER_DURATION = 30
+RAGE_INTERVAL = 20
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,6 @@ class Scene:
     lock_target_readable: bool = False
     reward: str | None = None
     coins_abbreviated: str | None = None
-    rage_count: int | None = None
     shaman_lock_ready: bool = False
     auto_stop_margin: int | None = None
     shaman_kill_by: str | None = None
@@ -64,7 +64,6 @@ class Pending:
     reward: str | None = None
     sent_at: float | None = None
     opening_multiplier: int | None = None
-    opening_rage: int | None = None
 
 
 @dataclass
@@ -81,7 +80,6 @@ class Session:
     rotate: bool = False
     pending: Pending | None = None
     room_cap: int = ROOM_CAP
-    rage_used: bool = False
     auto_balance: int | None = None
     rage_until: float = 0
     lock_until: float = 0
@@ -213,18 +211,10 @@ class Session:
                 if confirmed or expired or scene.screen == "lobby":
                     self.pending = None
             elif action == "rage":
-                if scene.screen == "lobby":
-                    self.pending = None
-                elif scene.screen == "arena" and scene.multiplier == 1:
-                    started = pending.sent_at if pending.sent_at is not None else now
-                    decreased = (pending.opening_rage is not None and scene.rage_count is not None
-                                 and scene.rage_count < pending.opening_rage)
-                    # Sweeping can continue when the new count is obscured.
-                    # Retain the full window before attempting another rage.
-                    if decreased or now - started >= 2:
-                        self.rage_used = True
-                        self.rage_until = started + POWER_DURATION
-                        self.pending = None
+                # A surviving reservation may already have sent the tap.
+                if pending.sent_at is not None:
+                    self.rage_until = max(self.rage_until, pending.sent_at + RAGE_INTERVAL)
+                self.pending = None
             elif action == "exit":
                 in_lobby = scene.screen == "lobby" and self.auto_balance is None
                 retry_200 = (scene.screen == "arena" and self.room == scene.multiplier == 200
@@ -263,8 +253,7 @@ class Session:
                 self.room_spent = 0
                 self.shaman_seen = False
                 self.rotate = False
-                self.rage_used = False
-                self.rage_until = self.lock_until = 0
+                self.lock_until = 0
                 self.last_sweep_at = None
                 self.player_score = self.shaman_kill_by = None
                 self.shaman_score_jump_at = None
@@ -276,7 +265,7 @@ class Session:
                 if self.room == 200:
                     self.observe_shaman(scene, now)
 
-    def decision(self, scene, now=None):
+    def decision(self, scene, now=None, *, rage_available=False):
         """Return the next action and the reason shown in the desktop app."""
         now = time() if now is None else now
         if scene.screen == "reward":
@@ -346,7 +335,7 @@ class Session:
                 "select_lower": "等待确认倍率向左切换",
                 "select_higher": "等待确认倍率向右切换",
                 "sweep": "按住射击 · 正在核对锁定库存",
-                "rage": "重新核对狂暴和锁定库存",
+                "rage": "正在恢复上次狂暴点击记录",
             }[self.pending.action]
         if scene.screen == "lobby":
             if scene.locks == 0:
@@ -383,10 +372,8 @@ class Session:
             self.target = 1
             if scene.coins == 0:
                 return None, "金猎币余额不足"
-            can_rage = now >= self.rage_until and (not self.rage_used or self.rage_until > 0)
-            if (scene.rage_count and can_rage and self.last_sweep_at is not None
-                    and 0 <= now - self.last_sweep_at <= 8):
-                return "rage", "使用已确认的狂暴道具"
+            if rage_available and now >= self.rage_until and self.last_sweep_at is not None:
+                return "rage", "尝试开启狂暴"
             return "sweep", "1 倍场瞄准并按住射击"
         else:
             if (self.rotate or room_near_cap) and not no_shaman and scene.locks == 0:
@@ -456,8 +443,6 @@ class Session:
             self.shaman_reticle = self.reticle_candidate = None
             self.auto_started_at = time() if now is None else now
             self.auto_start_spent = self.spent
-        elif action == "rage":
-            self.pending.opening_rage = scene.rage_count
         elif action in CAROUSEL_ACTIONS:
             self.pending.opening_multiplier = scene.multiplier
 
@@ -472,6 +457,7 @@ class Ledger:
             return None
         data = json.loads(self.path.read_text(encoding="utf-8"))
         data.pop("shaman_lock_verified", None)
+        data.pop("rage_used", None)
         for field, size in (("shaman_reticle", 2), ("reticle_candidate", 3)):
             point = data.get(field)
             if point is not None:
@@ -480,6 +466,7 @@ class Ledger:
                     raise ValueError("准星记录无效")
                 data[field] = tuple(point)
         if data["pending"] is not None:
+            data["pending"].pop("opening_rage", None)
             data["pending"] = Pending(**data["pending"])
         session = Session(**data)
         if (not isinstance(session.device, str) or not session.device
@@ -500,8 +487,7 @@ class Ledger:
                 or any(not isinstance(reason, str) for reason in
                        (session.room_exit_reason, session.last_exit_reason) if reason is not None)
                 or session.last_room_debit is not None and
-                (type(session.last_room_debit) is not int or session.last_room_debit < 0)
-                or type(session.rage_used) is not bool):
+                (type(session.last_room_debit) is not int or session.last_room_debit < 0)):
             raise ValueError("预算或房间记录无效")
         pending = session.pending
         if pending and (pending.action not in

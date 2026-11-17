@@ -16,7 +16,7 @@ from .density import SweepFloor
 from .score import ScoreBadge, read_player_score
 
 
-FIELDS = {"coins", "locks", "cost", "multiplier", "rage_count"}
+FIELDS = {"coins", "locks", "cost", "multiplier"}
 ACTIONS = {"enter_1", "enter_200", "exit", "lock", "shot", "reward", "rage"} | CAROUSEL_ACTIONS
 SCORE_SIGNALS = {"shaman_score_self", "shaman_score_other", "shaman_score_edge"}
 SIGNALS = {"room_200_locked", "shaman", "shaman_edge", "shaman_killed", "shaman_left",
@@ -38,7 +38,7 @@ def read_number(text):
 
 def read_field(text, field):
     text = unicodedata.normalize("NFKC", text).strip()
-    if field in {"locks", "rage_count"}:
+    if field == "locks":
         text = re.sub(r"^[×xX]\s*", "", text)
     if field == "coins":
         if re.fullmatch(r"[0-9]{1,4}(?:\s*[.·]\s*[0-9]{1,2})?\s*万", text):
@@ -68,12 +68,10 @@ def stock_crops(image):
     return crops
 
 
-def stock_read(text, context, *, cropped_marker=False):
+def stock_read(text, context):
     prefix, suffix = context
-    # At the rage icon the left edge of “x” is cropped to exclude the glow.
-    mark = "[×xk(]" if cropped_marker else "[×x]"
     # Windows OCR can read the narrow stock digits as I, for example x11 as XII.
-    match = re.fullmatch(rf"{re.escape(prefix)}\s*{mark}\s*([0-9i]{{1,3}}|o)\s*{suffix}", text.strip(), re.I)
+    match = re.fullmatch(rf"{re.escape(prefix)}\s*[×x]\s*([0-9i]{{1,3}}|o)\s*{suffix}", text.strip(), re.I)
     if match:
         count = match[1].lower()
         return 0 if count == "o" else read_number(count.replace("i", "1"))
@@ -446,6 +444,7 @@ class Profile:
         self.reticles = {}
         layout_templates = set()
         for name, spec in self.screens.items():
+            spec.get("fields", {}).pop("rage_count", None)  # Older local calibrations include a rage OCR crop.
             layout_templates.update(self.validate_screen(name, spec))
             if target := spec.get("target_reticle"):
                 self.reticles[name] = Reticle(self.templates[target], self.size[0])
@@ -672,7 +671,7 @@ class Profile:
         return True, False
 
     def read(self, image, ocr, *, exit_only=False, seek_portrait=False, prepare_lock=False, prepare_exit=False,
-             recheck_exit=False, sweep_track=None, sweep_at=None):
+             recheck_exit=False, sweep_track=None, sweep_at=None, read_farm_coins=True, read_lobby_coins=True):
         if image.shape[:2][::-1] != self.size:
             return Reading(Scene(), {})
         matches = {}
@@ -755,6 +754,9 @@ class Profile:
         balance_digits = None
         balance_region = None
         for field, config in spec.get("fields", {}).items():
+            if field == "coins" and (scene.screen == "lobby" and not read_lobby_coins
+                                     or (scene.screen, scene.multiplier) == ("arena", 1) and not read_farm_coins):
+                continue
             if recheck_exit and field != "multiplier":
                 continue
             if exit_only and field not in {"coins", "locks", "multiplier"}:
@@ -769,7 +771,7 @@ class Profile:
                 if x < 0 or y < 0 or x + w > self.size[0] or y + h > self.size[1]:
                     continue
             original = image[y:y+h, x:x+w]
-            with_stock_context = field in {"locks", "rage_count"} and config.get("prefixed_count") is True
+            with_stock_context = field == "locks" and config.get("prefixed_count") is True
             quantized = field == "coins" and config.get("display_step") == BALANCE_STEP
             if quantized:
                 pair = balance_crops(original, self.size[0])
@@ -811,7 +813,7 @@ class Profile:
                         values["coins_abbreviated"] = f"{balance / 10000:.2f}".rstrip("0").rstrip(".") + "万"
                     continue
                 if with_stock_context:
-                    original, adjusted = (stock_read(text, context, cropped_marker=field == "rage_count")
+                    original, adjusted = (stock_read(text, context)
                                           for text, context in zip(pair, STOCK_CONTEXTS, strict=True))
                 else:
                     original, adjusted = (read_field(text, field) for text in pair)

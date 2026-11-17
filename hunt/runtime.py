@@ -3,7 +3,7 @@
 from dataclasses import replace
 from time import time
 
-from .session import ACTION_TIMEOUT
+from .session import ACTION_TIMEOUT, RAGE_INTERVAL
 
 
 class Controller:
@@ -53,7 +53,8 @@ class Controller:
             return "已暂停，等待开始或继续"
         now = time()
         self.reconcile(stable.scene, now)
-        action, reason = session.decision(stable.scene, now)
+        action, reason = session.decision(stable.scene, now,
+                                          rage_available={"rage", "sweep"} <= stable.controls.keys())
         self.ledger.save(session)
         original = session.pending
         if action is None and original:
@@ -77,7 +78,7 @@ class Controller:
         if (action == "sweep" and holding_aim
                 or auto_exit and stable.exit_from_video
                 or action == "lock" and portrait_prechecked and stable.scene.shaman_lock_ready):
-            confirmed = stable
+            latest = confirmed = stable
         else:
             latest = refresh_exit() if auto_exit and refresh_exit is not None else refresh()
             confirmed = self.update(latest)
@@ -85,10 +86,16 @@ class Controller:
                 return "画面已变化，正在重新识别"
         same_scene = ((confirmed.scene.screen, confirmed.scene.multiplier) == ("arena", 200)
                       if auto_exit else confirmed.scene == stable.scene)
-        if aimed and "sweep" not in confirmed.controls:
-            return "臭臭目标已移开，正在重新瞄准"
-        if aimed and action == "sweep":
-            point = confirmed.controls[action]
+        if aimed:
+            scene = latest.scene
+            same_scene = ((confirmed.scene.screen, confirmed.scene.multiplier) == ("arena", 1)
+                          and scene.locks is not None and scene.locks < session.stock_goal and scene.coins != 0)
+            if "sweep" not in confirmed.controls:
+                return "臭臭目标已移开，正在重新瞄准"
+            if action == "rage" and same_scene and confirmed.controls.get(action) != point:
+                action, reason = session.decision(scene, now)
+            if action == "sweep":
+                point = confirmed.controls[action]
         if not same_scene or confirmed.controls.get(action) != point:
             return "画面已变化，正在重新识别"
         if auto_exit and not stable.exit_from_video:
@@ -120,7 +127,9 @@ class Controller:
         session.reserve(action, confirmed.scene, time())
         if room_exit and session.room_exit_reason is None:
             session.room_exit_reason = reason
-        if action != "lock":
+        if action == "rage":
+            session.pending.sent_at = time()
+        elif action != "lock":
             session.pending.sent_at = now
         try:
             self.ledger.save(session)
@@ -128,13 +137,19 @@ class Controller:
             undo_reservation()
             raise
         if allowed() and tap(point):
-            session.pending.sent_at = time()
+            sent_at = session.pending.sent_at = time()
+            if action == "rage":
+                session.reconcile(confirmed.scene, sent_at)
             self.ledger.save(session)
-            if self.diagnostics and (room_exit or action == "lock"):
+            if self.diagnostics:
                 if room_exit:
                     self.diagnostics.record_exit(session, confirmed)
-                else:
+                elif action == "lock":
                     self.diagnostics.record("开锁指令已发送", session, confirmed.scene, 原因=reason)
+                elif action == "rage":
+                    self.diagnostics.record("狂暴尝试点击已发送", session, confirmed.scene)
+            if action == "rage":
+                return f"已尝试点击狂暴，{RAGE_INTERVAL} 秒后可再次尝试"
             # Aim updates stay on the same screen. Buttons still need two new observations.
             if action != "sweep":
                 self.disconnected()

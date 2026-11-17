@@ -9,6 +9,9 @@ import time
 import cv2
 import numpy as np
 
+from toolbox.android import AdbUnavailable, PACKAGE
+from toolbox.game import GameRecovery
+from toolbox.navigation import HomeNavigator
 from toolbox.video import VideoFrame, VideoStream
 from toolbox.ocr import WindowsOcr
 from .ruins import ACTION_LABELS, ANYWHERE_REWARD_POINT, SCREEN_SIZE, RuinsDetector, Scene
@@ -41,6 +44,8 @@ class RuinsRuntime:
         self.commands = queue.SimpleQueue()
         self.thread = threading.Thread(target=self.run, name="ruins-runtime", daemon=True)
         self.stream = None
+        self.game = GameRecovery(device)
+        self.navigator = HomeNavigator(device, "ruins")
         self.size = None
         self.active = False
         self.reason = "正在连接模拟器…"
@@ -61,6 +66,8 @@ class RuinsRuntime:
     def pause(self, reason):
         self.cancel.set()
         self.active = False
+        self.game.reset()
+        self.navigator.reset()
         self.reason = reason
 
     def _commands(self, stable):
@@ -102,12 +109,22 @@ class RuinsRuntime:
     def _live(self):
         return self.active and not self.cancel.is_set() and not self.stop.is_set()
 
+    def recovery_allowed(self):
+        return self._live() and not self.observe
+
+    def game_exited(self, now):
+        # An interrupted paid click remains counted. Reopening does not confirm an old settlement.
+        self.expedition.pending = None
+        self.expedition.entered_multiplier = None
+        self.expedition.ready_at = now
+        self.navigator.reset()
+
     def _capture(self, number):
         # A lossless capture preserves the small floor, balance and bonus glyphs.
         image = self.device.screenshot(self.size)
         return VideoFrame(image, time.perf_counter(), number)
 
-    def _read_scene(self, frame, detector, check_payment=False):
+    def _read_scene(self, frame, detector, *, check_payment=False, before_advance=False):
         canvas = detector.canvas(frame.image)
         state = detector.identify(canvas)
         pending = self.expedition.pending
@@ -115,7 +132,10 @@ class RuinsRuntime:
             pending is not None and pending.move.action in ("enter", "advance"))
         if self._live() and checking_payment and detector.torch_shortage(canvas):
             return Scene("torch_empty")
-        return detector.read(canvas, state, raw=frame.image)
+        # Compare counters only when an advance still lacks a screen transition, or before recording a press.
+        read_counters = state == "advance" and (before_advance or (
+            pending is not None and pending.move.action == "advance" and not pending.saw_wait))
+        return detector.read(canvas, state, raw=frame.image, read_counters=read_counters)
 
     def _send(self, move, scene, detector):
         if self.observe or not self._live():
@@ -126,15 +146,18 @@ class RuinsRuntime:
             self.reason = WAIT_FOR_GAME
             return
         frame = self._capture(-1)
-        current = self._read_scene(frame, detector, check_payment=move.action in ("enter", "advance"))
+        current = self._read_scene(frame, detector, check_payment=move.action in ("enter", "advance"),
+                                   before_advance=move.action == "advance")
         if current.state == "torch_empty":
             self._progress(current, time.perf_counter(), detector)
             return
-        if not scene.rechecks(current):
+        pending = self.expedition.pending
+        retrying_advance = move.action == "advance" and pending is not None
+        scene_matches = scene.rechecks(current) if retrying_advance else scene.same_action(current)
+        if not scene_matches:
             self.reason = "点击前画面或读数变化，正在重新识别。"
             return
-        pending = self.expedition.pending
-        if move.action == "advance" and pending and not pending.same_advance(current):
+        if retrying_advance and not pending.same_advance(current):
             updated, reason = self.expedition.step(current, time.perf_counter())
             if updated != move:
                 if reason and not self.expedition.pending:
@@ -229,11 +252,18 @@ class RuinsRuntime:
                 raise OSError("视频预览中断。")
             if time.perf_counter() - last_sample >= .25:
                 frame = self._capture(0 if frame is None else frame.number + 1)
-                scene = self._read_scene(frame, detector)
+                foreground = not self._live() or self.device.foreground()
+                focus = PACKAGE if foreground else self.device.focused_app()
+                recovery = self.game.update(focus, frame.received_at, self.recovery_allowed, self.game_exited)
+                scene = self._read_scene(frame, detector) if foreground else Scene("unknown")
+                if scene.state != "unknown":
+                    self.navigator.reset()
+                navigation = (self.navigator.step(frame.image, self.size, frame.received_at, self.recovery_allowed)
+                              if foreground and self._live() and scene.state == "unknown" and frame.image is not None else None)
                 last_sample = time.perf_counter()
-                if self._live() and not self.device.foreground():
+                if not foreground or navigation:
                     stable = previous = None
-                    self.reason = WAIT_FOR_GAME
+                    self.reason = navigation or recovery or WAIT_FOR_GAME
                 else:
                     stable = scene if scene.state == "torch_empty" else scene.stable_with(previous)
                     previous = scene
@@ -275,6 +305,8 @@ class RuinsRuntime:
                 try:
                     self._connect(detector)
                 except (OSError, ValueError, cv2.error) as exc:
+                    if isinstance(exc, AdbUnavailable) and self.recovery_allowed():
+                        self.game.connection_lost()
                     if time.perf_counter() - started >= 10:
                         delay = .5
                     detail = str(exc).removesuffix("，请重新连接。").removesuffix("，已停止操作。")

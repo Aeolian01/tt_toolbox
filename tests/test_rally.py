@@ -8,6 +8,7 @@ import numpy as np
 from rally.runtime import Runtime
 from rally.session import Action, Session
 from rally.vision import ASSETS, FACTION_HEADER, Detector, Invite, Scene, button_status
+from toolbox.android import PACKAGE
 
 
 HOME = Scene("home", action_point=(216, 914))
@@ -201,22 +202,25 @@ class VisionTests(unittest.TestCase):
             self.frame[start:end, 29:43] = 241
             self.frame[start + 14:start + 26, 145:158 + index] = 255
             self.frame[end - 52:end - 18, 283:389] = (35, 208, 142) if index else 143
-        self.ocr.read.return_value = ["战斗中", "战斗中", "参与", "参与", "参与", "参与 20"]
+        self.ocr.read.return_value = ["参与", "参与", "参与", "参与 20"]
         before = self.detector.read(self.frame)
         self.assertEqual(before.kind, "list")
         self.assertEqual(before.close, (216, 936))
         self.assertEqual(len(before.viewport), 3)
         self.assertEqual(len(before.invites), 1)
+        self.assertEqual(len(self.ocr.read.call_args.args[0]), 4)
+        self.assertIn((before.viewport[0][0], "灰色按钮不可参与"), before.ignored)
         selected = before.invites[0]
         self.assertEqual(selected.point, (336, 577))
         self.assertTrue(selected.can_submit)
 
         self.frame[560:594, 283:389] = 143
-        self.ocr.read.return_value[2:4] = ["申请中", "申请中"]
-        after = self.detector.read(self.frame)
+        self.ocr.read.return_value[:2] = ["申请中", "申请中"]
+        after = self.detector.read(self.frame, pending_list_key=selected.key)
         self.assertEqual(after.invites, ())
         self.assertEqual(after.applied, {selected.key})
         self.assertEqual(after.viewport, before.viewport)
+        self.assertEqual(len(self.ocr.read.call_args.args[0]), 4)
 
     def test_already_applied_detail_is_recognized_without_ocr(self):
         self.place("detail-roster", 8, 585)
@@ -233,9 +237,9 @@ class VisionTests(unittest.TestCase):
             self.frame[start + 14:start + 26, 145:captain_end] = 255
         self.place_color("list-participate", 280, 388)
         self.frame[560:594, 283:389] = 143
-        self.ocr.read.return_value = ["参 与", "", "已参与", "已参与"]
+        self.ocr.read.return_value = ["参 与", ""]
         before = self.detector.read(self.frame)
-        self.assertEqual(len(before.applied), 1)
+        self.assertEqual(len(self.ocr.read.call_args.args[0]), 2)
         self.assertEqual(len(before.invites), 1)
         self.assertTrue(before.invites[0].can_submit)
         action, _ = Session().step(before, 0)
@@ -688,32 +692,38 @@ class GuardTests(unittest.TestCase):
         device.game_running.return_value = False
         runtime = Runtime(device)
         runtime.enabled.set()
-        runtime.last_game_focus = 100
-        runtime.recover_on_launcher("android.home", 101)
+        exited = Mock()
+        runtime.game.update(PACKAGE, 100, runtime.live, exited)
+        runtime.game.update("android.home", 101, runtime.live, exited)
         device.launch_game.assert_not_called()
-        runtime.recover_on_launcher("android.home", 103)
+        runtime.game.update("android.home", 103, runtime.live, exited)
         device.launch_game.assert_called_once()
-        self.assertTrue(runtime.recovering)
-        runtime.recover_on_launcher("android.home", 110)
+        self.assertTrue(runtime.game.recovering)
+        runtime.game.update("android.home", 110, runtime.live, exited)
         device.launch_game.assert_called_once()
-        runtime.recover_on_launcher("android.home", 119)
+        runtime.game.update("android.home", 119, runtime.live, exited)
         self.assertEqual(device.launch_game.call_count, 2)
+        exited.assert_called_once_with(103)
         runtime.enabled.clear()
         self.assertTrue(device.launch_game.call_args.args[0]())
+        runtime.game.update("android.home", 135, runtime.live, exited)
+        self.assertEqual(device.launch_game.call_count, 2)
 
     def test_background_game_or_other_foreground_does_not_trigger_relaunch(self):
         device = Mock(launcher_package="android.home")
         runtime = Runtime(device)
         runtime.enabled.set()
-        runtime.last_game_focus = 100
+        exited = Mock()
+        runtime.game.update(PACKAGE, 100, runtime.live, exited)
         device.game_running.return_value = True
-        runtime.recover_on_launcher("android.home", 101)
-        runtime.recover_on_launcher("android.home", 103)
-        runtime.recover_on_launcher("android.browser", 104)
+        runtime.game.update("android.home", 101, runtime.live, exited)
+        runtime.game.update("android.home", 103, runtime.live, exited)
+        runtime.game.update("android.browser", 104, runtime.live, exited)
         device.game_running.return_value = False
-        runtime.recover_on_launcher("android.home", 105)
-        runtime.recover_on_launcher("android.home", 107)
+        runtime.game.update("android.home", 105, runtime.live, exited)
+        runtime.game.update("android.home", 107, runtime.live, exited)
         device.launch_game.assert_not_called()
+        exited.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -6,6 +6,9 @@ import queue
 import threading
 import time
 
+from toolbox.android import AdbUnavailable, PACKAGE
+from toolbox.game import GameRecovery, WAIT_FOR_GAME
+from toolbox.navigation import HomeNavigator
 from toolbox.video import VideoStream
 from .android import AndroidDetector
 from .config import ROOT, DEFAULTS, validate_config
@@ -55,6 +58,9 @@ class AndroidRuntime:
         self.pending = None
         self.stream = None
         self.focus = (False, 0.0)
+        self.game_focus = (None, False, 0.)
+        self.game = GameRecovery(device)
+        self.navigator = HomeNavigator(device, "fish")
         self.focus_thread = None
         self.actions = deque(maxlen=100)
         self.controller = Controller(self.cfg)
@@ -97,6 +103,8 @@ class AndroidRuntime:
         self.active = False
         self.cancel.set()
         self.pending = None
+        self.game.reset()
+        self.navigator.reset()
         self.reason = reason
         self.emit("notice", reason)
 
@@ -107,12 +115,28 @@ class AndroidRuntime:
 
     def _watch_focus(self):
         while not self.stop.is_set():
+            disconnected = False
             try:
-                good = self.device.foreground()
-            except OSError:
-                good = False
-            self.focus = (good, time.perf_counter())
+                package = self.device.focused_app()
+            except OSError as exc:
+                package = None
+                disconnected = isinstance(exc, AdbUnavailable)
+            now = time.perf_counter()
+            self.focus = package == PACKAGE, now
+            self.game_focus = package, disconnected, now
             self.stop.wait(.12)
+
+    def recovery_allowed(self):
+        return self.active and not (self.cfg["dry_run"] or self.cancel.is_set() or self.stop.is_set())
+
+    def game_exited(self, now):
+        casts, results = self.controller.cast_count, self.controller.result_count
+        self.controller.reset(self.controller.started)
+        self.controller.cast_count, self.controller.result_count = casts, results
+        self.open_round = False
+        self.pending = None
+        self.read_after = now
+        self.navigator.reset()
 
     def _commands(self, now):
         while not self.commands.empty():
@@ -128,10 +152,11 @@ class AndroidRuntime:
             elif name == "start" and not self.stop.is_set():
                 if not self.focus_ok(now):
                     self.pause("请在模拟器中打开塔塔冒险队，再点开始。")
-                elif self.scene is None or self.scene.observation.state == "UNKNOWN":
-                    self.pause("请进入钓鱼界面，等识别成功后再点开始。")
                 elif self.frame is None or now-self.frame.received_at > .35:
                     self.pause("画面尚未就绪，请稍后再试。")
+                elif ((self.scene is None or self.scene.observation.state == "UNKNOWN")
+                      and (self.frame.image is None or self.navigator.find(self.frame.image) is None)):
+                    self.pause("请打开游戏主页或钓鱼界面，再点开始。")
                 elif not self.active:
                     previous = self.controller
                     last_press, pending_ack = previous.last_press, previous.pending_ack
@@ -222,6 +247,8 @@ class AndroidRuntime:
     def run(self):
         last_number = -1
         last_detect = last_ui = 0.0
+        last_focus_check = 0.
+        focus_reason = WAIT_FOR_GAME
         samples = deque(maxlen=20)
         decision = Decision()
         try:
@@ -237,6 +264,18 @@ class AndroidRuntime:
             while not self.stop.is_set():
                 now = time.perf_counter()
                 self._commands(now)
+                package, disconnected, checked_at = self.game_focus
+                if self.active and checked_at != last_focus_check:
+                    last_focus_check = checked_at
+                    if disconnected:
+                        self.game.connection_lost()
+                    previous_reason = focus_reason
+                    try:
+                        focus_reason = self.game.update(package, checked_at, self.recovery_allowed, self.game_exited)
+                    except OSError:
+                        focus_reason = "正在重新核对游戏和模拟器连接。"
+                    if focus_reason and focus_reason != previous_reason:
+                        self.emit("notice", focus_reason)
                 if self.stream.error:
                     raise OSError(self.stream.error)
                 latest = self.stream.latest
@@ -246,14 +285,15 @@ class AndroidRuntime:
                     self.stop.wait(.01)
                     continue
                 if self.active and not self.focus_ok(now):
-                    self.pause("游戏已切出或画面中断，已暂停。")
+                    self.pending = None
                 if now-latest.received_at > .35:
                     if now < self.stream.renewing_until:
                         self.pending = None
                         self.stop.wait(.01)
                         continue
-                    if self.active:
-                        self.pause("游戏已切出或画面中断，已暂停。")
+                    self.pending = None
+                    self.stop.wait(.01)
+                    continue
                 if self.pending is not None and self.active:
                     self.dispatch(self.pending)
                 if (latest.number != last_number and now-last_detect >= .075
@@ -264,8 +304,15 @@ class AndroidRuntime:
                     samples.append(now)
                     self.pending = None  # Unknown/changed states always invalidate an old plan.
                     frame_time = latest.received_at-self.video_delay
-                    decision = (self.controller.step(self.scene.observation, frame_time, time.perf_counter())
-                                if self.active else Decision(reason=self.reason))
+                    if self.active and self.focus_ok(now):
+                        if self.scene.observation.state != "UNKNOWN":
+                            self.navigator.reset()
+                        navigation = (self.navigator.step(latest.image, self.size, now, self.recovery_allowed)
+                                      if self.scene.observation.state == "UNKNOWN" else None)
+                        decision = (Decision(reason=navigation) if navigation else
+                                    self.controller.step(self.scene.observation, frame_time, time.perf_counter()))
+                    else:
+                        decision = Decision(reason=(focus_reason or WAIT_FOR_GAME) if self.active else self.reason)
                     if decision.pause:
                         reason = decision.reason.replace("空格映射", "触摸位置和延迟设置").replace("按键", "点击")
                         self.pause(reason)

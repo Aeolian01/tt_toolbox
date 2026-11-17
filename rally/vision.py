@@ -9,6 +9,8 @@ import unicodedata
 import cv2
 import numpy as np
 
+from toolbox.navigation import home_gold
+
 
 SCREEN_SIZE = (432, 960)
 CHAT_LIST_TOP = 222
@@ -32,8 +34,6 @@ RESULT_SCALES = ((.88, .88), (.94, .94), (1, 1), (1.06, 1.06), (1.12, 1.12),
                  (1, .94), (1, 1.06))
 RESULT_DIALOGS = frozenset(("battle_result", "rally_failure"))
 ANCHORS = {
-    "home-gold": (16, 804, 416, 960),
-    "home-play": (16, 804, 416, 960),
     "map-battle": (12, 716, 262, 950),
     "map-chat": (238, 642, 432, 900),
     "faction-notice": (72, 174, 221, 242),
@@ -159,7 +159,7 @@ def button_text_shape(button):
 class Detector:
     def __init__(self, ocr):
         self.ocr = ocr
-        names = (*ANCHORS, *LIST_ANCHORS, *RESULT_ANCHORS, "chat-rally")
+        names = (*ANCHORS, *LIST_ANCHORS, *RESULT_ANCHORS, "chat-rally", "home-play", "home-gold")
         self.templates = {
             name: cv2.imdecode(np.frombuffer((ASSETS / f"{name}.png").read_bytes(), np.uint8),
                                cv2.IMREAD_GRAYSCALE)
@@ -193,7 +193,7 @@ class Detector:
         box = self.locate(gray, bounds or ANCHORS[name], (self.templates[name],), threshold)
         return self.center(box) if box is not None else None
 
-    def read(self, frame):
+    def read(self, frame, *, pending_list_key=None):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if failure := self.rally_failure(frame, gray):
             return failure
@@ -202,7 +202,7 @@ class Detector:
             return result
         close = self.list_anchor(gray, "list-close")
         if close and (title := self.list_anchor(gray, "list-title")):
-            return self.rally_list(frame, gray, title[1] + 16, close)
+            return self.rally_list(frame, gray, title[1] + 16, close, pending_list_key)
         if back := self.detail_back(gray):
             return self.detail(frame, gray, back)
         if self.score(gray, "chat-emoji") >= .86:
@@ -215,9 +215,7 @@ class Detector:
         chat = self.anchor(gray, "map-chat", .83)
         if chat and (battle := self.anchor(gray, "map-battle", .83)) and battle[1] > chat[1]:
             return Scene("map", action_point=chat)
-        gold = self.anchor(gray, "home-gold", .86)
-        if (gold and (play := self.anchor(gray, "home-play", .86))
-                and 40 <= gold[0] - play[0] <= 150 and abs(gold[1] - play[1]) <= 20):
+        if gold := home_gold(gray, self.templates["home-play"], self.templates["home-gold"]):
             return Scene("home", action_point=gold)
         return Scene("unknown")
 
@@ -384,7 +382,7 @@ class Detector:
         score = cv2.matchTemplate(shape, expected, cv2.TM_CCOEFF_NORMED)[0, 0]
         return score >= .85
 
-    def rally_list(self, frame, gray, top, close):
+    def rally_list(self, frame, gray, top, close, pending_list_key):
         # The pale strip down the left edge of each card follows the list as it scrolls.
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         end = close[1] - 22
@@ -405,11 +403,12 @@ class Detector:
             button = crop(frame, box)
             green = green_button(button)
             neutral = cv2.inRange(crop(hsv, box), (0, 0, 90), (179, 35, 205))
-            if green or cv2.countNonZero(neutral) > .48 * neutral.size:
+            gray_button = cv2.countNonZero(neutral) > .48 * neutral.size
+            if green or gray_button and key == pending_list_key:
                 candidates.append((key, (336, int(bottom) - 35), green, button))
                 buttons.extend(button_ocr_crops(button))
             else:
-                ignored.append((key, "按钮不可用或被遮挡"))
+                ignored.append((key, "灰色按钮不可参与" if gray_button else "按钮不可用或被遮挡"))
 
         invites, applied, uncertain = [], set(), set()
         texts = self.ocr.read(buttons) if buttons else []

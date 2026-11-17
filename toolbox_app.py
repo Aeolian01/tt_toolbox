@@ -127,7 +127,7 @@ class App:
 
     def add_options(self, tab, mode):
         if mode == "rally":
-            ttk.Label(tab, text="在模拟器中打开夺金势力聊天，等待可参与的总攻。").pack(anchor="w")
+            ttk.Label(tab, text="按 F8 可从游戏主页进入夺金并切到势力频道。").pack(anchor="w")
             return
         values = self.settings[mode]
         self.inputs[mode] = inputs = {}

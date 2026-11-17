@@ -10,15 +10,21 @@ from time import perf_counter
 
 import cv2
 
+from toolbox.android import AdbUnavailable, PACKAGE
+from toolbox.game import GameRecovery
+from toolbox.navigation import HomeNavigator
 from toolbox.ocr import WindowsOcr
 from toolbox.video import VideoStream
 from .density import SweepTrack
 from .diagnostics import HuntLog
 from .runtime import Controller
-from .session import Ledger, ROOM_CAP, TOTAL_BUDGET_BLOCK, Scene, Session
+from .session import CAROUSEL_ACTIONS, Ledger, ROOM_CAP, TOTAL_BUDGET_BLOCK, Scene, Session
 from .sweep import NATIVE_CHECK_AGE, SweepMonitor
 from .touch import HeldTouch
 from .vision import Profile, Reading, SHAMAN_EDGES
+
+
+FARM_BALANCE_INTERVAL = 3
 
 
 @dataclass(frozen=True)
@@ -135,7 +141,8 @@ class PortraitWatch:
                 captured_at = perf_counter()
                 firing = self.firing
                 reading = (self.profile.read(image, ocr, exit_only=firing, seek_portrait=not firing,
-                                             prepare_lock=not firing, prepare_exit=firing)
+                                             prepare_lock=not firing, prepare_exit=firing,
+                                             read_lobby_coins=firing)
                            if foreground else Reading(Scene(), {}))
                 reading = replace(reading, balance_captured_at=captured_at)
                 stable = reading.stable_with(previous)
@@ -342,6 +349,8 @@ class Worker:
     def __init__(self, device, data, *, log_path=None):
         self.device = device
         self.touch = HeldTouch(device)
+        self.game = GameRecovery(device)
+        self.navigator = HomeNavigator(device, "hunt")
         self.data = Path(data)
         self.stop = threading.Event()
         self.command = queue.SimpleQueue()
@@ -355,7 +364,9 @@ class Worker:
         self.portrait_watch = None
         self.sweep_monitor = None
         self.sweep_track = SweepTrack()
+        self.sweep_stock_check = None
         self.sweep_retry_at = 0.
+        self.farm_balance = None
         self.portrait_preview = None
         self.portrait_fallback_until = 0
         self.video_tracking_since = None
@@ -386,6 +397,19 @@ class Worker:
         self.resetting = False
         self.touch.release()
 
+    def game_exited(self, _now):
+        self.touch.release()
+        self.navigator.reset()
+        self.controller.disconnected()
+        session = self.controller.session
+        if session is None:
+            return
+        if session.pending and session.pending.action in {"sweep", "enter_1", "enter_200"} | CAROUSEL_ACTIONS:
+            session.pending = None
+        self.controller.ledger.save(session)
+        if self.diagnostics:
+            self.diagnostics.record("游戏退出", session, Scene(), 原因="等待重开游戏并核对围猎记录")
+
     def allowed(self):
         return (self.active is not None and self.active is self.request
                 and self.profile is not None
@@ -399,12 +423,15 @@ class Worker:
 
     def send(self, device, points):
         cancelled = lambda: not self.allowed()
-        if self.controller.session.pending.action == "sweep":
+        action = self.controller.session.pending.action
+        if action == "sweep":
             watch = self.sweep_monitor
             if watch and (latest := watch.current(perf_counter())) is not None:
                 return latest[1] is not None and self.touch.aim(latest[1], cancelled)
             (x0, y0), (x1, y1) = points
             return self.touch.aim(((x0 + x1) // 2, (y0 + y1) // 2), cancelled)
+        if action == "rage" and self.touch.holding:
+            return self.touch.tap_secondary(points, cancelled)
         self.touch.release(wait=True)
         return device.tap(points, cancelled, device.foreground)
 
@@ -541,8 +568,10 @@ class Worker:
         self.image = image
         self.size_mismatch = self.profile is not None and image.shape[:2][::-1] != self.profile.size
         if not foreground or self.profile is None:
+            self.farm_balance = None
             return Reading(Scene(), {}), foreground
         if self.size_mismatch:
+            self.farm_balance = None
             if self.sweep_monitor:
                 self.sweep_monitor.deadline = 0.
             self.touch.release()
@@ -553,10 +582,28 @@ class Worker:
         if self.ocr is None:
             self.ocr = WindowsOcr()
         recheck_exit = exit_only and hunt_200 and previous.scene.auto_spend_rate is not None
+        session = self.controller.session if self.controller else None
+        cached = self.farm_balance
+        read_farm_coins = cached is None or captured_at >= cached[1]
         reading = self.profile.read(image, self.ocr, exit_only=exit_only, recheck_exit=recheck_exit,
-                                    sweep_track=self.sweep_track, sweep_at=captured_at)
-        reading = replace(reading, balance_captured_at=captured_at)
+                                    sweep_track=self.sweep_track, sweep_at=captured_at,
+                                    read_farm_coins=read_farm_coins,
+                                    read_lobby_coins=session is not None and session.auto_balance is not None)
         scene = reading.scene
+        if (scene.screen, scene.multiplier) == ("arena", 1):
+            coins, abbreviated = scene.coins, scene.coins_abbreviated
+            if (coins is None and abbreviated is None and cached and cached[0] == reading.screen_name
+                    and (not read_farm_coins or cached[2] == 0)):
+                coins, abbreviated = cached[2:]
+                scene = replace(scene, coins=coins, coins_abbreviated=abbreviated)
+                reading = replace(reading, scene=scene)
+            if read_farm_coins:
+                self.farm_balance = reading.screen_name, captured_at + FARM_BALANCE_INTERVAL, coins, abbreviated
+            elif cached[0] != reading.screen_name:
+                self.farm_balance = None
+        elif scene.screen != "unknown":
+            self.farm_balance = None
+        reading = replace(reading, balance_captured_at=captured_at)
         if self.portrait_watch and (not self.allowed() or scene.screen in {"lobby", "reward"}):
             self.close_portraits()
         if self.allowed() and not scene.reticle_mode and (scene.screen, scene.multiplier) == ("arena", 200):
@@ -574,8 +621,8 @@ class Worker:
         elif scene.screen != "unknown" or not self.allowed():
             self.close_scores()
         watch = self.sweep_monitor
-        eligible = self.can_sweep(scene)
-        if eligible:
+        steering = self.can_sweep(scene) or self.continuing_sweep(reading)
+        if steering:
             if watch and watch.screen == reading.screen_name and (latest := watch.current(perf_counter())) is not None:
                 controls = {key: point for key, point in reading.controls.items() if key != "sweep"}
                 if latest[1] is not None:
@@ -583,9 +630,10 @@ class Worker:
                 reading = replace(reading, controls=controls)
         else:
             self.sweep_track = SweepTrack()
+            self.sweep_stock_check = None
             if watch:
                 watch.deadline = 0.
-        if self.touch.holding and (not eligible or "sweep" not in reading.controls):
+        if self.touch.holding and (not steering or "sweep" not in reading.controls):
             self.touch.release()
         return reading, foreground
 
@@ -593,6 +641,14 @@ class Worker:
         session = self.controller.session if self.controller else None
         return (self.allowed() and session is not None and (scene.screen, scene.multiplier) == ("arena", 1)
                 and scene.locks is not None and scene.locks < session.stock_goal and scene.coins != 0)
+
+    def continuing_sweep(self, reading):
+        # A brief OCR miss can only keep an existing touch with a recent stock check.
+        scene = reading.scene
+        check = self.sweep_stock_check
+        return (check is not None and check[0] == reading.screen_name and perf_counter() < check[1]
+                and self.allowed() and self.touch.holding and (scene.screen, scene.multiplier) == ("arena", 1)
+                and scene.locks is None and scene.coins != 0)
 
     def update_sweep_video(self, device, stable):
         scene, name = stable.scene, stable.screen_name
@@ -603,22 +659,25 @@ class Worker:
             self.sweep_retry_at = perf_counter() + 2
             watch = None
         if not self.can_sweep(scene):
-            if watch:
+            if watch and not self.continuing_sweep(stable):
                 watch.deadline = 0.
                 if not self.allowed() or scene.screen in {"lobby", "reward"} or scene.multiplier == 200:
                     self.close_sweep_video()
             return
-        if name not in self.profile.sweep_floors or "multiplier" in self.profile.screens[name].get("fields", {}):
-            return
         if watch and watch.screen != name:
             self.close_sweep_video()
             watch = None
+        deadline = now + NATIVE_CHECK_AGE
+        self.sweep_stock_check = name, deadline
+        if name not in self.profile.sweep_floors or "multiplier" in self.profile.screens[name].get("fields", {}):
+            return
         if watch is None and now >= self.sweep_retry_at:
             watch = self.sweep_monitor = SweepMonitor(device, self.profile, name, self.touch, self.allowed)
         if watch:
-            watch.deadline = perf_counter() + NATIVE_CHECK_AGE
+            watch.deadline = deadline
 
     def close_sweep_video(self):
+        self.sweep_stock_check = None
         if self.sweep_monitor:
             watch, self.sweep_monitor = self.sweep_monitor, None
             watch.close()
@@ -679,6 +738,20 @@ class Worker:
                         continue
                     stable = self.controller.update(reading)
                     session = self.controller.session
+
+                    def can_navigate():
+                        return (not (hold or start_error or self.stop.is_set())
+                                and (session is None or session.device == device_key)
+                                and (self.allowed() or start_request is not None and start_request[-1]
+                                     and start_request[0] is self.request))
+
+                    focus = PACKAGE if foreground else device.focused_app() if can_navigate() else None
+                    recovery = self.game.update(focus, perf_counter(), can_navigate, self.game_exited)
+                    navigation = None
+                    if reading.scene.screen != "unknown":
+                        self.navigator.reset()
+                    elif foreground and can_navigate() and self.image is not None and not self.size_mismatch:
+                        navigation = self.navigator.step(self.image, self.profile.size, perf_counter(), can_navigate)
                     if (not self.allowed() and session and session.device == device_key
                             and (session.pending or session.auto_balance is not None)):
                         self.controller.reconcile(stable.scene)
@@ -715,7 +788,9 @@ class Worker:
                     elif start_error:
                         reason = start_error
                     elif not foreground:
-                        reason = "等待国服游戏回到前台"
+                        reason = recovery or "等待国服游戏回到前台"
+                    elif navigation:
+                        reason = navigation
                     elif self.size_mismatch:
                         reason = "原始截图分辨率与校准不符，等待恢复校准分辨率"
                     elif start_request is not None:
@@ -748,10 +823,13 @@ class Worker:
                     if not self.portrait_watch or not self.portrait_watch.active:
                         self.stop.wait(delay)
                 except (OSError, ValueError, subprocess.SubprocessError, cv2.error) as exc:
+                    if isinstance(exc, AdbUnavailable):
+                        self.game.connection_lost()
                     self.touch.release()
                     self.controller.disconnected()
                     device = None
                     self.image = None
+                    self.farm_balance = None
                     self.publish(f"自动重试连接或识别 · {exc}")
                     self.close_scores()
                     self.close_portraits()

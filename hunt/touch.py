@@ -1,35 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Hold one Android touch while fresh 1x aim updates arrive."""
 from contextlib import nullcontext
-import shlex
+from hashlib import sha256
+from pathlib import Path
 import subprocess
 import threading
 
 from toolbox.android import NO_WINDOW
 
 
-# The emulator releases the touch even if the host stops sending updates.
-_TOUCH_SCRIPT = """
-held=0
-motion() { timeout 1 input touchscreen motionevent "$@"; }
-release() {
-    if [ "$held" = 1 ]; then
-        motion UP "$x" "$y" || motion CANCEL "$x" "$y" || exit 2
-    fi
-}
-trap release EXIT
-trap 'exit 1' HUP INT TERM
-while read -r -t 2 action px py; do
-    case "$action:$held" in
-        DOWN:0) held=1 ;;
-        MOVE:1) ;;
-        *) exit 1 ;;
-    esac
-    x=$px
-    y=$py
-    motion "$action" "$x" "$y" || exit 1
-done
-"""
+TOUCH_JAR = Path(__file__).with_name("hunt-touch.jar")
 
 
 class HeldTouch:
@@ -37,6 +17,7 @@ class HeldTouch:
         self.device = device
         self.lock = threading.Lock()
         self.process = None
+        self.remote = None
 
     @property
     def holding(self):
@@ -45,9 +26,10 @@ class HeldTouch:
             return process is not None and not process.stdin.closed and process.poll() is None
 
     def aim(self, point, cancelled, *, move_only=False):
-        if cancelled() or move_only and not self.holding:
-            return False
         device = self.device
+        gate = device.gate
+        if cancelled() or (gate and not gate.enabled) or move_only and not self.holding:
+            return False
         # Video steering can only move the existing stream. Its caller checks
         # the latest arena frame and the worker's native foreground deadline.
         if not move_only:
@@ -55,7 +37,11 @@ class HeldTouch:
             if not device.foreground():
                 self.release()
                 return False
-        gate = device.gate
+            if self.remote is None:
+                digest = sha256(TOUCH_JAR.read_bytes()).hexdigest()[:12]
+                remote = f"/data/local/tmp/tata-hunt-touch-{digest}.jar"
+                device.run("push", TOUCH_JAR, remote, timeout=4)
+                self.remote = remote
         with self.lock, (gate.lock if gate else nullcontext()):
             if cancelled() or (gate and not gate.enabled):
                 return False
@@ -68,7 +54,8 @@ class HeldTouch:
                 if move_only:
                     return False
                 process = subprocess.Popen(
-                    [device.adb, "-s", device.serial, "shell", "-T", "sh", "-c", shlex.quote(_TOUCH_SCRIPT)],
+                    [device.adb, "-s", device.serial, "shell", "-T",
+                     f"CLASSPATH={self.remote} app_process /system/bin TataHuntTouch"],
                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     bufsize=0, creationflags=NO_WINDOW)
                 self.process = process
@@ -77,6 +64,24 @@ class HeldTouch:
                 return False
             x, y = point
             process.stdin.write(f"{action} {x} {y}\n".encode("ascii"))
+            return True
+
+    def tap_secondary(self, point, cancelled):
+        if cancelled() or not self.holding:
+            return False
+        device = self.device
+        device.verify_instance()
+        if not device.foreground():
+            self.release()
+            return False
+        gate = device.gate
+        with self.lock, (gate.lock if gate else nullcontext()):
+            process = self.process
+            if (cancelled() or (gate and not gate.enabled) or process is None
+                    or process.stdin.closed or process.poll() is not None):
+                return False
+            x, y = point
+            process.stdin.write(f"TAP {x} {y}\n".encode("ascii"))
             return True
 
     def release(self, *, wait=False):
@@ -94,4 +99,5 @@ class HeldTouch:
         if self.process is process:
             self.process = None
         if process.returncode:
+            self.remote = None
             raise OSError("模拟器持续触摸中断，正在重新核对画面。")

@@ -89,8 +89,8 @@ class Replay(unittest.TestCase):
         self.assertIsNone(self.session.last_sweep_at)
         self.assertEqual(self.session.decision(ROOM_1, 112)[0], "sweep")
 
-    def test_1x_rage_once_then_sweeps_without_debit_until_stock_goal(self):
-        arena = replace(ROOM_1, coins=None, cost=None, coins_abbreviated="46.19万", rage_count=2)
+    def test_1x_attempts_rage_every_20_seconds_without_count_or_debit(self):
+        arena = replace(ROOM_1, coins=None, cost=None, coins_abbreviated="46.19万")
         self.feed(arena, allowed=False)
         self.assertEqual(self.clicks, [])
         with patch("hunt.runtime.time", return_value=100):
@@ -98,22 +98,41 @@ class Replay(unittest.TestCase):
         with patch("hunt.runtime.time", return_value=103):
             self.feed(arena)
         self.assertEqual(self.clicks, [SWEEP, (25, 25)])
+        self.assertIsNone(self.session.pending)
         self.reload()
         with patch("hunt.runtime.time", return_value=104):
             self.feed(replace(arena, locks=None))
         self.assertEqual(self.clicks, [SWEEP, (25, 25)])
         with patch("hunt.runtime.time", return_value=106):
-            self.feed(replace(arena, rage_count=1))
-        self.assertEqual(self.session.rage_until, 133)
-        with patch("hunt.runtime.time", return_value=130):
-            self.feed(replace(arena, rage_count=1))
-        with patch("hunt.runtime.time", return_value=134):
-            self.feed(replace(arena, rage_count=1))
-        with patch("hunt.runtime.time", return_value=137):
-            self.feed(replace(arena, locks=5, rage_count=0))
+            self.feed(arena)
+        self.assertEqual(self.session.rage_until, 123)
+        with patch("hunt.runtime.time", return_value=122.99):
+            self.feed(arena)
+        with patch("hunt.runtime.time", return_value=123):
+            self.feed(arena, allowed=False)
+            self.assertEqual(self.clicks, [SWEEP, (25, 25), SWEEP, SWEEP])
+            self.feed(arena)
+        with patch("hunt.runtime.time", return_value=143):
+            self.feed(replace(arena, locks=5))
         self.assertEqual(self.clicks, [SWEEP, (25, 25), SWEEP, SWEEP, (25, 25), (30, 30)])
         self.assertEqual((self.session.spent, self.session.room_spent, self.session.pending.reserved),
                          (0, 0, 0))
+
+    def test_1x_legacy_rage_reservation_recovers_without_a_second_click(self):
+        session = self.session
+        session.room = 1
+        session.last_sweep_at = 98
+        session.pending = Pending("rage", sent_at=100)
+        self.controller.ledger.save(session)
+        legacy = json.loads(self.path.read_text(encoding="utf-8"))
+        legacy["rage_used"] = False
+        legacy["pending"]["opening_rage"] = 2
+        self.path.write_text(json.dumps(legacy), encoding="utf-8")
+        self.reload()
+        with patch("hunt.runtime.time", return_value=119):
+            self.feed(ROOM_1)
+        self.assertEqual(self.clicks, [SWEEP])
+        self.assertEqual(self.session.rage_until, 120)
 
     def test_confirmed_lock_consumption_prevents_reactivation_during_30_seconds(self):
         self.in_200()
@@ -143,9 +162,23 @@ class Replay(unittest.TestCase):
         self.controller.update(old_aim)
         self.controller.step(lambda: new_aim, self.tap, lambda: True)
         self.assertEqual(self.clicks, [new_path])
-        reason = self.feed(replace(ROOM_1, rage_count=1), buttons={"rage": (25, 25)})
+        reason = self.feed(ROOM_1, buttons={"rage": (25, 25)})
         self.assertIn("臭臭目标", reason)
         self.assertEqual(self.clicks, [new_path])
+
+    def test_1x_rage_button_disappearing_and_coin_ocr_changes_do_not_block_sweep(self):
+        self.session.room = 1
+        self.session.last_sweep_at = 98
+        current = Reading(ROOM_1, {"sweep": SWEEP, "rage": (25, 25)}, "arena")
+        fresh = Reading(replace(ROOM_1, coins=89999, locks=3), {"sweep": SWEEP}, "arena")
+        self.controller.update(current)
+        self.controller.update(current)
+        self.controller.step(lambda: fresh, self.tap, lambda: True)
+        self.assertEqual(self.clicks, [SWEEP])
+        self.assertEqual(self.session.rage_until, 0)
+        for latest in (replace(ROOM_1, coins=0), replace(ROOM_1, locks=5), replace(ROOM_1, locks=None)):
+            self.feed(ROOM_1, fresh=latest)
+        self.assertEqual(self.clicks, [SWEEP])
 
     def test_1x_continuous_aim_uses_latest_frame_and_releases_before_exit(self):
         worker = Worker(Mock(), self.path.parent)
@@ -183,6 +216,34 @@ class Replay(unittest.TestCase):
         self.assertEqual(snapshots, [call(wait=True)])
         self.assertEqual(worker.device.tap.call_args.args[0], (30, 30))
         self.assertEqual(worker.touch.aim.call_count, 2)
+
+    def test_1x_one_inventory_miss_only_keeps_the_existing_touch_briefly(self):
+        self.session.room = 1
+        worker = Worker(Mock(), self.path.parent)
+        worker.touch = Mock(holding=True)
+        worker.controller = self.controller
+        worker.profile = Mock(verified_1x=True, size=(2, 3), sweep_floors={})
+        worker.ocr = Mock()
+        worker.device.screenshot.return_value.shape = (3, 2, 3)
+        worker.begin(20000, 5, False)
+        worker.active = worker.request
+        worker.touch.reset_mock()
+        normal = Reading(ROOM_1, {"sweep": SWEEP, "rage": (25, 25)}, "arena", balance_captured_at=100.)
+        missing = replace(normal, scene=replace(ROOM_1, locks=None))
+        worker.profile.read.return_value = missing
+        with patch("hunt.worker.perf_counter", return_value=101.):
+            worker.update_sweep_video(worker.device, normal)
+            reading, _ = worker.reading(worker.device)
+            worker.update_sweep_video(worker.device, reading)
+            self.controller.update(reading)
+            self.controller.update(reading)
+            result = self.controller.step(lambda: reading, self.tap, worker.allowed, holding_aim=True)
+        self.assertIn("等待读取锁定库存", result)
+        self.assertEqual(self.clicks, [])
+        worker.touch.release.assert_not_called()
+        with patch("hunt.worker.perf_counter", return_value=103.):
+            worker.reading(worker.device)
+        worker.touch.release.assert_called_once_with()
 
     def test_1x_pause_focus_loss_and_missing_target_release_the_touch(self):
         worker = Worker(Mock(), self.path.parent)
@@ -223,7 +284,53 @@ class Replay(unittest.TestCase):
         self.assertEqual(watch.deadline, 0.)
         worker.touch.release.assert_called_once_with()
 
-    def test_held_touch_sends_one_down_then_moves_and_closes_before_next_input(self):
+    def test_1x_limited_balance_sampling_keeps_a_confirmed_zero_until_a_positive_read(self):
+        worker = Worker(Mock(), self.path.parent)
+        worker.controller = self.controller
+        worker.touch = Mock(holding=True)
+        worker.profile = Mock(verified_1x=True, size=(2, 3))
+        worker.ocr = Mock()
+        worker.device.screenshot.return_value.shape = (3, 2, 3)
+        worker.begin(20000, 5, False)
+        worker.active = worker.request
+        worker.touch.reset_mock()
+        for now, observed, should_read, expected in (
+                (100., 0, True, 0), (101., None, False, 0), (103., None, True, 0),
+                (106., 500, True, 500), (107., None, False, 500)):
+            with self.subTest(now=now), patch("hunt.worker.perf_counter", return_value=now):
+                worker.profile.read.return_value = Reading(replace(ROOM_1, coins=observed), {"sweep": SWEEP}, "arena")
+                reading, _ = worker.reading(worker.device)
+                self.assertEqual(worker.profile.read.call_args.kwargs["read_farm_coins"], should_read)
+                self.assertEqual(reading.scene.coins, expected)
+                self.assertEqual(worker.can_sweep(reading.scene), expected != 0)
+        self.assertEqual(worker.touch.release.call_count, 3)
+
+    def test_lobby_balance_is_requested_while_debit_is_outstanding(self):
+        self.in_200()
+        worker = Worker(Mock(), self.path.parent)
+        worker.controller = self.controller
+        worker.touch = Mock(holding=False)
+        worker.profile = Mock(size=(2, 3))
+        worker.ocr = Mock()
+        worker.device.screenshot.return_value.shape = (3, 2, 3)
+        worker.profile.read.return_value = Reading(LOBBY, {}, "lobby")
+        worker.reading(worker.device)
+        self.assertFalse(worker.profile.read.call_args.kwargs["read_lobby_coins"])
+        self.session.auto_balance = 90000
+        worker.reading(worker.device)
+        self.assertTrue(worker.profile.read.call_args.kwargs["read_lobby_coins"])
+
+    def test_game_exit_preserves_a_pending_200x_lock_and_real_debits(self):
+        self.in_200(spent=800, room_spent=200, auto_balance=90000,
+                    pending=Pending("lock", opening_locks=4, opening_coins=90200, sent_at=99))
+        worker = Worker(Mock(), self.path.parent)
+        worker.controller = self.controller
+        worker.game_exited(100)
+        restored = Ledger(self.path).load()
+        self.assertEqual((restored.spent, restored.room_spent, restored.auto_balance), (800, 200, 90000))
+        self.assertEqual(restored.pending, self.session.pending)
+
+    def test_held_touch_can_tap_with_a_second_finger_without_releasing_sweep(self):
         device = Mock(gate=InputGate(), adb="adb.exe", serial="emulator-5554")
         touch = HeldTouch(device)
         process = Mock(returncode=0)
@@ -242,10 +349,15 @@ class Replay(unittest.TestCase):
             self.assertTrue(touch.aim((33, 44), lambda: False, move_only=True))
             device.verify_instance.assert_called_once_with()
             device.foreground.assert_called_once_with()
+            self.assertTrue(touch.tap_secondary((80, 90), lambda: False))
+            self.assertTrue(touch.holding)
+            self.assertTrue(touch.aim((34, 44), lambda: False, move_only=True))
             device.gate.set(False)
             self.assertFalse(touch.aim((55, 66), lambda: False, move_only=True))
+            self.assertFalse(touch.tap_secondary((80, 90), lambda: False))
             device.gate.set(True)
-            self.assertEqual(process.stdin.write.call_args_list, [call(b"DOWN 11 22\n"), call(b"MOVE 33 44\n")])
+            self.assertEqual(process.stdin.write.call_args_list, [call(b"DOWN 11 22\n"), call(b"MOVE 33 44\n"),
+                                                                  call(b"TAP 80 90\n"), call(b"MOVE 34 44\n")])
             touch.release()
             self.assertFalse(touch.holding)
             self.assertFalse(touch.aim((55, 66), lambda: False, move_only=True))
@@ -253,6 +365,18 @@ class Replay(unittest.TestCase):
             touch.release(wait=True)
             self.assertIsNone(touch.process)
             popen.assert_called_once()
+
+    def test_worker_uses_secondary_finger_for_rage_during_sweep(self):
+        worker = Worker(Mock(), self.path.parent)
+        worker.controller = self.controller
+        worker.touch = Mock(holding=True)
+        worker.touch.tap_secondary.return_value = True
+        self.session.pending = Pending("rage")
+        self.assertTrue(worker.send(worker.device, (25, 25)))
+        worker.touch.tap_secondary.assert_called_once()
+        self.assertEqual(worker.touch.tap_secondary.call_args.args[0], (25, 25))
+        worker.touch.release.assert_not_called()
+        worker.device.tap.assert_not_called()
 
     def test_only_1x_calibrated_cannot_send_high_room_actions(self):
         worker = Worker(Mock(), self.path.parent)

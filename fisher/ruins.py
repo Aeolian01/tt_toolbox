@@ -429,7 +429,7 @@ class RuinsDetector:
                 return value
         return None
 
-    def read(self, frame, state, *, raw=None):
+    def read(self, frame, state, *, raw=None, read_counters=True):
         zh = "zh-Hans-CN"
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if state == "settlement":
@@ -442,35 +442,39 @@ class RuinsDetector:
                 return Scene(state, reward_button=self.center("reward_accept", location))
         points = self.action_points(gray, state)
         if state == "entrance":
-            title = self.locate(gray, "entrance", HEADER_REGION)
-            offset = (0, anchor_offset("entrance", title)[1]) if title is not None else (0, 0)
-            crops, glyphs = balance_crops(frame, shifted(BALANCE_ROWS[state], offset))
-            balances = self.ocr.read(crops) if crops else ()
-            return Scene(state, multiplier=self.entry_multiplier(frame),
-                         balance=self.read_balance(balances, glyphs), action_points=points)
+            balance = None
+            if read_counters:
+                title = self.locate(gray, "entrance", HEADER_REGION)
+                offset = (0, anchor_offset("entrance", title)[1]) if title is not None else (0, 0)
+                crops, glyphs = balance_crops(frame, shifted(BALANCE_ROWS[state], offset))
+                balances = self.ocr.read(crops) if crops else ()
+                balance = self.read_balance(balances, glyphs)
+            return Scene(state, multiplier=self.entry_multiplier(frame), balance=balance, action_points=points)
         if state not in ("advance", "encounter"):
             return Scene(state)
         heading = self.floor_header(gray)
         offset = anchor_offset("floor", heading) if heading is not None else (0, 0)
         floor_bounds = shifted((122, 2, 309, 40), offset)
         if state == "advance":
-            offset_from_ring = (0, 0)
-            if points:
-                ring = tuple(value - distance for value, distance in zip(points[0][1], ADVANCE_RING_TO_CENTER))
-                offset_from_ring = anchor_offset("advance_ring", ring)
-            crops, glyphs = balance_crops(frame, shifted(BALANCE_ROWS[state], offset_from_ring))
             badge_region = shifted((177, 43, 256, 73), offset)
-            *balances, floor, badge = self.ocr.read([
-                *crops,
-                (zh, crop(frame, floor_bounds)),
-                (zh, crop(frame, badge_region)),
-            ])
+            badge_crop = (zh, crop(frame, badge_region))
+            floor = balance = None
+            if read_counters:
+                offset_from_ring = (0, 0)
+                if points:
+                    ring = tuple(value - distance for value, distance in zip(points[0][1], ADVANCE_RING_TO_CENTER))
+                    offset_from_ring = anchor_offset("advance_ring", ring)
+                crops, glyphs = balance_crops(frame, shifted(BALANCE_ROWS[state], offset_from_ring))
+                *balances, floor_text, badge = self.ocr.read([*crops, (zh, crop(frame, floor_bounds)), badge_crop])
+                floor = self.floor(floor_text)
+                balance = self.read_balance(balances, glyphs)
+            else:
+                badge, = self.ocr.read([badge_crop])
             multiplier = self.multiplier(badge)
             if multiplier is None and self.locate(gray, "inside-1x", badge_region, .96) is not None:
                 multiplier = 1
-            return Scene(state, floor=self.floor(floor), multiplier=multiplier,
-                         balance=self.read_balance(balances, glyphs), action_points=points)
-        return self.read_encounter(frame, frame if raw is None else raw, floor_bounds, points)
+            return Scene(state, floor=floor, multiplier=multiplier, balance=balance, action_points=points)
+        return self.read_encounter(frame, frame if raw is None else raw, floor_bounds if read_counters else None, points)
 
     def read_encounter(self, frame, raw, floor_bounds, points):
         zh = "zh-Hans-CN"
@@ -495,13 +499,12 @@ class RuinsDetector:
             scale = 440 / native_ink.shape[1]
             native_ink = cv2.resize(native_ink, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         native_mask = cv2.copyMakeBorder(255 - native_ink, 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=255)
-        floor, *odds = self.ocr.read([
-            (zh, crop(frame, floor_bounds)),
-            ("en-US", native_mask), (zh, chance), (zh, bright), (zh, row),
-        ])
+        floor_crop = [(zh, crop(frame, floor_bounds))] if floor_bounds is not None else []
+        texts = self.ocr.read([*floor_crop, ("en-US", native_mask), (zh, chance), (zh, bright), (zh, row)])
+        floor = self.floor(texts[0]) if floor_crop else None
         glyphs = self.odds_glyphs.read_color(native_crop(raw, shifted((280, 846, 393, 870), offset)))
-        base, bonus = verified_probability(odds, glyphs)
-        return Scene("encounter", floor=self.floor(floor), base_chance=base, bonus=bonus, action_points=points)
+        base, bonus = verified_probability(texts[len(floor_crop):], glyphs)
+        return Scene("encounter", floor=floor, base_chance=base, bonus=bonus, action_points=points)
 
     def read_balance(self, texts, glyphs):
         if not glyphs:

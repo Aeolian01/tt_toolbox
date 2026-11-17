@@ -328,6 +328,11 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual((scene.state, scene.floor, scene.multiplier), ("advance", 5, 1))
         self.assertEqual(scene.action_points, (("advance", (181, 770)),))
         self.assertEqual(Expedition(1).step(scene, 10), (Move("advance", 1), ""))
+        ocr.read.return_value = [""]
+        reduced = detector.read(frame, "advance", read_counters=False)
+        self.assertEqual((reduced.floor, reduced.balance, reduced.multiplier), (None, None, 1))
+        self.assertEqual(reduced.action_points, scene.action_points)
+        self.assertEqual(len(ocr.read.call_args.args[0]), 1)
         frame[730:797, 114:149] = 0
         self.assertEqual(detector.identify(frame), "wait")
 
@@ -557,6 +562,10 @@ class OddsImageTests(unittest.TestCase):
         (_, native_ocr), (_, canvas_ocr) = self.detector.ocr.read.call_args.args[0][1:3]
         self.assertEqual(native_ocr.ndim, 2)
         self.assertGreater(native_ocr.shape[1], 2 * canvas_ocr.shape[1])
+        self.detector.ocr.read.return_value = ["20%+5%", "20%", "20% + 5", ""]
+        reduced = self.detector.read(frame, "encounter", raw=raw, read_counters=False)
+        self.assertEqual((reduced.floor, reduced.chance), (None, 25))
+        self.assertEqual(len(self.detector.ocr.read.call_args.args[0]), 4)
 
     def test_shifted_combat_cards_move_click_positions_and_native_odds_crop(self):
         raw = np.zeros((2400, 1080, 3), np.uint8)
@@ -631,6 +640,13 @@ class RuntimeTests(unittest.TestCase):
         self.detector = Mock()
         self.detector.identify.return_value = "encounter"
         self.detector.torch_shortage.return_value = False
+
+    def test_game_exit_preserves_torch_budget_and_clears_the_old_input(self):
+        expedition = self.runtime.expedition
+        expedition.record(Move("advance", 1), advance(), 99)
+        self.runtime.game_exited(102)
+        self.assertEqual((expedition.spent, expedition.rounds, expedition.ready_at), (1, 0, 102))
+        self.assertIsNone(expedition.pending)
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
     def test_observation_never_sends_a_touch(self, _):
@@ -789,6 +805,26 @@ class RuntimeTests(unittest.TestCase):
         self.runtime._progress(source, 100, self.detector)
         self.device.tap.assert_called_once()
         self.assertEqual(self.runtime.expedition.spent, 1)
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_regular_advance_uses_counters_for_confirmation_without_gating_the_click(self, _):
+        frame = self.runtime._capture(1)
+        self.detector.identify.return_value = "advance"
+        self.detector.read.return_value = advance(floor=2, balance=49)
+        self.runtime._read_scene(frame, self.detector)
+        self.assertFalse(self.detector.read.call_args.kwargs["read_counters"])
+
+        self.device.tap.side_effect = lambda point, cancelled, guard: guard() and not cancelled()
+        self.runtime._send(Move("advance", 1), advance(), self.detector)
+        self.device.tap.assert_called_once()
+        self.assertTrue(self.detector.read.call_args.kwargs["read_counters"])
+        pending = self.runtime.expedition.pending
+        self.assertEqual((pending.source.floor, pending.source.balance), (2, 49))
+        self.runtime._read_scene(frame, self.detector)
+        self.assertTrue(self.detector.read.call_args.kwargs["read_counters"])
+        self.runtime.expedition.acknowledge(Scene("wait"), 101)
+        self.runtime._read_scene(frame, self.detector)
+        self.assertFalse(self.detector.read.call_args.kwargs["read_counters"])
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
     def test_retry_rebudgets_when_latest_frame_has_unreadable_numbers(self, _):

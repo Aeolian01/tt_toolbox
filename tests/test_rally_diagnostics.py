@@ -112,7 +112,7 @@ class RallyDiagnosticsTests(unittest.TestCase):
               patch("rally.runtime.WindowsOcr"),
               patch("rally.runtime.Detector") as detector):
             reads = iter((Scene("map"),))
-            detector.return_value.read.side_effect = lambda frame: next(reads, None) or resumed(frame)
+            detector.return_value.read.side_effect = lambda frame, **_: next(reads, None) or resumed(frame)
             self.runtime.run()
 
         connection, = self.entries("连接成功")
@@ -187,7 +187,7 @@ class RallyDiagnosticsTests(unittest.TestCase):
 
         self.device.launch_game.assert_called_once()
         self.assertEqual(runtime.session.count, 3)
-        self.assertTrue(runtime.recovering)
+        self.assertTrue(runtime.game.recovering)
 
     def test_unwritable_log_does_not_raise(self):
         file_path = self.path.parents[1] / "not-a-directory"

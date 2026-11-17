@@ -8,15 +8,11 @@ import cv2
 import numpy as np
 
 from toolbox.android import AdbUnavailable, PACKAGE
+from toolbox.game import GameRecovery
 from toolbox.ocr import WindowsOcr
 from .diagnostics import RallyLog, no_log
 from .session import Session
 from .vision import Detector, SCREEN_SIZE, Scene, button_ink, crop
-
-
-EXIT_GRACE = 1.5
-RECENT_GAME_FOCUS = 8
-RELAUNCH_INTERVAL = 15
 
 
 @dataclass(frozen=True)
@@ -37,11 +33,7 @@ class Runtime:
         self.session = session if session is not None else Session()
         self.status = Status(None, "unknown", "正在连接模拟器…", self.session.count)
         self.thread = threading.Thread(target=self.run, name="rally-monitor", daemon=True)
-        self.last_game_focus = None
-        self.missing_since = None
-        self.recovering = False
-        self.game_interrupted = False
-        self.next_relaunch = 0.0
+        self.game = GameRecovery(device)
         self.diagnostics = RallyLog(log_path) if log_path is not None else None
         self.log = self.diagnostics.write if self.diagnostics else no_log
         self.screen_size = None
@@ -85,6 +77,11 @@ class Runtime:
         if mode != self.last_mode:
             self.last_mode = mode
             self.log("运行状态", 状态=mode, 累计=self.session.count)
+
+    def read_scene(self, detector, frame):
+        pending = self.session.pending
+        key = self.session.target if pending and pending.kind in {"select", "apply"} else None
+        return detector.read(frame, pending_list_key=key)
 
     def note_scene(self, detector, frame, scene, now):
         if not self.diagnostics:
@@ -136,7 +133,7 @@ class Runtime:
                 reason = "游戏不在前台"
                 if self.device.foreground():
                     reason = "点击前画面复核失败"
-                    if action.valid_for(detector.read(self.capture(size))) and self.device.foreground():
+                    if action.valid_for(self.read_scene(detector, self.capture(size))) and self.device.foreground():
                         checked = self.live()
                         reason = "输入已取消"
             return checked
@@ -170,46 +167,16 @@ class Runtime:
             self.log("跳过", 场次=target, 页面=action.source, 原因=reason)
         return sent
 
-    def recover_on_launcher(self, focus, now):
-        waiting = "等待游戏回到前台。"
-        recent = self.last_game_focus is not None and now - self.last_game_focus <= RECENT_GAME_FOCUS
-        if self.observe or not (self.recovering or recent or self.game_interrupted):
-            return waiting
-        if not focus or focus != self.device.launcher_package:
-            self.missing_since = None
-            if focus:
-                self.last_game_focus = None
-                self.recovering = False
-                if focus not in {"android", "com.android.systemui"}:
-                    self.game_interrupted = False
-            return waiting
-        if self.device.game_running():
-            self.missing_since = None
-            return "等待游戏启动。" if self.recovering else waiting
-        if self.missing_since is None:
-            self.missing_since = now
-        if now - self.missing_since < EXIT_GRACE:
-            return "正在核对游戏是否已退出。"
-        if not self.recovering:
-            self.session.game_exited(now, self.log)
-            self.recovering = True
-            self.game_interrupted = False
-        if now < self.next_relaunch:
-            return "等待再次打开游戏。"
-        self.next_relaunch = now + RELAUNCH_INTERVAL
-        launched = self.device.launch_game(lambda: not self.live())
-        return "游戏已退出，正在重新打开。" if launched else "正在重新核对安卓桌面。"
-
     def monitor(self, detector, size):
         previous = None
         while not self.stop.is_set():
             if self.recheck.is_set():
                 self.recheck.clear()
                 previous = None
-                self.game_interrupted = False
+                self.game.reset()
             self.note_mode()
             frame = self.capture(size)
-            scene = detector.read(frame)
+            scene = self.read_scene(detector, frame)
             if not self.connected or self.last_error is not None:
                 event = "重连成功" if self.last_error is not None else "连接成功"
                 self.log(event, 像素=self.screen_size, 页面=scene.kind)
@@ -227,30 +194,21 @@ class Runtime:
                 if in_game != self.game_focused:
                     self.game_focused = in_game
                     self.log("游戏前台", 状态="在前台" if in_game else "离开前台")
+                recovery = self.game.update(focus, now, lambda: self.live() and not self.observe,
+                                            lambda at: self.session.game_exited(at, self.log))
                 if not in_game:
                     previous = None
-                    message = self.recover_on_launcher(focus, now)
+                    message = recovery
                 else:
-                    self.last_game_focus = now
-                    self.missing_since = None
-                    self.game_interrupted = False
-                    if stable and scene.kind in {"map", "chat", "chat_channels"}:
-                        self.recovering = False
-                    routable = stable and (scene.kind != "home" or self.recovering)
                     action, message = self.session.step(
-                        scene if routable else Scene("unknown"), now,
+                        scene if stable else Scene("unknown"), now,
                         no_log if self.observe else self.log)
-                    if scene.kind == "unknown" and self.recovering:
-                        message = "等待游戏加载到营地或夺金地图。"
                     if action and not self.observe and not self.send(action, detector, size):
                         message = "画面有变化，重新核对。"
                     if self.observe:
                         message = "仅观察 · " + message
             else:
-                self.last_game_focus = None
-                self.missing_since = None
-                self.recovering = False
-                self.game_interrupted = False
+                self.game.reset()
                 self.game_focused = None
             self.status = Status(frame, scene.kind, message, self.session.count)
             if stable:
@@ -286,10 +244,8 @@ class Runtime:
                 stage = "读取画面、识别或发送操作"
                 self.monitor(detector, size)
             except (OSError, ValueError, cv2.error) as exc:
-                if (isinstance(exc, AdbUnavailable) and self.device.tcp and self.game_focused
-                        and self.live() and not self.observe):
-                    self.game_interrupted = True
-                    self.missing_since = None
+                if isinstance(exc, AdbUnavailable) and self.live() and not self.observe:
+                    self.game.connection_lost()
                 message = str(exc).removesuffix("，请重新连接。").removesuffix("，已停止操作。")
                 self.status = Status(self.status.frame, "unknown", f"自动重连 · {message}",
                                      self.session.count)
