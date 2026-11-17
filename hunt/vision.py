@@ -72,9 +72,11 @@ def stock_read(text, context, *, cropped_marker=False):
     prefix, suffix = context
     # At the rage icon the left edge of “x” is cropped to exclude the glow.
     mark = "[×xk(]" if cropped_marker else "[×x]"
-    match = re.fullmatch(rf"{re.escape(prefix)}\s*{mark}\s*([0-9]{{1,3}}|o)\s*{suffix}", text.strip(), re.I)
+    # Windows OCR can read the narrow stock digits as I, for example x11 as XII.
+    match = re.fullmatch(rf"{re.escape(prefix)}\s*{mark}\s*([0-9i]{{1,3}}|o)\s*{suffix}", text.strip(), re.I)
     if match:
-        return 0 if match[1].lower() == "o" else int(match[1])
+        count = match[1].lower()
+        return 0 if count == "o" else read_number(count.replace("i", "1"))
     return None
 
 
@@ -558,7 +560,7 @@ class Profile:
         return True, False
 
     def read(self, image, ocr, *, exit_only=False, seek_portrait=False, prepare_lock=False, prepare_exit=False,
-             sweep_track=None, sweep_at=None):
+             recheck_exit=False, sweep_track=None, sweep_at=None):
         if image.shape[:2][::-1] != self.size:
             return Reading(Scene(), {})
         matches = {}
@@ -641,6 +643,8 @@ class Profile:
         balance_digits = None
         balance_region = None
         for field, config in spec.get("fields", {}).items():
+            if recheck_exit and field != "multiplier":
+                continue
             if exit_only and field not in {"coins", "locks", "multiplier"}:
                 continue
             anchor = match(config["anchor"])

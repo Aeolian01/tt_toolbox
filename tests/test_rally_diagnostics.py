@@ -11,7 +11,7 @@ from rally.diagnostics import RallyLog
 from rally.runtime import Runtime
 from rally.session import Action
 from rally.vision import Invite, Scene, button_skip_reason
-from toolbox.android import PACKAGE
+from toolbox.android import AdbUnavailable, PACKAGE
 
 
 class RallyDiagnosticsTests(unittest.TestCase):
@@ -154,6 +154,40 @@ class RallyDiagnosticsTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in step.call_args_list], [Scene("unknown"), scene])
         self.assertEqual((session.count, session.pending), (3, action))
         self.device.tap.assert_not_called()
+
+    def test_mumu_reopens_game_after_a_slow_reboot(self):
+        runtime = self.runtime
+        runtime.enabled.set()
+        runtime.session.count = 3
+        self.device.tcp = True
+        self.device.dimensions.return_value = (432, 960)
+        self.device.launcher_package = "android.home"
+        self.device.game_running.return_value = False
+        self.device.focused_app.side_effect = [PACKAGE, "com.android.systemui", "android.home", "android.home"]
+        frame = np.zeros((960, 432, 3), np.uint8)
+        runtime.capture = Mock(side_effect=[frame, AdbUnavailable(), frame, frame, frame])
+        now = 100
+
+        def wait(seconds):
+            nonlocal now
+            now += 25 if seconds == 1 else 2
+
+        def launch(cancelled):
+            self.assertFalse(cancelled())
+            runtime.stop.set()
+            return True
+
+        self.device.launch_game.side_effect = launch
+        with (patch("rally.runtime.time.monotonic", side_effect=lambda: now),
+              patch.object(runtime.stop, "wait", side_effect=wait),
+              patch("rally.runtime.WindowsOcr"),
+              patch("rally.runtime.Detector") as detector):
+            detector.return_value.read.return_value = Scene("unknown")
+            runtime.run()
+
+        self.device.launch_game.assert_called_once()
+        self.assertEqual(runtime.session.count, 3)
+        self.assertTrue(runtime.recovering)
 
     def test_unwritable_log_does_not_raise(self):
         file_path = self.path.parents[1] / "not-a-directory"

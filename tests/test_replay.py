@@ -524,6 +524,16 @@ class Replay(unittest.TestCase):
             self.controller.step(refresh, self.tap, lambda: True, refresh_exit=refresh)
         self.assertEqual(self.clicks, [(30, 30)])
 
+    def test_timed_native_exit_can_recheck_without_another_balance_ocr(self):
+        self.in_200(room_cap=3000, auto_balance=253100, auto_started_at=100, auto_balance_step=100)
+        scene = replace(ROOM_200, shaman=False, lock_on_shaman=False, reticle_mode=True,
+                        coins=None, coins_quantized=251300, auto_spend_rate=600,
+                        auto_stop_margin=500, auto_total_margin=2600)
+        with patch("hunt.runtime.time", return_value=104.23):
+            self.feed(scene, fresh=replace(scene, coins_quantized=None, locks=None))
+        self.assertEqual(self.clicks, [(30, 30)])
+        self.assertEqual(self.session.spent, 1800)
+
     def test_older_video_balance_does_not_trigger_early_exit(self):
         self.in_200(room_cap=5000, auto_balance=307800, auto_balance_step=100, auto_started_at=100)
         scene = replace(ROOM_200, coins=None, coins_quantized=306800, reticle_mode=True,

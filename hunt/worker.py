@@ -530,7 +530,8 @@ class Worker:
             return Reading(Scene(), {}), foreground
         if self.ocr is None:
             self.ocr = WindowsOcr()
-        reading = self.profile.read(image, self.ocr, exit_only=exit_only,
+        recheck_exit = exit_only and hunt_200 and previous.scene.auto_spend_rate is not None
+        reading = self.profile.read(image, self.ocr, exit_only=exit_only, recheck_exit=recheck_exit,
                                     sweep_track=self.sweep_track, sweep_at=captured_at)
         reading = replace(reading, balance_captured_at=captured_at)
         scene = reading.scene

@@ -276,6 +276,14 @@ class Vision(unittest.TestCase):
         self.assertEqual(first.shape[1], shifted.shape[1])
         self.assertGreater(shifted.shape[0], first.shape[0])
 
+    def test_exit_recheck_still_reads_configured_multiplier(self):
+        profile = self.profile()
+        reading = profile.read(self.image, FakeOcr(["200", "200"]), exit_only=True, recheck_exit=True)
+        self.assertEqual((reading.scene.screen, reading.scene.multiplier), ("arena", 200))
+        self.assertEqual((reading.scene.coins, reading.scene.locks), (None, None))
+        reading = profile.read(self.image, FakeOcr(["20", "20"]), exit_only=True, recheck_exit=True)
+        self.assertEqual(reading.scene.screen, "unknown")
+
     def test_reticle_recovers_nearly_half_clipped_at_the_left_edge(self):
         detector = Reticle.__new__(Reticle)
         detector.scale = 1
@@ -426,6 +434,16 @@ class Vision(unittest.TestCase):
         self.assertIsNone(reading.scene.locks)
         self.texts[2:4] = ["Stock: xo coins", "Lock: xo available"]
         self.assertEqual(profile.read(self.image, FakeOcr(self.texts)).scene.locks, 0)
+
+    def test_lock_count_accepts_ocr_reading_x11_as_xii_only_when_both_reads_agree(self):
+        self.profile_data["screens"]["arena_200"]["fields"]["locks"]["prefixed_count"] = True
+        self.image[22:30, 34:40] = 255
+        self.image[22:30, 43:48] = 255
+        profile = self.profile()
+        self.texts[2:4] = ["Stock: XII coins", "Lock: XII available"]
+        self.assertEqual(profile.read(self.image, FakeOcr(self.texts)).scene.locks, 11)
+        self.texts[3] = "Lock: x12 available"
+        self.assertIsNone(profile.read(self.image, FakeOcr(self.texts)).scene.locks)
 
     def test_clipped_rage_count_prefix_can_be_read_without_loosening_lock_counts(self):
         self.assertIsNone(stock_read("Stock: K6 coins", ("Stock:", "coins")))
