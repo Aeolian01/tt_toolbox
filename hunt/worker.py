@@ -272,7 +272,7 @@ class PortraitWatch:
                         reticle_stable=reticle_stable,
                         lock_active=True if locked or scene.lock_active is True else None, other_shaman=other)
         self.exit_sighting = (frame.received_at, frame.number,
-                              replace(reading, scene=scene, exit_from_video=True, exit_image=frame.image))
+                              replace(reading, scene=scene, exit_from_video=True))
         self.ready.set()
 
     def follow_opening_reticle(self, image, point, observed_at, *, portrait=None):
@@ -555,9 +555,7 @@ class Worker:
         recheck_exit = exit_only and hunt_200 and previous.scene.auto_spend_rate is not None
         reading = self.profile.read(image, self.ocr, exit_only=exit_only, recheck_exit=recheck_exit,
                                     sweep_track=self.sweep_track, sweep_at=captured_at)
-        exit_image = (image if "exit" in reading.controls
-                      and (reading.scene.screen, reading.scene.multiplier) == ("arena", 200) else None)
-        reading = replace(reading, balance_captured_at=captured_at, exit_image=exit_image)
+        reading = replace(reading, balance_captured_at=captured_at)
         scene = reading.scene
         if self.portrait_watch and (not self.allowed() or scene.screen in {"lobby", "reward"}):
             self.close_portraits()

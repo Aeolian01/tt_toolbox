@@ -5,9 +5,6 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, call, patch
 
-import cv2
-import numpy as np
-
 from hunt.diagnostics import HuntLog
 from hunt.runtime import Controller
 from hunt.session import ACTION_TIMEOUT, TOTAL_BUDGET_BLOCK, Ledger, Pending, Scene, Session
@@ -533,16 +530,13 @@ class Replay(unittest.TestCase):
         log = self.path.parent / "hunt.jsonl"
         self.controller.diagnostics = HuntLog(log)
         self.addCleanup(self.controller.diagnostics.close)
-        image = np.full((12, 8, 3), 29, np.uint8)
-        self.controller.update(Reading(scene, {"exit": (30, 30)}, "arena", exit_from_video=True, exit_image=image))
+        self.controller.update(Reading(scene, {"exit": (30, 30)}, "arena", exit_from_video=True))
         refresh = Mock(side_effect=AssertionError("unexpected native capture"))
         with patch("hunt.runtime.time", return_value=103.5):
             self.controller.step(refresh, self.tap, lambda: True, refresh_exit=refresh)
         self.assertEqual(self.clicks, [(30, 30)])
         entry = json.loads(log.read_text(encoding="utf-8"))
         self.assertEqual(entry["复核画面"], "视频")
-        saved = cv2.imdecode(np.frombuffer((log.parent / entry["截图"]).read_bytes(), np.uint8), cv2.IMREAD_COLOR)
-        np.testing.assert_array_equal(saved, image)
 
     def test_timed_native_exit_can_recheck_without_another_balance_ocr(self):
         self.in_200(room_cap=3000, auto_balance=253100, auto_started_at=100, auto_balance_step=100)

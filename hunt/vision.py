@@ -87,7 +87,6 @@ class Reading:
     screen_name: str = ""
     exit_from_video: bool = False
     balance_captured_at: float | None = field(default=None, compare=False)
-    exit_image: np.ndarray | None = field(default=None, compare=False, repr=False)
 
     def stable_with(self, previous):
         if self.exit_from_video:
