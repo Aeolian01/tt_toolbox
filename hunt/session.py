@@ -50,6 +50,7 @@ class Scene:
     auto_spend_rate: int | None = None
     reticle_mode: bool = False
     reticle_point: tuple[int, int] | None = None
+    reticle_stable: bool = False
     other_shaman: bool | None = None
     auto_total_margin: int | None = None
 
@@ -109,10 +110,13 @@ class Session:
             if scene.shaman_outcome == "left":
                 self.shaman_reticle = self.shaman_locked_at = None
             return
+        # A stable, separated reticle after the original Shaman disappeared
+        # confirms the turn even if the worker only consumed the second video frame.
+        switch_distance = 80 if scene.reticle_stable and scene.shaman is False else 105
         if (self.shaman_reticle is not None and self.recent_shaman_reticle(now)
-                and math.dist(point, self.shaman_reticle) >= 105):
+                and math.dist(point, self.shaman_reticle) >= switch_distance):
             candidate = self.reticle_candidate
-            if candidate and now > candidate[2] and math.dist(point, candidate[:2]) <= 50:
+            if scene.reticle_stable or candidate and now > candidate[2] and math.dist(point, candidate[:2]) <= 50:
                 self.rotate = True
                 self.shaman_kill_by = "reticle"
                 self.shaman_reticle = self.shaman_locked_at = self.reticle_candidate = None
@@ -277,7 +281,7 @@ class Session:
         now = time() if now is None else now
         if scene.screen == "reward":
             return None, "已识别围猎奖励页，等待手动关闭"
-        no_shaman = scene.shaman is False and not scene.lock_on_shaman
+        no_shaman = scene.shaman is False and not scene.lock_on_shaman and scene.other_shaman is not True
         room_remaining = self.room_cap - self.room_spent
         if self.auto_balance is not None:
             if scene.screen == "lobby":
@@ -314,17 +318,18 @@ class Session:
                                or self.pending.opening_coins is not None
                                and self.auto_balance < self.pending.opening_coins)
                 if firing_seen and not scene.lock_on_shaman:
-                    if self.rotate and scene.shaman is True:
+                    if self.rotate and (scene.shaman is True or scene.other_shaman is True):
                         return None, "场上还有萨满，等待当前锁定结束后重新核对目标"
                     # Locking can hide an edge portrait before the first readable reticle.
                     opening_lock = (self.auto_started_at is not None
-                                    and 0 <= now - self.auto_started_at <= RETICLE_SWITCH_WINDOW
-                                    and (scene.shaman_lock_ready or scene.reticle_point is None))
+                                    and 0 <= now - self.auto_started_at <= RETICLE_SWITCH_WINDOW)
                     if scene.reticle_mode and (self.recent_shaman_reticle(now) or opening_lock
-                                               or scene.reticle_point is None):
+                                               or scene.shaman is True or not scene.reticle_stable):
                         return None, "正在复核萨满准星"
                     if scene.shaman is None:
                         return None, "正在复核场上是否还有萨满和锁定目标"
+                    if scene.reticle_mode:
+                        return "exit", "连续读到准星但未确认锁中萨满，保护退场"
                     return "exit", "锁定目标无法确认为萨满，退出 200 倍场"
                 return None, "正在核对锁定自动开火的扣费"
         if self.pending:

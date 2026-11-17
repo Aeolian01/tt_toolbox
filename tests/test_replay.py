@@ -5,6 +5,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, call, patch
 
+import cv2
+import numpy as np
+
 from hunt.diagnostics import HuntLog
 from hunt.runtime import Controller
 from hunt.session import ACTION_TIMEOUT, TOTAL_BUDGET_BLOCK, Ledger, Pending, Scene, Session
@@ -441,6 +444,15 @@ class Replay(unittest.TestCase):
         self.session.reconcile(replace(left, shaman_outcome=None), 102)
         self.assertFalse(self.session.rotate)
 
+    def test_unconfirmed_lock_waits_for_two_frames_on_another_target(self):
+        self.in_200(auto_balance=90000, auto_started_at=100)
+        frame = replace(ROOM_200, shaman=False, lock_on_shaman=False, reticle_mode=True,
+                        reticle_point=(320, 300), auto_spend_rate=600)
+        self.assertIsNone(self.session.decision(replace(frame, reticle_stable=True), 102)[0])
+        self.assertIsNone(self.session.decision(frame, 104)[0])
+        self.assertIsNone(self.session.decision(replace(frame, reticle_stable=True, shaman=True), 104)[0])
+        self.assertIn("连续读到准星", self.session.decision(replace(frame, reticle_stable=True), 104)[1])
+
     def test_timed_exit_uses_calibrated_rate_without_counting_estimates_as_debits(self):
         self.in_200(room_cap=5000, auto_balance=90000, auto_started_at=100, shaman_locked_at=102)
         waiting = replace(ROOM_200, coins=None, shaman=False, lock_on_shaman=False, reticle_mode=True,
@@ -518,11 +530,19 @@ class Replay(unittest.TestCase):
         self.in_200(room_cap=5000, auto_balance=90000, auto_started_at=100)
         scene = replace(ROOM_200, shaman=False, lock_on_shaman=False, reticle_mode=True,
                         auto_spend_rate=700, auto_stop_margin=2600)
-        self.controller.update(Reading(scene, {"exit": (30, 30)}, "arena", exit_from_video=True))
+        log = self.path.parent / "hunt.jsonl"
+        self.controller.diagnostics = HuntLog(log)
+        self.addCleanup(self.controller.diagnostics.close)
+        image = np.full((12, 8, 3), 29, np.uint8)
+        self.controller.update(Reading(scene, {"exit": (30, 30)}, "arena", exit_from_video=True, exit_image=image))
         refresh = Mock(side_effect=AssertionError("unexpected native capture"))
         with patch("hunt.runtime.time", return_value=103.5):
             self.controller.step(refresh, self.tap, lambda: True, refresh_exit=refresh)
         self.assertEqual(self.clicks, [(30, 30)])
+        entry = json.loads(log.read_text(encoding="utf-8"))
+        self.assertEqual(entry["复核画面"], "视频")
+        saved = cv2.imdecode(np.frombuffer((log.parent / entry["截图"]).read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        np.testing.assert_array_equal(saved, image)
 
     def test_timed_native_exit_can_recheck_without_another_balance_ocr(self):
         self.in_200(room_cap=3000, auto_balance=253100, auto_started_at=100, auto_balance_step=100)
@@ -591,8 +611,9 @@ class Replay(unittest.TestCase):
         watch.size, watch.screen, watch.blockers = (120, 220), "arena", ()
         watch.absent_at = watch.exit_sighting = None
         watch.opening_portrait = watch.only_opening_at = None
+        watch.opening_reticle = None
         watch.profile, watch.ready = Mock(), Mock()
-        watch.profile.video_shaman.return_value = False, False, None
+        watch.profile.video_shaman.return_value = False, False, None, None
         watch.hud_matches = Mock(side_effect=[True, False, True])
         with patch("hunt.worker.cv2.resize"), patch("hunt.worker.perf_counter", side_effect=[100.2, 100.2, 100.4, 100.4, 100.6, 100.6]):
             watch.observe_exit(Mock(received_at=100.2, number=1))
@@ -607,12 +628,54 @@ class Replay(unittest.TestCase):
         watch.size, watch.screen = (1080, 2400), "arena"
         watch.opening_portrait = (100, 100, (50, 1675))
         watch.opening_reticle = None
-        detector = Mock()
-        detector.near_position.side_effect = [(18, 654), (24, 646)]
+        detector = Mock(scale=.4)
+        detector.near_position.side_effect = [(18, 654), (24, 646), (23, 643), None]
+        detector.covered_position.return_value = None
         watch.profile = Mock(reticles={"arena": detector})
         self.assertIsNone(watch.follow_opening_reticle(None, None, 101.6))
         self.assertEqual(watch.follow_opening_reticle(None, None, 102), (24, 646))
-        self.assertIsNone(watch.follow_opening_reticle(None, (210, 440), 102.3))
+        self.assertEqual(watch.follow_opening_reticle(None, (210, 440), 102.3), (23, 643))
+        self.assertIsNone(watch.follow_opening_reticle(None, (210, 440), 102.5))
+
+    def test_occluded_reticle_needs_the_same_opening_portrait_and_two_frames(self):
+        watch = PortraitWatch.__new__(PortraitWatch)
+        watch.size, watch.screen = (1080, 2400), "arena"
+        watch.opening_portrait = (100., 100., (1000, 1680))
+        watch.opening_reticle = None
+        detector = Mock(scale=.4)
+        detector.near_position.return_value = None
+        detector.covered_position.side_effect = [(416, 702), (414, 700)]
+        watch.profile = Mock(reticles={"arena": detector})
+        self.assertIsNone(watch.follow_opening_reticle(None, None, 101.4, portrait=(30, 1680)))
+        detector.covered_position.assert_not_called()
+        self.assertIsNone(watch.follow_opening_reticle(None, None, 101.7, portrait=(1004, 1684)))
+        self.assertEqual(watch.follow_opening_reticle(None, None, 102., portrait=(1004, 1684)), (414, 700))
+        detector.covered_position.assert_called_with(None, (402, 674), after_portrait=False)
+
+    def test_covered_reticle_follows_recent_portrait_as_shaman_enters_arena(self):
+        watch = PortraitWatch.__new__(PortraitWatch)
+        watch.size, watch.screen = (1080, 2400), "arena"
+        watch.opening_portrait = (100., 103.3, (1000, 715))
+        watch.opening_reticle = None
+        detector = Mock(scale=.4)
+        detector.near_position.return_value = None
+        detector.covered_position.side_effect = [(407, 199), (404, 206)]
+        watch.profile = Mock(reticles={"arena": detector})
+        self.assertIsNone(watch.follow_opening_reticle(None, None, 104.0))
+        self.assertEqual(watch.follow_opening_reticle(None, None, 104.5), (404, 206))
+        detector.covered_position.assert_called_with(None, (400, 286), after_portrait=True)
+
+    def test_stable_reticle_turn_exits_immediately_if_no_other_shaman(self):
+        self.in_200(auto_balance=90000, auto_started_at=100)
+        locked = replace(ROOM_200, reticle_mode=True, reticle_point=(415, 699))
+        self.session.reconcile(locked, 101)
+        turned = replace(locked, lock_on_shaman=False, shaman=False, reticle_point=(395, 595),
+                         reticle_stable=True, other_shaman=True)
+        self.session.reconcile(turned, 102)
+        self.assertTrue(self.session.rotate)
+        self.assertIsNone(self.session.decision(turned, 102)[0])
+        self.assertEqual(self.session.decision(replace(turned, other_shaman=False), 102.1),
+                         ("exit", "准星已切换目标，场内无其他萨满，退出 200 倍场"))
 
     def test_calibrated_balance_counts_debits_in_the_same_display_units_after_restart(self):
         self.in_200(budget=20000, room_cap=5000)

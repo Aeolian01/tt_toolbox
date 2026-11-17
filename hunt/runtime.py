@@ -132,9 +132,7 @@ class Controller:
             self.ledger.save(session)
             if self.diagnostics and (room_exit or action == "lock"):
                 if room_exit:
-                    self.diagnostics.record("退场指令已发送", session, confirmed.scene,
-                                            原因=session.room_exit_reason,
-                                            复核画面="视频" if confirmed.exit_from_video else "原图")
+                    self.diagnostics.record_exit(session, confirmed)
                 else:
                     self.diagnostics.record("开锁指令已发送", session, confirmed.scene, 原因=reason)
             # Aim updates stay on the same screen. Buttons still need two new observations.

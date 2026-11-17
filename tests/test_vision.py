@@ -11,7 +11,7 @@ from hunt.coins import read_balance
 from hunt.density import SweepFloor, SweepTrack
 from hunt.score import ScoreBadge, parse_player_score
 from hunt.sweep import SweepMonitor
-from hunt.vision import GrayEdgeKill, Profile, Reticle, Template, read_number, stock_read
+from hunt.vision import GrayEdgeKill, Profile, Reticle, ScaledTemplate, Template, read_number, stock_read
 from toolbox.video import VideoFrame
 
 
@@ -295,6 +295,39 @@ class Vision(unittest.TestCase):
         frame = np.zeros((960, 432, 3), dtype=np.uint8)
         frame[619:687, :36] = pattern[:, 32:, None]
         self.assertEqual(detector.near_position(frame, (23, 676)), (2, 653))
+
+    def test_reticle_recovers_lower_tab_below_right_portrait(self):
+        pattern = np.zeros((68, 68, 3), dtype=np.uint8)
+        cv2.circle(pattern, (34, 34), 24, (255, 255, 255), 5)
+        cv2.line(pattern, (34, 3), (34, 23), (255, 255, 255), 6)
+        cv2.line(pattern, (34, 48), (34, 64), (255, 255, 255), 6)
+        cv2.line(pattern, (46, 34), (64, 34), (255, 255, 255), 6)
+        detector = Reticle(Template((0, 0, 432, 960), pattern, .85), 432)
+        frame = np.zeros((960, 432, 3), dtype=np.uint8)
+        cv2.circle(frame, (400, 672), 33, (255, 255, 255), 2)
+        self.assertIsNone(detector.covered_position(frame, (400, 672)))
+        frame[712:732, 380:] = pattern[48:, :52]
+        self.assertEqual(detector.covered_position(frame, (400, 672)), (414, 698))
+        frame[212:232, 380:] = pattern[48:, :52]
+        self.assertEqual(detector.covered_position(frame, (400, 286), after_portrait=True), (414, 198))
+
+    def test_shaman_portrait_matches_clipped_lower_edges_but_not_the_inside(self):
+        colors = np.random.default_rng(3).integers(0, 256, (25, 25, 3), dtype=np.uint8)
+        pixels = cv2.resize(colors, (100, 100), interpolation=cv2.INTER_NEAREST)
+        detector = ScaledTemplate(Template((0, 100, 400, 100), pixels, .85), edge_bottom=360)
+        pattern = cv2.resize(pixels, (50, 50), interpolation=cv2.INTER_AREA)
+        part = cv2.resize(pattern[:, 14:], None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)
+        frame = np.zeros((420, 400, 3), dtype=np.uint8)
+        frame[242:342, :72] = part
+        self.assertEqual(detector.position(frame), (22, 292))
+        self.assertIsNone(detector.position(frame, exclude=(22, 292, 30)))
+        frame[:, :72] = 0
+        frame[242:342, 12:84] = part
+        self.assertIsNone(detector.position(frame))
+        frame[:] = 0
+        right = cv2.resize(pattern[:, :36], None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)
+        frame[242:342, -72:] = right
+        self.assertEqual(detector.position(frame), (378, 292))
 
     def test_raw_crops_require_two_reads_and_separate_target_template(self):
         profile = self.profile()

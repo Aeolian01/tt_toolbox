@@ -224,11 +224,15 @@ class PortraitWatch:
         image = cv2.resize(frame.image, self.size, interpolation=cv2.INTER_LINEAR)
         if any(template.match(image) for template in self.blockers):
             return
-        present, locked, point = self.profile.video_shaman(image, self.screen)
+        present, locked, point, portrait = self.profile.video_shaman(image, self.screen)
         scene = reading.scene
         other = None
         observed_at = frame.received_at
-        related = self.follow_opening_reticle(image, point, observed_at)
+        if locked:
+            related = point
+            self.opening_reticle = observed_at, point
+        else:
+            related = self.follow_opening_reticle(image, point, observed_at, portrait=portrait)
         if related is not None:
             present = locked = True
             point = related
@@ -257,31 +261,49 @@ class PortraitWatch:
             clear = self.absent_at is not None and 0 < observed_at - self.absent_at < .85
             shaman = False if clear else None
             self.absent_at = observed_at
-            if (clear and self.opening_portrait is not None and observed_at - self.opening_portrait[0] > 2.6
+            if (clear and self.opening_portrait is not None and observed_at - self.opening_portrait[1] >= 1.1
                     and (self.opening_reticle is None or observed_at - self.opening_reticle[0] >= 1.1)):
                 self.opening_portrait = self.only_opening_at = None
+        prior = self.exit_sighting
+        prior_point = prior[2].scene.reticle_point if prior else None
+        reticle_stable = (point is not None and prior_point is not None
+                          and 0 < observed_at - prior[0] < .85 and dist(point, prior_point) <= 50)
         scene = replace(scene, shaman=shaman, lock_on_shaman=locked, reticle_point=point,
+                        reticle_stable=reticle_stable,
                         lock_active=True if locked or scene.lock_active is True else None, other_shaman=other)
-        self.exit_sighting = frame.received_at, frame.number, replace(reading, scene=scene, exit_from_video=True)
+        self.exit_sighting = (frame.received_at, frame.number,
+                              replace(reading, scene=scene, exit_from_video=True, exit_image=frame.image))
         self.ready.set()
 
-    def follow_opening_reticle(self, image, point, observed_at):
-        if self.opening_portrait is None:
-            return None
-        started, _, opening = self.opening_portrait
+    def follow_opening_reticle(self, image, point, observed_at, *, portrait=None):
         previous = self.opening_reticle
         recent = previous is not None and 0 < observed_at - previous[0] < 1.1
-        if not recent and (previous is not None or observed_at - started > 2.6):
-            return None
-        expected = previous[1] if recent else tuple(round(coord * 432 / self.size[0]) for coord in opening)
-        if recent and previous[2] and point is not None and dist(point, expected) >= 105:
-            return None
+        opening = self.opening_portrait
+        if recent:
+            expected = previous[1]
+        else:
+            if previous is not None or opening is None:
+                return None
+            started, last_seen, position = opening
+            if observed_at - started > 2.6 and observed_at - last_seen >= 1.1:
+                return None
+            expected = tuple(round(coord * 432 / self.size[0]) for coord in position)
         if point is None or dist(point, expected) > 67:
-            point = self.profile.reticles[self.screen].near_position(image, expected)
+            detector = self.profile.reticles[self.screen]
+            point = detector.near_position(image, expected)
+            if point is None and opening is not None:
+                last_seen, position = opening[1:]
+                same_portrait = portrait is not None and dist(position, portrait) <= self.size[0] * .09
+                just_hidden = portrait is None and (recent or observed_at - last_seen < 1.1)
+                if same_portrait or just_hidden:
+                    nearby = tuple(round(coord * detector.scale) for coord in (portrait if same_portrait else position))
+                    point = detector.covered_position(image, nearby, after_portrait=just_hidden)
+                    if point is not None and recent and dist(point, expected) > 50:
+                        point = None
         if point is None:
             return None
         confirmed = recent and dist(point, expected) <= 50
-        self.opening_reticle = observed_at, point, confirmed
+        self.opening_reticle = observed_at, point
         return point if confirmed else None
 
     def consume_exit(self, now):
@@ -533,7 +555,9 @@ class Worker:
         recheck_exit = exit_only and hunt_200 and previous.scene.auto_spend_rate is not None
         reading = self.profile.read(image, self.ocr, exit_only=exit_only, recheck_exit=recheck_exit,
                                     sweep_track=self.sweep_track, sweep_at=captured_at)
-        reading = replace(reading, balance_captured_at=captured_at)
+        exit_image = (image if "exit" in reading.controls
+                      and (reading.scene.screen, reading.scene.multiplier) == ("arena", 200) else None)
+        reading = replace(reading, balance_captured_at=captured_at, exit_image=exit_image)
         scene = reading.scene
         if self.portrait_watch and (not self.allowed() or scene.screen in {"lobby", "reward"}):
             self.close_portraits()
