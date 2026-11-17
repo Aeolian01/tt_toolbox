@@ -7,9 +7,10 @@ from .session import ACTION_TIMEOUT
 
 
 class Controller:
-    def __init__(self, ledger, session):
+    def __init__(self, ledger, session, diagnostics=None):
         self.ledger = ledger
         self.session = session
+        self.diagnostics = diagnostics
         self.previous = None
         self.stable = None
         self.latest_balance_at = None
@@ -34,6 +35,16 @@ class Controller:
         self.stable = stable
         return stable
 
+    def reconcile(self, scene, now=None):
+        session = self.session
+        returning = scene.screen == "lobby" and session.room == 200 and not session.lobby_seen
+        spent_before = session.spent
+        session.reconcile(scene, now)
+        if returning and session.lobby_seen and self.diagnostics:
+            self.ledger.save(session)
+            self.diagnostics.record("回大厅结算", session, scene, 倍率=200, 原因=session.last_exit_reason,
+                                    本房实扣=session.last_room_debit, 本次补记=session.spent - spent_before)
+
     def step(self, refresh, tap, allowed, action_block=None, *, holding_aim=False, refresh_exit=None,
              portrait_prechecked=False):
         stable = self.stable
@@ -41,13 +52,15 @@ class Controller:
         if not allowed():
             return "已暂停，等待开始或继续"
         now = time()
-        session.reconcile(stable.scene, now)
+        self.reconcile(stable.scene, now)
         action, reason = session.decision(stable.scene, now)
         self.ledger.save(session)
         original = session.pending
         if action is None and original:
             action = session.retry_action(stable.scene, now)
-            if action or original.sent_at is not None and now - original.sent_at >= ACTION_TIMEOUT:
+            if action == "exit" and original.action == "lock":
+                reason = "开锁回显超时，保护退场"
+            elif action or original.sent_at is not None and now - original.sent_at >= ACTION_TIMEOUT:
                 reason = f"操作回显未确认，正在重新核对。{reason}"
         if action is None:
             return reason
@@ -80,26 +93,33 @@ class Controller:
             return "画面已变化，正在重新识别"
         if auto_exit and not stable.exit_from_video:
             confirmed_at = time()
-            session.reconcile(confirmed.scene, confirmed_at)
+            self.reconcile(confirmed.scene, confirmed_at)
             self.ledger.save(session)
             # A new Shaman can enter after the first decision to leave.
-            still_exiting = (session.decision(confirmed.scene, confirmed_at)[0] == "exit"
-                             or session.retry_action(confirmed.scene, confirmed_at) == "exit")
+            confirmed_action, confirmed_reason = session.decision(confirmed.scene, confirmed_at)
+            still_exiting = (confirmed_action == "exit" or session.retry_action(confirmed.scene, confirmed_at) == "exit")
             if not still_exiting:
                 return "退场前画面已变化，正在重新核对围猎场"
+            if confirmed_action == "exit":
+                reason = confirmed_reason
         if not allowed():
             return "已暂停，等待开始或继续"
         previous_lock = (session.auto_balance, session.auto_balance_step, session.shaman_locked_at,
                          session.auto_started_at, session.auto_start_spent,
                          session.shaman_reticle, session.reticle_candidate)
+        previous_exit_reason = session.room_exit_reason
+        room_exit = action == "exit" and (confirmed.scene.screen, confirmed.scene.multiplier) == ("arena", 200)
 
         def undo_reservation():
             session.pending = original
+            session.room_exit_reason = previous_exit_reason
             (session.auto_balance, session.auto_balance_step, session.shaman_locked_at,
              session.auto_started_at, session.auto_start_spent,
              session.shaman_reticle, session.reticle_candidate) = previous_lock
 
         session.reserve(action, confirmed.scene, time())
+        if room_exit and session.room_exit_reason is None:
+            session.room_exit_reason = reason
         if action != "lock":
             session.pending.sent_at = now
         try:
@@ -110,6 +130,13 @@ class Controller:
         if allowed() and tap(point):
             session.pending.sent_at = time()
             self.ledger.save(session)
+            if self.diagnostics and (room_exit or action == "lock"):
+                if room_exit:
+                    self.diagnostics.record("退场指令已发送", session, confirmed.scene,
+                                            原因=session.room_exit_reason,
+                                            复核画面="视频" if confirmed.exit_from_video else "原图")
+                else:
+                    self.diagnostics.record("开锁指令已发送", session, confirmed.scene, 原因=reason)
             # Aim updates stay on the same screen. Buttons still need two new observations.
             if action != "sweep":
                 self.disconnected()

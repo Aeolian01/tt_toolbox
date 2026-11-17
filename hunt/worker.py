@@ -12,8 +12,11 @@ import cv2
 
 from toolbox.ocr import WindowsOcr
 from toolbox.video import VideoStream
+from .density import SweepTrack
+from .diagnostics import HuntLog
 from .runtime import Controller
-from .session import Ledger, ROOM_CAP, Scene, Session
+from .session import Ledger, ROOM_CAP, TOTAL_BUDGET_BLOCK, Scene, Session
+from .sweep import NATIVE_CHECK_AGE, SweepMonitor
 from .touch import HeldTouch
 from .vision import Profile, Reading, SHAMAN_EDGES
 
@@ -30,6 +33,8 @@ class Status:
     reserved: int = 0
     room: int | None = None
     room_cap: int = ROOM_CAP
+    last_exit_reason: str | None = None
+    last_room_debit: int | None = None
 
 
 class ScoreMonitor:
@@ -312,18 +317,23 @@ class PortraitWatch:
 
 
 class Worker:
-    def __init__(self, device, data):
+    def __init__(self, device, data, *, log_path=None):
         self.device = device
         self.touch = HeldTouch(device)
         self.data = Path(data)
         self.stop = threading.Event()
         self.command = queue.SimpleQueue()
+        self.diagnostics = HuntLog(log_path) if log_path is not None else None
         self.request = None
         self.active = None
+        self.resetting = False
         self.profile = None
         self.ocr = None
         self.score_monitor = None
         self.portrait_watch = None
+        self.sweep_monitor = None
+        self.sweep_track = SweepTrack()
+        self.sweep_retry_at = 0.
         self.portrait_preview = None
         self.portrait_fallback_until = 0
         self.video_tracking_since = None
@@ -335,13 +345,23 @@ class Worker:
         self.thread = threading.Thread(target=self.run, name="hunt-worker", daemon=True)
 
     def begin(self, budget, stock, new, room_cap=ROOM_CAP):
+        if not self.resetting:
+            self.request_run(budget, stock, new, room_cap, activate=True)
+
+    def reset_round(self, budget, stock, room_cap=ROOM_CAP):
+        if not self.resetting:
+            self.resetting = True
+            self.request_run(budget, stock, True, room_cap, activate=False)
+
+    def request_run(self, budget, stock, new, room_cap, *, activate):
         token = object()
         self.request = token
         self.touch.release()
-        self.command.put((token, budget, stock, new, room_cap))
+        self.command.put((token, budget, stock, new, room_cap, activate))
 
     def pause(self):
         self.request = None
+        self.resetting = False
         self.touch.release()
 
     def allowed(self):
@@ -358,6 +378,9 @@ class Worker:
     def send(self, device, points):
         cancelled = lambda: not self.allowed()
         if self.controller.session.pending.action == "sweep":
+            watch = self.sweep_monitor
+            if watch and (latest := watch.current(perf_counter())) is not None:
+                return latest[1] is not None and self.touch.aim(latest[1], cancelled)
             (x0, y0), (x1, y1) = points
             return self.touch.aim(((x0 + x1) // 2, (y0 + y1) // 2), cancelled)
         self.touch.release(wait=True)
@@ -374,30 +397,44 @@ class Worker:
             return "仅观察 · 等待核验当前国服围猎画面和控件"
         return None
 
-    def begin_session(self, token, budget, stock, new, device_key, stable, room_cap=ROOM_CAP):
+    def begin_session(self, token, budget, stock, new, device_key, stable, room_cap=ROOM_CAP, *, activate=True):
         previous = self.controller.session
+        scene = stable.scene
         if previous and not new and previous.device != device_key:
             return "此记录属于另一台模拟器，请连接原模拟器继续"
-        if previous and new:
-            if previous.pending or previous.auto_balance is not None:
-                return "原运行有待确认操作，请先继续原运行核对"
-            if stable.scene.screen != "lobby":
-                return "请先回到已识别的围猎大厅，再开始新一轮"
+        same_device = previous is not None and previous.device == device_key
+        if new:
+            if same_device:
+                self.controller.reconcile(scene)
+                self.controller.ledger.save(previous)
+            if previous and (previous.pending or previous.auto_balance is not None):
+                return "本轮累计尚未清零。上一轮还有待确认操作或扣费，请先完成结算。"
+            if scene.screen not in {"lobby", "arena"} or previous and not same_device and scene.screen != "lobby":
+                return "请在已识别的围猎大厅或原围猎房间开启新一轮。"
+            if scene.screen == "arena" and scene.multiplier == 200 and scene.lock_active is True:
+                return "本轮累计尚未清零。游戏仍有开启的锁定效果，请先退场或等效果结束。"
         reserved = previous.pending.reserved if previous and previous.pending else 0
         if previous and not new and budget < previous.spent + reserved:
             return "总预算不能低于已扣费和已预留金额"
-        if previous is None or new:
-            self.controller.session = Session(device_key, budget, stock, room_cap=room_cap)
-            if previous is not None and previous.device == device_key:
-                self.controller.session.room = previous.room
-                self.controller.session.room_spent = previous.room_spent
-                self.controller.session.rage_used = previous.rage_used
-                self.controller.session.lobby_seen = True
+        if new:
+            if same_device and scene.screen == "arena" and previous.room == scene.multiplier and not previous.lobby_seen:
+                updated = replace(previous, budget=budget, stock_goal=stock, room_cap=room_cap,
+                                  spent=0, auto_start_spent=0)
+            else:
+                updated = Session(device_key, budget, stock, room_cap=room_cap)
+                if same_device:
+                    updated.last_exit_reason = previous.last_exit_reason
+                    updated.last_room_debit = previous.last_room_debit
+        elif previous is None:
+            updated = Session(device_key, budget, stock, room_cap=room_cap)
         else:
-            previous.budget, previous.stock_goal = budget, stock
-            previous.room_cap = room_cap
-        self.controller.ledger.save(self.controller.session)
-        self.active = token
+            updated = replace(previous, budget=budget, stock_goal=stock, room_cap=room_cap)
+        self.controller.ledger.save(updated)
+        self.controller.session = updated
+        self.active = token if activate else None
+        if new and self.diagnostics:
+            self.diagnostics.last_wait = None
+            self.diagnostics.record("新一轮已清零", updated, scene, 上轮累计已扣=previous.spent if previous else 0)
         return None
 
     def next_reading(self, device):
@@ -467,7 +504,10 @@ class Worker:
         self.portrait_prechecked = False
         foreground = device.foreground()
         if not foreground:
+            if self.sweep_monitor:
+                self.sweep_monitor.deadline = 0.
             self.touch.release()
+            self.close_sweep_video()
             self.close_scores()
             self.close_portraits()
         previous = self.controller.previous if self.controller else None
@@ -481,14 +521,18 @@ class Worker:
         if not foreground or self.profile is None:
             return Reading(Scene(), {}), foreground
         if self.size_mismatch:
+            if self.sweep_monitor:
+                self.sweep_monitor.deadline = 0.
             self.touch.release()
+            self.close_sweep_video()
             self.close_scores()
             self.close_portraits()
             return Reading(Scene(), {}), foreground
         if self.ocr is None:
             self.ocr = WindowsOcr()
-        reading = replace(self.profile.read(image, self.ocr, exit_only=exit_only),
-                          balance_captured_at=captured_at)
+        reading = self.profile.read(image, self.ocr, exit_only=exit_only,
+                                    sweep_track=self.sweep_track, sweep_at=captured_at)
+        reading = replace(reading, balance_captured_at=captured_at)
         scene = reading.scene
         if self.portrait_watch and (not self.allowed() or scene.screen in {"lobby", "reward"}):
             self.close_portraits()
@@ -506,16 +550,64 @@ class Worker:
                 reading = replace(reading, scene=replace(scene, shaman_outcome="kill", shaman_kill_by=actor))
         elif scene.screen != "unknown" or not self.allowed():
             self.close_scores()
-        if self.touch.holding:
-            session = self.controller.session
-            if (not self.allowed() or (scene.screen, scene.multiplier) != ("arena", 1)
-                    or scene.locks is None or scene.locks >= session.stock_goal
-                    or scene.coins == 0 or "sweep" not in reading.controls):
-                self.touch.release()
+        watch = self.sweep_monitor
+        eligible = self.can_sweep(scene)
+        if eligible:
+            if watch and watch.screen == reading.screen_name and (latest := watch.current(perf_counter())) is not None:
+                controls = {key: point for key, point in reading.controls.items() if key != "sweep"}
+                if latest[1] is not None:
+                    controls["sweep"] = latest[1], latest[1]
+                reading = replace(reading, controls=controls)
+        else:
+            self.sweep_track = SweepTrack()
+            if watch:
+                watch.deadline = 0.
+        if self.touch.holding and (not eligible or "sweep" not in reading.controls):
+            self.touch.release()
         return reading, foreground
+
+    def can_sweep(self, scene):
+        session = self.controller.session if self.controller else None
+        return (self.allowed() and session is not None and (scene.screen, scene.multiplier) == ("arena", 1)
+                and scene.locks is not None and scene.locks < session.stock_goal and scene.coins != 0)
+
+    def update_sweep_video(self, device, stable):
+        scene, name = stable.scene, stable.screen_name
+        watch = self.sweep_monitor
+        now = perf_counter()
+        if watch and (watch.error or watch.video.error):
+            self.close_sweep_video()
+            self.sweep_retry_at = perf_counter() + 2
+            watch = None
+        if not self.can_sweep(scene):
+            if watch:
+                watch.deadline = 0.
+                if not self.allowed() or scene.screen in {"lobby", "reward"} or scene.multiplier == 200:
+                    self.close_sweep_video()
+            return
+        if name not in self.profile.sweep_floors or "multiplier" in self.profile.screens[name].get("fields", {}):
+            return
+        if watch and watch.screen != name:
+            self.close_sweep_video()
+            watch = None
+        if watch is None and now >= self.sweep_retry_at:
+            watch = self.sweep_monitor = SweepMonitor(device, self.profile, name, self.touch, self.allowed)
+        if watch:
+            watch.deadline = perf_counter() + NATIVE_CHECK_AGE
+
+    def close_sweep_video(self):
+        if self.sweep_monitor:
+            watch, self.sweep_monitor = self.sweep_monitor, None
+            watch.close()
 
     def publish(self, reason, scene=Scene()):
         session = self.controller.session if self.controller else None
+        if self.diagnostics and session:
+            self.diagnostics.wait(session, scene, reason)
+        if session and reason == TOTAL_BUDGET_BLOCK:
+            margin = scene.auto_total_margin or scene.auto_stop_margin
+            if margin is not None:
+                reason += f"（剩余 {session.budget - session.spent:,}，需高于退场预留 {margin:,} 金猎币）"
         self.status = Status(
             reason, scene, self.image, self.allowed(), session is not None,
             session.spent if session else 0,
@@ -523,6 +615,8 @@ class Worker:
             session.pending.reserved if session and session.pending else 0,
             session.room if session else None,
             session.room_cap if session else ROOM_CAP,
+            session.last_exit_reason if session else None,
+            session.last_room_debit if session else None,
         )
 
     def run(self):
@@ -534,7 +628,7 @@ class Worker:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             session = None
             ledger_hold = f"本轮记录读不到，保留原文件 · {exc}"
-        self.controller = Controller(ledger, session)
+        self.controller = Controller(ledger, session, self.diagnostics)
         hold = ledger_hold or profile_hold
         device = None
         device_key = None
@@ -547,10 +641,13 @@ class Worker:
                 try:
                     while not self.command.empty():
                         request = self.command.get_nowait()
-                        if request[0] is self.request and not hold:
-                            start_request = request
-                            start_error = None
-                            self.controller.disconnected()
+                        if request[0] is self.request:
+                            if not hold:
+                                start_request = request
+                                start_error = None
+                                self.controller.disconnected()
+                            elif not request[-1]:
+                                self.resetting = False
                     if device is None:
                         device_key = f"{self.device.serial}/{self.device.instance_name()}"
                         device = self.device
@@ -558,14 +655,31 @@ class Worker:
                     if reading is None:
                         continue
                     stable = self.controller.update(reading)
+                    session = self.controller.session
+                    if (not self.allowed() and session and session.device == device_key
+                            and (session.pending or session.auto_balance is not None)):
+                        self.controller.reconcile(stable.scene)
+                        self.controller.ledger.save(session)
                     if start_request is not None:
-                        token, budget, stock, new, room_cap = start_request
+                        token, budget, stock, new, room_cap, activate = start_request
                         if token is not self.request:
                             start_request = None
                         elif stable.scene.screen != "unknown":
-                            start_error = self.begin_session(token, budget, stock, new,
-                                                             device_key, stable, room_cap)
                             start_request = None
+                            try:
+                                start_error = self.begin_session(token, budget, stock, new, device_key,
+                                                                 stable, room_cap, activate=activate)
+                                if not activate:
+                                    if start_error and self.diagnostics and self.controller.session:
+                                        self.diagnostics.record("新一轮未清零", self.controller.session,
+                                                                stable.scene, 原因=start_error)
+                                    start_error = start_error or "本轮累计已清零。按 F8 开始。"
+                            finally:
+                                if not activate:
+                                    self.resetting = False
+                    session = self.controller.session
+                    if foreground and not hold and not start_error and session and session.device == device_key:
+                        self.update_sweep_video(device, stable)
                     if ledger_hold:
                         reason = ledger_hold
                     elif stable.scene.screen == "reward" and not self.allowed():
@@ -582,15 +696,13 @@ class Worker:
                     elif self.size_mismatch:
                         reason = "原始截图分辨率与校准不符，等待恢复校准分辨率"
                     elif start_request is not None:
-                        reason = "开始前正在重新核对围猎画面"
+                        reason = "正在核对并清零本轮累计" if self.resetting else "开始前正在重新核对围猎画面"
                     elif not self.allowed():
                         session = self.controller.session
                         reason = "仅观察 · 已有本轮记录，F8 继续" if session else "仅观察 · F8 开始"
                         if session and session.device == device_key and session.auto_balance is not None:
-                            session.reconcile(stable.scene)
-                            self.controller.ledger.save(session)
-                            if session.auto_balance is not None:
-                                reason = "已暂停输入 · 游戏可能仍在自动开火，请在游戏里退场"
+                            reason = ("等待完整余额确认锁定的最后扣费" if stable.scene.screen == "lobby" else
+                                      "已暂停输入 · 游戏可能仍在自动开火，请在游戏里退场")
                     elif self.controller.session.device != device_key:
                         reason = "连接到了另一台模拟器，等待原模拟器重连"
                     else:
@@ -620,6 +732,7 @@ class Worker:
                     self.publish(f"自动重试连接或识别 · {exc}")
                     self.close_scores()
                     self.close_portraits()
+                    self.close_sweep_video()
                     self.close_ocr()
                     self.stop.wait(1.5)
         finally:
@@ -630,7 +743,10 @@ class Worker:
                 pass
             self.close_scores()
             self.close_portraits()
+            self.close_sweep_video()
             self.close_ocr()
+            if self.diagnostics:
+                self.diagnostics.close()
 
     def close_scores(self):
         if self.score_monitor:

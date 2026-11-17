@@ -13,6 +13,7 @@ from .coins import BALANCE_STEP
 ROOM_CAP = 5000
 DEFAULT_BUDGET = 20000
 DEFAULT_STOCK = 5
+TOTAL_BUDGET_BLOCK = "剩余总预算不足以开启自动开火"
 ACTION_TIMEOUT = 10
 LOBBY_MULTIPLIERS = (1, 2, 5, 10, 20, 50, 100, 200)
 CAROUSEL_ACTIONS = frozenset(("select_lower", "select_higher"))
@@ -93,6 +94,9 @@ class Session:
     auto_start_spent: int = 0
     shaman_reticle: tuple[int, int] | None = None
     reticle_candidate: tuple[int, int, float] | None = None
+    room_exit_reason: str | None = None
+    last_exit_reason: str | None = None
+    last_room_debit: int | None = None
 
     def recent_shaman_reticle(self, now):
         return self.shaman_locked_at is not None and 0 <= now - self.shaman_locked_at <= RETICLE_SWITCH_WINDOW
@@ -244,6 +248,10 @@ class Session:
             # The lock effect has ended and the last visible debit was recorded.
             self.auto_balance = None
         if scene.screen == "lobby":
+            if self.room == 200 and not self.lobby_seen:
+                self.last_exit_reason = self.room_exit_reason or "回到大厅，退场原因未记录"
+                self.last_room_debit = self.room_spent
+                self.room_exit_reason = None
             self.lobby_seen = True
         elif scene.screen == "arena" and scene.multiplier in {1, 200}:
             if self.lobby_seen or self.room is None:
@@ -259,6 +267,7 @@ class Session:
                 self.shaman_locked_at = None
                 self.shaman_reticle = self.reticle_candidate = None
                 self.auto_started_at = None
+                self.room_exit_reason = None
                 self.lobby_seen = False
                 if self.room == 200:
                     self.observe_shaman(scene, now)
@@ -282,11 +291,15 @@ class Session:
                 if ((balance is None and outstanding is None)
                         or (balance is not None and balance != self.auto_balance)):
                     return "exit", "扣费无法确认，退出 200 倍场"
-                remaining = min(self.budget - self.spent, self.auto_balance - (self.auto_balance_step - 1))
-                remaining -= outstanding or 0
                 total_margin = scene.auto_total_margin or scene.auto_stop_margin
-                if total_margin is None or remaining <= total_margin:
-                    return "exit", "已到自动开火的退场额度"
+                if total_margin is None:
+                    return "exit", "缺少自动开火的退场预留，保护退场"
+                budget_left = self.budget - self.spent
+                balance_left = self.auto_balance - (self.auto_balance_step - 1)
+                if min(budget_left, balance_left) - (outstanding or 0) <= total_margin:
+                    if budget_left <= balance_left:
+                        return "exit", "总预算剩余达到退场预留"
+                    return "exit", "游戏余额达到退场预留"
                 estimated_room_left = room_remaining - (outstanding or 0)
                 if estimated_room_left <= scene.auto_stop_margin:
                     if no_shaman or scene.reticle_mode and scene.other_shaman is False:
@@ -400,7 +413,7 @@ class Session:
             return "等待核验金猎币读数和自动开火退场余量"
         total_margin = scene.auto_total_margin or scene.auto_stop_margin
         if self.budget - self.spent <= total_margin:
-            return "剩余总预算不足以开启自动开火"
+            return TOTAL_BUDGET_BLOCK
         if self.room_cap - self.room_spent <= scene.auto_stop_margin:
             return "本房预算不足以开启自动开火"
         lower = balance if scene.coins is not None else balance - (BALANCE_STEP - 1)
@@ -479,6 +492,10 @@ class Ledger:
                 or (session.player_score is not None and
                     (type(session.player_score) is not int or session.player_score < 0))
                 or session.shaman_kill_by not in (None, "self", "other", "reticle")
+                or any(not isinstance(reason, str) for reason in
+                       (session.room_exit_reason, session.last_exit_reason) if reason is not None)
+                or session.last_room_debit is not None and
+                (type(session.last_room_debit) is not int or session.last_room_debit < 0)
                 or type(session.rage_used) is not bool):
             raise ValueError("预算或房间记录无效")
         pending = session.pending

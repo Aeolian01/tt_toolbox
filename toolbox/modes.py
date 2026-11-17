@@ -69,7 +69,6 @@ class ModeRuntime:
         device = AdbDevice(choice.adb, choice.serial, self.gate, instance=choice.instance)
         self.recovery = MuMuRecovery(choice.mumu, device) if choice.mumu else None
         self.last = Status(reason="正在连接模拟器")
-        self.new_hunt = False
         if mode == "fish":
             runtime = AndroidRuntime(device, fishing_config(values, observe), values["video_delay"],
                                      progress=saved.fish)
@@ -82,7 +81,7 @@ class ModeRuntime:
             runtime = RallyRuntime(device, observe=observe, session=session,
                                    log_path=data / "logs" / "rally.jsonl")
         else:
-            runtime = Worker(device, data / "hunt")
+            runtime = Worker(device, data / "hunt", log_path=data / "logs" / "hunt.jsonl")
         self.runtime = runtime
         self.thread = runtime.thread
         self.thread.start()
@@ -93,6 +92,8 @@ class ModeRuntime:
         runtime = self.runtime
         if self.mode == "hunt" and self.observe:
             return "取消勾选「仅观察」后，可按 F8 开始或继续围猎。"
+        if self.mode == "hunt" and runtime.resetting:
+            return "正在清零本轮累计，请稍候。"
         if self.status().running:
             return ""
         self.gate.set(not self.observe)
@@ -103,8 +104,7 @@ class ModeRuntime:
         elif self.mode == "rally":
             runtime.begin()
         else:
-            runtime.begin(values["budget"], values["stock"], self.new_hunt, values.get("room_cap", ROOM_CAP))
-            self.new_hunt = False
+            runtime.begin(values["budget"], values["stock"], False, values.get("room_cap", ROOM_CAP))
         return ""
 
     def pause(self):
@@ -133,8 +133,8 @@ class ModeRuntime:
         elif self.mode == "ruins":
             self.runtime.command("new", values["budget"])
         elif self.mode == "hunt":
-            self.new_hunt = True
-            return "已选择新一轮。回到围猎大厅后按 F8 确认。"
+            self.gate.set(False)
+            self.runtime.reset_round(values["budget"], values["stock"], values.get("room_cap", ROOM_CAP))
         return ""
 
     def status(self):
@@ -181,7 +181,12 @@ class ModeRuntime:
         multiplier = f"{scene.multiplier} 倍" if scene.multiplier else "倍率待识别"
         stock = "—" if scene.locks is None else str(scene.locks)
         coins = (scene.coins_abbreviated or "—") if scene.coins is None else f"{scene.coins:,}"
-        return Status(HUNT_LABELS.get(scene.screen, "围猎画面待识别"), status.reason, counts,
+        reason = status.reason
+        if status.last_exit_reason is not None:
+            reason += f"\n上房退场 · {status.last_exit_reason}"
+            if status.last_room_debit is not None:
+                reason += f" · 实扣 {status.last_room_debit:,} 金猎币"
+        return Status(HUNT_LABELS.get(scene.screen, "围猎画面待识别"), reason, counts,
                       status.image, runtime.allowed(),
                       f"{multiplier} · 锁定库存 {stock} · 金猎币 {coins}")
 

@@ -1,11 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Locate clusters in the calibrated 1x playfield."""
+"""Choose a firing direction through targets in the calibrated 1x playfield."""
+from dataclasses import dataclass
+
 import cv2
 import numpy as np
 
 
 _OUTLINE_KERNEL = np.ones((3, 3), np.uint8)
 _SCORE_KERNEL = np.ones((7, 7), np.uint8)
+
+
+@dataclass
+class SweepTrack:
+    centers: np.ndarray | None = None
+    captured_at: float | None = None
+    aim: np.ndarray | None = None
 
 
 class SweepFloor:
@@ -18,8 +27,9 @@ class SweepFloor:
             raise ValueError("1 倍场地模板的可扫射区域为空")
         self.size = self.image.shape[1::-1]
         self.area = np.count_nonzero(self.playfield)
+        self.origin = np.array((self.size[0] / 2, np.flatnonzero(self.playfield.any(axis=1))[-1]), dtype=np.float32)
 
-    def aim(self, image):
+    def aim(self, image, track=None, captured_at=None):
         board = cv2.resize(image, self.size, interpolation=cv2.INTER_AREA)
         delta = cv2.absdiff(board, self.image).max(axis=2)
         hue, saturation, value = cv2.split(cv2.cvtColor(board, cv2.COLOR_BGR2HSV))
@@ -33,21 +43,51 @@ class SweepFloor:
             return None
         shape = cv2.morphologyEx(dark.astype(np.uint8), cv2.MORPH_CLOSE, _OUTLINE_KERNEL)
         _, _, stats, centers = cv2.connectedComponentsWithStats(shape)
-        targets = [(int(cx), int(cy), w) for (_, _, w, h, area), (cx, cy) in zip(stats[1:], centers[1:])
+        targets = [(cx, cy, w, h) for (_, _, w, h, area), (cx, cy) in zip(stats[1:], centers[1:])
                    if 4 <= w <= 70 and 5 <= h <= 65 and area >= 13
-                   and self.playfield[int(cy), int(cx)]]
+                   and self.playfield[round(cy), round(cx)]]
         if not targets:
             return None
-        density = cv2.boxFilter(dark.astype(np.float32), -1, (55, 39), normalize=False)
-        x, y, width = max(targets, key=lambda target: density[target[1], target[0]])
-        row = self.playfield[y]
-        nearby = [cx for cx, cy, _ in targets if abs(cx - x) <= 26 and abs(cy - y) <= 12]
-        radius = max(5, min(width // 2, 14))
-        left = max(0, min(nearby) - radius)
-        right = min(self.size[0] - 1, max(nearby) + radius)
-        if not row[left:right + 1].all():
-            left, right = x - radius, x + radius
-            if left < 0 or right >= self.size[0] or not row[left:right + 1].all():
-                return None
+        targets = np.asarray(targets, dtype=np.float32)
+        points = targets[:, :2]
+        if track is not None and captured_at is not None:
+            points = self.predict(points, track, captured_at)
+            track.centers, track.captured_at = targets[:, :2], captured_at
+
+        candidates = points
+        if track is not None and track.aim is not None:
+            candidates = np.vstack((points, track.aim))
+        directions = candidates - self.origin
+        directions /= np.maximum(np.linalg.norm(directions, axis=1, keepdims=True), 1)
+        offsets = points - self.origin
+        across = np.abs(offsets[:, :1] * directions[:, 1] - offsets[:, 1:] * directions[:, 0])
+        radius = np.clip(np.sqrt(targets[:, 2] * targets[:, 3]) * .32, 4, 12)[:, None]
+        in_path = (offsets @ directions.T > 0) & (across <= radius)
+        # Count separate targets. A large outline alone does not outweigh a group.
+        scores = np.where(in_path, 1 + .2 * (1 - across / radius), 0).sum(axis=0)
+        best = int(scores[:len(points)].argmax())
+        if len(candidates) > len(points) and scores[-1] > 0 and scores[best] <= scores[-1] * 1.35:
+            best = len(candidates) - 1
+        point = candidates[best]
+        if track is not None:
+            track.aim = point
         sx, sy = image.shape[1] / self.size[0], image.shape[0] / self.size[1]
-        return ((round(left * sx), round(y * sy)), (round(right * sx), round(y * sy)))
+        position = round(point[0] * sx), round(point[1] * sy)
+        return position, position
+
+    def predict(self, centers, track, captured_at):
+        if track.centers is None or not .035 <= (dt := captured_at - track.captured_at) <= .3:
+            return centers
+        delta = centers[:, None] - track.centers
+        distance = np.sum(delta**2, axis=2)
+        previous = distance.argmin(axis=1)
+        rows = np.arange(len(centers))
+        limit = self.size[0] * .045
+        matched = (distance.argmin(axis=0)[previous] == rows) & (distance[rows, previous] <= limit**2)
+        advance = delta[rows, previous] * min(2., .12 / dt)
+        predicted = centers + np.where(matched[:, None], np.clip(advance, -limit, limit), 0)
+        x, y = np.rint(predicted).astype(int).T
+        w, h = self.size
+        playable = (0 <= x) & (x < w) & (0 <= y) & (y < h)
+        playable &= self.playfield[np.clip(y, 0, h-1), np.clip(x, 0, w-1)]
+        return np.where(playable[:, None], predicted, centers)

@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Record why the hunt acted and what the game actually charged."""
+from time import time
+
+from toolbox.diagnostics import LocalLog
+from .session import TOTAL_BUDGET_BLOCK
+
+
+class HuntLog(LocalLog):
+    def __init__(self, path):
+        super().__init__(path)
+        self.last_wait = None
+
+    def record(self, event, session, scene, **details):
+        fields = {
+            "倍率": scene.multiplier,
+            "锁定库存": scene.locks,
+            "游戏余额": scene.coins if scene.coins is not None else scene.coins_quantized,
+            "总预算": session.budget,
+            "累计已扣": session.spent,
+            "总预算剩余": session.budget - session.spent,
+            "单房额度": session.room_cap,
+            "本房已扣": session.room_spent,
+            "场上有萨满": scene.shaman,
+            "场上有其他萨满": scene.other_shaman,
+        }
+        if scene.auto_stop_margin is not None:
+            fields["单房退场预留"] = scene.auto_stop_margin
+            fields["总预算退场预留"] = scene.auto_total_margin or scene.auto_stop_margin
+        if session.auto_balance is not None:
+            fields["最近确认余额"] = session.auto_balance
+            estimate = session.outstanding_timed_spend(scene, time())
+            if estimate is not None:
+                fields["预计未入账扣费"] = estimate
+                fields["扣除预估后总预算剩余"] = session.budget - session.spent - estimate
+        fields.update(details)
+        self.write(event, **{key: value for key, value in fields.items() if value is not None})
+
+    def wait(self, session, scene, reason):
+        if reason == TOTAL_BUDGET_BLOCK or reason in {"本房预算不足以开启自动开火", "金猎币余额不足以开启自动开火"}:
+            event = "开锁受限"
+        elif "等待完整余额确认锁定的最后扣费" in reason:
+            event = "等待大厅结算"
+        else:
+            return
+        key = reason, session.budget, session.spent, session.room_spent
+        if self.last_wait != key:
+            self.last_wait = key
+            self.record(event, session, scene, 原因=reason)

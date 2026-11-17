@@ -557,7 +557,8 @@ class Profile:
                 return True, True
         return True, False
 
-    def read(self, image, ocr, *, exit_only=False, seek_portrait=False, prepare_lock=False, prepare_exit=False):
+    def read(self, image, ocr, *, exit_only=False, seek_portrait=False, prepare_lock=False, prepare_exit=False,
+             sweep_track=None, sweep_at=None):
         if image.shape[:2][::-1] != self.size:
             return Reading(Scene(), {})
         matches = {}
@@ -584,7 +585,7 @@ class Profile:
             sweep = spec["sweep"]
             if match(sweep["anchor"]):
                 floor = self.sweep_floors.get(name)
-                trajectory = floor.aim(image) if floor is not None else None
+                trajectory = floor.aim(image, sweep_track, sweep_at) if floor is not None else None
                 if trajectory is None and sweep.get("targets"):
                     trajectory = self.targeted_sweep(image, sweep["targets"])
                 if trajectory:

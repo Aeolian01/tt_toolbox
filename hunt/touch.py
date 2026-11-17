@@ -44,14 +44,17 @@ class HeldTouch:
             process = self.process
             return process is not None and not process.stdin.closed and process.poll() is None
 
-    def aim(self, point, cancelled):
-        if cancelled():
+    def aim(self, point, cancelled, *, move_only=False):
+        if cancelled() or move_only and not self.holding:
             return False
         device = self.device
-        device.verify_instance()
-        if not device.foreground():
-            self.release()
-            return False
+        # Video steering can only move the existing stream. Its caller checks
+        # the latest arena frame and the worker's native foreground deadline.
+        if not move_only:
+            device.verify_instance()
+            if not device.foreground():
+                self.release()
+                return False
         gate = device.gate
         with self.lock, (gate.lock if gate else nullcontext()):
             if cancelled() or (gate and not gate.enabled):
@@ -62,6 +65,8 @@ class HeldTouch:
                 process = None
             action = "MOVE"
             if process is None:
+                if move_only:
+                    return False
                 process = subprocess.Popen(
                     [device.adb, "-s", device.serial, "shell", "-T", "sh", "-c", shlex.quote(_TOUCH_SCRIPT)],
                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

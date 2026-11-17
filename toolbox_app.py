@@ -318,7 +318,10 @@ class App:
         self.counts.set(status.counts)
         self.detail.set(status.detail)
         self.reason.set(status.reason)
-        ready = self.coordinator.current is not None and self.coordinator.current.thread.is_alive()
+        current = self.coordinator.current
+        ready = current is not None and current.thread.is_alive()
+        if ready and self.mode == "hunt" and current.runtime.resetting:
+            ready = False
         self.start_button.configure(state="normal" if ready and not status.running else "disabled")
         self.new_button.configure(state="normal" if ready and not status.running and self.mode != "rally"
                                   else "disabled")

@@ -1,11 +1,13 @@
 from dataclasses import replace
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, call, patch
 
+from hunt.diagnostics import HuntLog
 from hunt.runtime import Controller
-from hunt.session import ACTION_TIMEOUT, Ledger, Pending, Scene, Session
+from hunt.session import ACTION_TIMEOUT, TOTAL_BUDGET_BLOCK, Ledger, Pending, Scene, Session
 from hunt.touch import HeldTouch
 from hunt.vision import Reading
 from hunt.worker import PortraitWatch, Worker
@@ -200,6 +202,27 @@ class Replay(unittest.TestCase):
         self.assertEqual(worker.touch.release.call_args_list, [call(), call(), call()])
         self.assertFalse(worker.allowed())
 
+    def test_1x_video_overrides_slow_aim_but_releases_touch_at_stock_goal(self):
+        worker = Worker(Mock(), self.path.parent)
+        worker.touch = Mock(holding=True)
+        worker.controller = self.controller
+        worker.profile = Mock(verified_1x=True, size=(2, 3))
+        worker.ocr = Mock()
+        worker.device.screenshot.return_value.shape = (3, 2, 3)
+        native = Reading(ROOM_1, {"sweep": SWEEP}, "arena")
+        worker.profile.read.return_value = native
+        worker.begin(20000, 5, False)
+        worker.active = worker.request
+        worker.touch.reset_mock()
+        watch = worker.sweep_monitor = Mock(screen="arena", deadline=150.)
+        watch.current.return_value = (100., (33, 44))
+        self.assertEqual(worker.reading(worker.device)[0].controls["sweep"], ((33, 44), (33, 44)))
+        worker.touch.release.assert_not_called()
+        worker.profile.read.return_value = replace(native, scene=replace(ROOM_1, locks=5))
+        worker.reading(worker.device)
+        self.assertEqual(watch.deadline, 0.)
+        worker.touch.release.assert_called_once_with()
+
     def test_held_touch_sends_one_down_then_moves_and_closes_before_next_input(self):
         device = Mock(gate=InputGate(), adb="adb.exe", serial="emulator-5554")
         touch = HeldTouch(device)
@@ -209,12 +232,23 @@ class Replay(unittest.TestCase):
         process.stdin.close.side_effect = lambda: setattr(process.stdin, "closed", True)
         with patch("hunt.touch.subprocess.Popen", return_value=process) as popen:
             self.assertFalse(touch.aim((11, 22), lambda: False))
+            device.reset_mock()
             device.gate.set(True)
+            self.assertFalse(touch.aim((11, 22), lambda: False, move_only=True))
+            popen.assert_not_called()
             self.assertTrue(touch.aim((11, 22), lambda: False))
-            self.assertTrue(touch.aim((33, 44), lambda: False))
+            device.verify_instance.assert_called_once_with()
+            device.foreground.assert_called_once_with()
+            self.assertTrue(touch.aim((33, 44), lambda: False, move_only=True))
+            device.verify_instance.assert_called_once_with()
+            device.foreground.assert_called_once_with()
+            device.gate.set(False)
+            self.assertFalse(touch.aim((55, 66), lambda: False, move_only=True))
+            device.gate.set(True)
             self.assertEqual(process.stdin.write.call_args_list, [call(b"DOWN 11 22\n"), call(b"MOVE 33 44\n")])
             touch.release()
             self.assertFalse(touch.holding)
+            self.assertFalse(touch.aim((55, 66), lambda: False, move_only=True))
             self.assertFalse(touch.aim((55, 66), lambda: False))
             touch.release(wait=True)
             self.assertIsNone(touch.process)
@@ -531,7 +565,7 @@ class Replay(unittest.TestCase):
         self.assertIsNone(self.session.decision(scene, 107.4)[0])
         self.assertIn("单房定时退场点", self.session.decision(scene, 107.6)[1])
         self.assertEqual(self.session.decision(replace(scene, shaman=True), 108.2),
-                         ("exit", "已到自动开火的退场额度"))
+                         ("exit", "总预算剩余达到退场预留"))
 
     def test_room_protection_is_bounded_even_with_another_shaman_and_a_large_total_budget(self):
         self.in_200(budget=20000, room_cap=5000, auto_balance=90000, auto_started_at=100)
@@ -779,6 +813,81 @@ class Replay(unittest.TestCase):
         self.assertIn("已暂停输入", worker.status.reason)
         device.tap.assert_not_called()
         device.swipe.assert_not_called()
+
+    def test_new_round_clears_total_in_place_and_remains_paused(self):
+        initial = Session("emulator-5554/Pixel", budget=40000, spent=23000, room_spent=800,
+                          room=200, target=200, last_exit_reason="测试退场原因", last_room_debit=3800)
+        Ledger(self.path).save(initial)
+        device = Mock(serial="emulator-5554")
+        device.instance_name.return_value = "Pixel"
+        log = self.path.parent / "hunt.jsonl"
+        worker = Worker(device, self.path.parent, log_path=log)
+        worker.load = Mock(return_value=None)
+        worker.profile = Mock(verified=True)
+        scene = replace(READY_200, shaman=False)
+        worker.reading = Mock(return_value=(Reading(scene, {}, "arena"), True))
+        worker.reset_round(40000, 10, 5000)
+        reset_request = worker.request
+        worker.begin(40000, 10, False)
+        self.assertIs(worker.request, reset_request)
+
+        def wait(_):
+            if not worker.resetting:
+                worker.stop.set()
+
+        with patch.object(worker.stop, "wait", side_effect=wait):
+            worker.run()
+        session = Ledger(self.path).load()
+        self.assertEqual((session.spent, session.room_spent, session.last_room_debit), (0, 800, 3800))
+        self.assertFalse(worker.status.running)
+        self.assertIn("已清零", worker.status.reason)
+        device.tap.assert_not_called()
+        entry = json.loads(log.read_text(encoding="utf-8"))
+        self.assertEqual((entry["事件"], entry["上轮累计已扣"], entry["累计已扣"]), ("新一轮已清零", 23000, 0))
+
+    def test_new_round_waits_for_unsettled_lock(self):
+        self.in_200(spent=23000, room_spent=3000, auto_balance=90000)
+        worker = Worker(Mock(), self.path.parent)
+        worker.controller = self.controller
+        reading = Reading(ROOM_200, {}, "arena")
+        reason = worker.begin_session(object(), 40000, 10, True, self.session.device, reading, activate=False)
+        self.assertIn("待确认操作或扣费", reason)
+        self.assertEqual((self.session.spent, self.session.room_spent), (23000, 3000))
+
+    def test_exit_reason_survives_restart_and_settlement_is_logged_once(self):
+        self.in_200(budget=20000, spent=19200, room_spent=1800, auto_balance=90000)
+        log_path = self.path.parent / "hunt.jsonl"
+        diagnostics = HuntLog(log_path)
+        self.addCleanup(diagnostics.close)
+        self.controller.diagnostics = diagnostics
+        firing = replace(ROOM_200, auto_total_margin=2600)
+        self.feed(firing)
+        self.assertEqual(self.clicks, [(30, 30)])
+        self.reload()
+        self.controller.diagnostics = diagnostics
+        self.assertEqual(self.session.room_exit_reason, "总预算剩余达到退场预留")
+        lobby = replace(LOBBY, multiplier=200, coins=89200)
+        self.feed(lobby)
+        self.feed(lobby)
+        self.assertEqual((self.session.last_exit_reason, self.session.last_room_debit),
+                         ("总预算剩余达到退场预留", 2600))
+        entries = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([entry["事件"] for entry in entries], ["退场指令已发送", "回大厅结算"])
+        self.assertEqual((entries[0]["本房已扣"], entries[0]["总预算剩余"], entries[0]["总预算退场预留"]),
+                         (1800, 800, 2600))
+        self.assertEqual((entries[1]["本房实扣"], entries[1]["本次补记"]), (2600, 800))
+
+    def test_budget_block_logs_its_values_without_logging_each_poll(self):
+        self.in_200(budget=20000, spent=19200)
+        log_path = self.path.parent / "hunt.jsonl"
+        log = HuntLog(log_path)
+        self.addCleanup(log.close)
+        ready = replace(READY_200, auto_total_margin=2600, locks=12)
+        for reason in (TOTAL_BUDGET_BLOCK, "等待确认萨满出现", TOTAL_BUDGET_BLOCK):
+            log.wait(self.session, ready, reason)
+        entry = json.loads(log_path.read_text(encoding="utf-8"))
+        self.assertEqual((entry["总预算"], entry["累计已扣"], entry["总预算剩余"], entry["总预算退场预留"],
+                          entry["锁定库存"]), (20000, 19200, 800, 2600, 12))
 
     def test_transport_failure_does_not_resend_uncertain_lock(self):
         self.in_200()

@@ -2,15 +2,17 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
 
 from hunt.coins import read_balance
-from hunt.density import SweepFloor
+from hunt.density import SweepFloor, SweepTrack
 from hunt.score import ScoreBadge, parse_player_score
-from hunt.vision import GrayEdgeKill, Profile, Reticle, read_number, stock_read
+from hunt.sweep import SweepMonitor
+from hunt.vision import GrayEdgeKill, Profile, Reticle, Template, read_number, stock_read
+from toolbox.video import VideoFrame
 
 
 class FakeOcr:
@@ -38,16 +40,107 @@ class SweepDensity(unittest.TestCase):
         image[95:108, 42:87] = (213, 195, 163)
         self.assertIsNone(floor.aim(image))
         image[72:84, 45:58] = (50, 65, 25)
-        image[66:78, 145:156] = (70, 32, 80)
-        image[67:78, 161:171] = (55, 85, 26)
-        image[69:80, 176:185] = (54, 47, 115)
-        (left, start_y), (right, end_y) = floor.aim(image)
-        self.assertLessEqual(left, 165)
-        self.assertGreaterEqual(right, 165)
-        self.assertGreater(left, 130)
-        self.assertIn(start_y, range(66, 80))
-        self.assertEqual(start_y, end_y)
+        image[65:77, 142:153] = (70, 32, 80)
+        image[49:60, 152:162] = (55, 85, 26)
+        image[81:91, 132:141] = (54, 47, 115)
+        point, end = floor.aim(image)
+        self.assertEqual(point, end)
+        self.assertGreater(point[0], 130)
+        x, y = point
+        self.assertLess(int(image[y, x].max()), 145)
         self.assertIsNone(floor.aim(np.zeros_like(image)))
+
+    def test_moving_target_gets_a_lead_without_turning_for_small_shifts(self):
+        reference = np.full((160, 220, 4), 185, dtype=np.uint8)
+        reference[:, :, 3] = 0
+        reference[20:130, 15:205, 3] = 255
+        floor = SweepFloor(reference)
+        track = SweepTrack()
+
+        def frame(x):
+            image = reference[:, :, :3].copy()
+            image[65:77, x:x+11] = (50, 65, 25)
+            return image
+
+        first, _ = floor.aim(frame(65), track, 100.)
+        self.assertEqual(floor.aim(frame(66), track, 100.1), (first, first))
+        lead, _ = floor.aim(frame(74), track, 100.2)
+        self.assertGreaterEqual(lead[0], 85)
+        another, _ = floor.aim(frame(152), track, 100.3)
+        self.assertEqual(another[0], 157)
+
+    def test_video_aim_keeps_a_brief_gap_and_moves_only_an_existing_touch(self):
+        rng = np.random.default_rng(2)
+        frame = rng.integers(0, 256, (160, 220, 3), dtype=np.uint8)
+        anchors = {name: Template((x, 0, 16, 16), frame[:16, x:x+16].copy(), .93)
+                   for name, x in (("badge", 12), ("exit", 120))}
+        floor = Mock()
+        floor.aim.side_effect = [((88, 64), (88, 64)), None, None, ((92, 64), (92, 64))]
+        spec = {"anchors": ["badge", "exit"], "sweep": {"anchor": "exit"}, "controls": {"exit": "exit"}}
+        profile = Mock(size=(220, 160), templates=anchors, sweep_floors={"arena": floor}, screens={"arena": spec})
+        touch = Mock(holding=True)
+        with patch("hunt.sweep.VideoStream"), patch("hunt.sweep.Thread"):
+            monitor = SweepMonitor(Mock(), profile, "arena", touch, lambda: True)
+        monitor.deadline = 102.
+        self.assertEqual(monitor.observe(VideoFrame(frame, 100., 1)), (88, 64))
+        self.assertEqual(monitor.observe(VideoFrame(frame, 100.09, 2)), (88, 64))
+        touch.release.assert_not_called()
+        self.assertIsNone(monitor.observe(VideoFrame(frame, 100.20, 3)))
+        touch.release.assert_called_once_with()
+        self.assertIsNone(monitor.current(100.56))
+
+        monitor.video.error = None
+        monitor.video.latest = VideoFrame(frame, 100.30, 4)
+
+        def move(point, cancelled, *, move_only):
+            self.assertEqual(point, (92, 64))
+            self.assertTrue(move_only)
+            self.assertFalse(cancelled())
+            monitor.stop.set()
+            return True
+
+        touch.aim.side_effect = move
+        with patch("hunt.sweep.perf_counter", return_value=100.31):
+            monitor.run()
+        touch.aim.assert_called_once()
+        self.assertIsNone(monitor.current(100.32))
+
+    def test_video_badge_tolerates_resampling_but_releases_if_multiplier_changes(self):
+        def badge(text):
+            image = np.full((58, 194, 3), 48, dtype=np.uint8)
+            cv2.rectangle(image, (12, 4), (183, 53), (240, 232, 179), -1)
+            cv2.rectangle(image, (12, 4), (183, 53), (13, 13, 14), 3)
+            cv2.putText(image, text, (27, 43), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (11, 13, 15), 4)
+            return image
+
+        exit_icon = np.full((50, 60, 3), 48, dtype=np.uint8)
+        cv2.line(exit_icon, (15, 10), (45, 40), (235, 240, 250), 6)
+        cv2.line(exit_icon, (15, 40), (45, 10), (235, 240, 250), 6)
+        anchors = {"badge": Template((0, 0, 325, 125), badge("1x"), .99),
+                   "exit": Template((0, 125, 325, 100), exit_icon, .93)}
+        floor = Mock()
+        floor.aim.return_value = ((60, 45), (60, 45))
+        spec = {"anchors": ["badge", "exit"], "sweep": {"anchor": "exit"}, "controls": {"exit": "exit"}}
+        profile = Mock(size=(350, 250), templates=anchors, sweep_floors={"arena": floor}, screens={"arena": spec})
+        touch = Mock(holding=True)
+        with patch("hunt.sweep.VideoStream"), patch("hunt.sweep.Thread"):
+            monitor = SweepMonitor(Mock(), profile, "arena", touch, lambda: True)
+
+        def frame(text, at, number):
+            image = np.full((100, 140, 3), 48, dtype=np.uint8)
+            preview = cv2.resize(badge(text), (75, 23), interpolation=cv2.INTER_AREA)
+            image[9:32, 15:90] = preview
+            shift = np.float32([[1, 0, .5], [0, 1, .3]])
+            image[:50] = cv2.warpAffine(image[:50], shift, (140, 50))
+            image[65:85, 50:74] = cv2.resize(exit_icon, (24, 20), interpolation=cv2.INTER_AREA)
+            return VideoFrame(image, at, number)
+
+        self.assertEqual(monitor.observe(frame("1x", 100., 1)), (150, 112))
+        touch.release.assert_not_called()
+        self.assertIsNone(monitor.observe(frame("200x", 100.1, 2)))
+        self.assertIsNone(monitor.latest)
+        touch.release.assert_called_once_with()
+        floor.aim.assert_called_once()
 
 
 class PlayerScore(unittest.TestCase):
@@ -312,7 +405,7 @@ class Vision(unittest.TestCase):
         self.assertNotIn("sweep", profile.read(empty, ocr).controls)
         occupied = empty.copy()
         occupied[89:102, 78:90] = (64, 45, 24)
-        self.assertEqual(profile.read(occupied, ocr).controls.get("sweep"), ((77, 95), (89, 95)))
+        self.assertEqual(profile.read(occupied, ocr).controls.get("sweep"), ((84, 95), (84, 95)))
         occupied[3:15, :25] = 0
         self.assertEqual(profile.read(occupied, ocr).controls, {})
 

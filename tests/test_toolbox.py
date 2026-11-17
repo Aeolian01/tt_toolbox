@@ -12,9 +12,10 @@ from fisher.android import Scene
 from fisher.android_runtime import AndroidRuntime, FishingProgress, android_config
 from fisher.vision import Observation
 from hunt.session import Ledger, Pending, Session
+from hunt.worker import Status as HuntStatus
 from toolbox.android import AdbDevice, InputGate, PACKAGE
 from toolbox.local import DEFAULTS, load_settings, read_json, write_json
-from toolbox.modes import Coordinator, DeviceChoice, Status
+from toolbox.modes import Coordinator, DeviceChoice, ModeRuntime, Status
 from toolbox.mumu import MuMuInstance, MuMuRecovery
 from toolbox.video import VideoFrame
 from toolbox_app import App
@@ -43,6 +44,14 @@ class FakeMode:
 
 
 class Switching(unittest.TestCase):
+    def test_hunt_shows_previous_exit_under_current_status_in_the_next_room(self):
+        mode = ModeRuntime.__new__(ModeRuntime)
+        mode.mode = "hunt"
+        mode.runtime = Mock(status=HuntStatus("等待确认萨满出现", room=200, last_room_debit=3800,
+                                             last_exit_reason="总预算剩余达到退场预留"))
+        reason = mode.status().reason
+        self.assertEqual(reason.splitlines(), ["等待确认萨满出现", "上房退场 · 总预算剩余达到退场预留 · 实扣 3,800 金猎币"])
+
     def setUp(self):
         self.controller = Coordinator(Path("data"), FakeMode)
         self.device = DeviceChoice(sys.executable, "emulator-5554", "Pixel")
