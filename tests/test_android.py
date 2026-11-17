@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import sys
 from io import BytesIO
+from struct import pack
 import subprocess
 import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
+import cv2
 
 from fisher.android import AndroidDetector, Scene
 from fisher.android_runtime import AndroidRuntime, android_config
@@ -129,6 +131,18 @@ class AndroidTransportTests(unittest.TestCase):
         with self.assertRaisesRegex(OSError, "另一台"):
             device.screenshot()
         run.assert_called_once()
+
+    def test_mumu_fast_capture_reads_raw_and_falls_back_to_png(self):
+        device = AdbDevice(sys.executable, "127.0.0.1:16384")
+        raw = pack("<IIII", 1, 1, 1, 1) + bytes((7, 5, 3, 255))
+        pixel = np.array([[[3, 5, 7]]], dtype=np.uint8)
+        _, png = cv2.imencode(".png", pixel)
+        with patch.object(device, "run", side_effect=[raw, b"invalid", png.tobytes(), png.tobytes()]) as run:
+            for _ in range(3):
+                np.testing.assert_array_equal(device.screenshot(size=(1, 1), fast=True), pixel)
+            self.assertEqual([call.args for call in run.call_args_list],
+                             [("exec-out", "screencap"), ("exec-out", "screencap"),
+                              ("exec-out", "screencap", "-p"), ("exec-out", "screencap", "-p")])
 
     @patch("toolbox.video.subprocess.Popen")
     @patch("toolbox.video.av.CodecContext")

@@ -16,7 +16,7 @@ DEFAULTS = {
     "device": {"adb": "", "serial": ""},
     "fish": {"continuous": False, "max_casts": 20, "latency": 60, "video_delay": 60},
     "ruins": {"budget": 20, "retreat_below": 30},
-    "hunt": {"budget": 20000, "stock": 5},
+    "hunt": {"budget": 20000, "stock": 5, "room_cap": 5000},
 }
 
 
@@ -54,7 +54,7 @@ def setting_values(group, source):
     ranges = {
         "max_casts": (1, 10000), "latency": (0, 250), "video_delay": (0, 250),
         "budget": (1, 999999999 if group == "hunt" else 99999999),
-        "retreat_below": (0, 100), "stock": (1, 999),
+        "retreat_below": (0, 100), "stock": (1, 999), "room_cap": (200, 999999999),
     }
     for key, default in DEFAULTS[group].items():
         value = source.get(key, default)
@@ -97,9 +97,13 @@ def import_hunt(source, target, notices):
         return
     try:
         data = read_json(profile)
+        filenames = [spec["file"] for spec in data["templates"].values()]
+        for screen in data.get("screens", {}).values():
+            if floor := screen.get("sweep", {}).get("floor"):
+                filenames.append(floor)
         templates = {}
-        for spec in data["templates"].values():
-            path = (source / spec["file"]).resolve()
+        for filename in filenames:
+            path = (source / filename).resolve()
             relative = path.relative_to(source.resolve())
             if relative.suffix.lower() != ".png":
                 raise ValueError("识别模板须为 PNG")

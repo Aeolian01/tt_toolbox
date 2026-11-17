@@ -13,6 +13,7 @@ from rally.runtime import Runtime as RallyRuntime
 from rally.session import Session as RallySession
 
 from .android import AdbDevice, InputGate, loopback_port
+from .mumu import MuMuInstance, MuMuRecovery
 
 
 MODES = {"fish": "自动钓鱼", "ruins": "遗迹探险", "rally": "夺金总攻", "hunt": "围猎臭臭"}
@@ -32,6 +33,7 @@ class DeviceChoice:
     adb: str
     serial: str
     instance: str
+    mumu: MuMuInstance | None = field(default=None, compare=False)
 
     @property
     def name(self):
@@ -65,6 +67,7 @@ class ModeRuntime:
         self.mode, self.observe = mode, observe
         self.gate = InputGate()
         device = AdbDevice(choice.adb, choice.serial, self.gate, instance=choice.instance)
+        self.recovery = MuMuRecovery(choice.mumu, device) if choice.mumu else None
         self.last = Status(reason="正在连接模拟器")
         self.new_hunt = False
         if mode == "fish":
@@ -83,6 +86,8 @@ class ModeRuntime:
         self.runtime = runtime
         self.thread = runtime.thread
         self.thread.start()
+        if self.recovery:
+            self.recovery.thread.start()
 
     def start(self, values):
         runtime = self.runtime
@@ -98,7 +103,7 @@ class ModeRuntime:
         elif self.mode == "rally":
             runtime.begin()
         else:
-            runtime.begin(values["budget"], values["stock"], self.new_hunt)
+            runtime.begin(values["budget"], values["stock"], self.new_hunt, values.get("room_cap", ROOM_CAP))
             self.new_hunt = False
         return ""
 
@@ -113,6 +118,8 @@ class ModeRuntime:
 
     def close(self):
         self.pause()
+        if self.recovery:
+            self.recovery.stop.set()
         if self.mode == "hunt":
             self.runtime.stop.set()
         elif self.mode == "rally":
@@ -167,13 +174,13 @@ class ModeRuntime:
             return Status(RALLY_LABELS.get(status.state, "总攻详情"), status.message,
                           f"已确认申请 {status.count} 次", status.frame, runtime.enabled.is_set())
         scene = status.scene
-        cap = f" / {ROOM_CAP:,}" if status.room == 200 else ""
+        cap = f" / {status.room_cap:,}" if status.room == 200 else ""
         counts = f"累计 {status.spent:,} · 本房 {status.room_spent:,}{cap}"
         if status.reserved:
             counts += f" · 待确认 {status.reserved:,}"
         multiplier = f"{scene.multiplier} 倍" if scene.multiplier else "倍率待识别"
         stock = "—" if scene.locks is None else str(scene.locks)
-        coins = "—" if scene.coins is None else f"{scene.coins:,}"
+        coins = (scene.coins_abbreviated or "—") if scene.coins is None else f"{scene.coins:,}"
         return Status(HUNT_LABELS.get(scene.screen, "围猎画面待识别"), status.reason, counts,
                       status.image, runtime.allowed(),
                       f"{multiplier} · 锁定库存 {stock} · 金猎币 {coins}")
@@ -199,6 +206,10 @@ class Coordinator:
             if self.retiring.thread.is_alive():
                 return Status(reason="正在停止上一项操作并释放画面连接。")
             self.retiring = None
+        if (self.current and self.mode == "fish" and self.device.mumu
+                and not self.current.thread.is_alive() and self.current.recovery.restored.is_set()):
+            self.current.close()
+            self.current = None
         if self.current is None and self.device is not None:
             saved = self.saved.setdefault(self.device, SavedRuns())
             self.current = self.factory(self.mode, self.device, self.observe,

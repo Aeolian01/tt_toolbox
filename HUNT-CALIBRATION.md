@@ -2,10 +2,11 @@
 
 需要当前国服画面的模板。校准数据、设备设置、截图和运行记录保存在本机 `%LOCALAPPDATA%\TataToolbox\hunt`。程序启动后可先看实时预览，缺少有效校准时始终保持仅观察。按官方预告，本期围猎安排在 11 月 17–19 日。 [国服活动预告](https://www.taptap.cn/moment/867466302514531057?group_id=1274012)
 
-1. 手动打开围猎大厅、1 倍场、200 倍场和领奖画面。用下方命令保存原图，裁剪稳定且唯一的图标或按钮。坐标均为原始截图的 `x y w h`，从左上角开始。
-2. 建立 `%LOCALAPPDATA%\TataToolbox\hunt\profile.json`，设 `verified` 为 `false`。回放已保存的画面，检查页面、倍率、金猎币余额、库存、目标和按钮坐标。也要回放其他首领、通用锁定标记、200 倍未解锁、奖励遮挡和退场画面。
-3. 手动单击两种倍率的正常开火按钮，确认每次只发一发且实际扣费与配置一致。检查使用手动狂暴时的样式，确保费用或开火方式变化时旧的单发模板会失配。在 200 倍场确认锁定标记确实指向萨满才配置 `lock_on_shaman`。如果画面辨认不了目标，可以省略该条，200 倍场会显示等待原因。
-4. 核对后将 `verified` 改为 `true`，点击「连接或重载」。继续保持仅观察，核对实际控件。确认后由操作者设置小额总预算，取消仅观察并按 F8，检查实际扣费与计数。
+1. 手动打开围猎大厅、1 倍场、200 倍场和奖励页。用下方命令保存原图，裁剪稳定且唯一的图标或按钮。坐标均为原始截图的 `x y w h`，从左上角开始。
+2. 建立 `%LOCALAPPDATA%\TataToolbox\hunt\profile.json`，初次将 `verified_1x` 和 `verified` 都设为 `false`。回放已保存的画面，检查页面、倍率、金猎币余额、库存、目标和按钮坐标。奖励页只识别，等待玩家手动关闭。
+3. 实机核对 1 倍场的瞄准位置和锁定库存。工具箱持续按住射击，按最新画面转向。达到锁定库存目标后先松手，再退场。F9、画面失焦或识别不到可靠目标时会松手。确认狂暴按钮与库存后可自动使用狂暴，使用前先松手，30 秒内不重复使用。1 倍消耗不计入 200 倍总预算或单房消耗。
+4. 1 倍实测通过后将 `verified_1x` 设为 `true`，点击「连接或重载」。取消仅观察并按 F8 可开始围猎。未完成 200 倍校准时，攒到目标锁定库存就会退出到大厅等待。
+5. 在 200 倍场核对萨满边缘头像、30 万飘分、自动开火后的萨满锁定标记和金猎币读数。以实际扣费和退场延迟校准 `auto_stop_margin`，覆盖从上次余额采样到退场停止射击的额外扣费。可在实测确认「万」余额精确到百位后，在场内和退场大厅的 `coins` 字段配置 `"display_step": 100`。每发 200 金猎币，同一种显示精度下可按差额记账。完成校准后将 `verified` 设为 `true` 并重载，再用小额预算验证实机。
 
 以下命令中的 `python` 使用已安装依赖的环境。命令只读取或处理本地截图。
 
@@ -20,17 +21,20 @@ python -m unittest discover -s tests -v
 
 顶层字段为 `size`、`verified`、`templates` 和 `screens`。`templates` 的键是自定名称。每项填写相对 围猎数据目录 的 `file` 和原图内的搜索 `region`，可选 `threshold`，默认 0.93。缩小搜索范围，避开同类图标和动态数字。裁剪按钮时让模板中心落在可点击范围内。
 
-每个 `screens` 项至少有两条画面专属的 `anchors`。画面遮挡时用互斥的模板区分领奖与原场景。两种画面同时匹配时助手会等待。以下示例展示 200 倍场的字段结构，模板名和坐标须按实机填写。
+每个 `screens` 项至少有两条画面专属的 `anchors`。可以用 `blocked_by` 列出规则弹窗等遮挡模板。两种画面同时匹配时助手会等待。以下示例展示 200 倍场的字段结构，模板、坐标和退场余量须按实机填写。
 
 ```json
 {
   "screen": "arena",
   "multiplier": 200,
   "anchors": ["arena_hud", "badge_200"],
-  "controls": {"shot": "single_shot", "lock": "lock_button", "exit": "arena_exit"},
+  "controls": {"lock": "lock_button", "exit": "arena_exit"},
+  "auto_stop_margin": 600,
   "signals": {
-    "shaman": "shaman_nameplate",
-    "shaman_killed": "shaman_killed_notice",
+    "shaman": "shaman_in_field",
+    "shaman_edge": "shaman_portrait_at_edge",
+    "shaman_score_self": "yellow_300000_popup",
+    "shaman_score_other": "gray_300000_popup",
     "shaman_left": "shaman_left_notice",
     "lock_active": "lock_effect_active",
     "lock_inactive": "lock_effect_inactive",
@@ -39,14 +43,17 @@ python -m unittest discover -s tests -v
   "fields": {
     "coins": {"anchor": "coin_icon", "region": [30, 20, 100, 26]},
     "locks": {"anchor": "lock_icon", "region": [30, 55, 40, 26]},
-    "cost": {"anchor": "single_shot", "region": [30, 88, 55, 26], "expected": 200},
     "multiplier": {"anchor": "badge_200", "region": [32, 122, 55, 26], "expected": 200}
   }
 }
 ```
 
-另外配置 1 倍的 `arena`、围猎大厅 `lobby` 和围猎奖励 `reward`：
+根据实机配置 1 倍的 `arena`、围猎大厅 `lobby` 和奖励页 `reward`。
 
-- 1 倍场使用本场的 `multiplier`、`exit` 与 `shot`，以及同样四个数字区。数字区只含数字和千位分隔符。单发费用经实测等于当前倍率时，`cost` 与 `multiplier` 可以引用同一数字区。
-- 大厅配置 `enter_1`、`enter_200` 和独立的 `room_200_locked` 信号。若大厅有库存数字，可配置 `locks`。进入 200 倍场必须匹配实际可进入控件。
-- 每类奖励单独配置 `reward` 按钮和准确的 `multiplier`。奖励画面还显示余额时，可配置 `coins` 来确认遮挡期间的扣费。萨满击杀与离场只采用两种独立的明确证据。检测不到萨满时继续等待。
+- `shaman_edge` 使用场地边缘的萨满头像模板。可用 `shaman_edge_left` 补充左侧裁剪变体。裁图保留木面具和一段头像圆框。`shaman_body` 和 `shaman_hit` 匹配场内萨满的平时外观和受击画面。`shaman_locked` 可使用准星与萨满同时出现的模板核对锁定对象。换房前检查场内和边缘画面。
+- 配置 `target_reticle` 可按准星切换目标判定击杀。先核对准星锁在萨满身上，再连续核对准星转到了另一处目标。`auto_spend_rate` 和 `auto_stop_margin` 按实测消耗速度和退场延迟计算单房退场点。可用 `auto_total_margin` 单独设置总预算和游戏余额的退场余量，省略时沿用单房余量。账本按实际扣费更新。单房计时到点后，视频确认场上无其他萨满才退场。
+- 在 `shaman_score_self` 和 `shaman_score_other` 分别使用完整的黄色和灰色 30 万飘分模板。视频核对每个数字。右边缘的灰色飘分截断时，可配置 `gray_edge_kill` 中的 `avatar`、`hit` 和 `popup` 三个模板。用同一片段截取萨满头像、受击萨满和前四个字符「+300」。脚本要求同一位置依次出现头像、受击、截断飘分和击杀烟雾。只有尾部若干个 0 时继续观察。
+- 黄色飘分截断时匹配 `shaman_score_edge` 并核对己方积分跳升。最近 2.5 秒内已确认锁中萨满时，也可用己方积分跳升判定。`player_score_region` 是己方积分栏。已有的 `shaman_killed` 击杀提示模板仍可使用。
+- 1 倍场配置 `locks`、`exit` 和 `sweep`。`sweep.anchor` 填写围猎场内稳定的控件模板。`sweep.floor` 指向一张与原截图等比例的空场 RGBA PNG。把可瞄准区域设为不透明，炮台、操作区和场外设为透明。脚本朝臭臭最密集的位置按住射击，并随目标移动转向。只有 `sweep.targets` 的旧配置仍可追踪其脸部模板。自动狂暴可选配 `rage` 控件和 `rage_count` 字段。读「×1」这样的道具库存时，在字段配置中加上 `"prefixed_count": true`。
+- 倍率轮播大厅为 1、2、5、10、20、50、100、200 倍分别配置画面锚点。用 `select_lower` 和 `select_higher` 定位可用的左右箭头，在 1 倍和已解锁的 200 倍分别匹配 `enter_1` 和 `enter_200`。200 倍未解锁时用独立的 `room_200_locked` 信号确认。
+- 奖励页用独立的画面锚点识别，可以省略倍率。200 倍场开启锁定后由游戏自动开火。库存扣减用于核对锁定，30 秒内不重复使用。工具箱按完整余额差记账。确认击杀或达到单房退场额度后，复核场上没有其他萨满才换房。单房设定默认 5000 金猎币。达到退场额度后继续核对当前锁定，直到退场前都不会开启新的锁定。整轮预算或余额不足时保护退场。F9 只停工具箱输入，已经启动的游戏自动开火需要等效果结束或手动退场。

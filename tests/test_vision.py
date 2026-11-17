@@ -2,11 +2,15 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock
 
 import cv2
 import numpy as np
 
-from hunt.vision import Profile, read_number
+from hunt.coins import read_balance
+from hunt.density import SweepFloor
+from hunt.score import ScoreBadge, parse_player_score
+from hunt.vision import GrayEdgeKill, Profile, Reticle, read_number, stock_read
 
 
 class FakeOcr:
@@ -18,6 +22,84 @@ class FakeOcr:
         assert crops[0][1].shape == (12, 25, 3)
         assert crops[1][1].shape == (12, 25)
         return self.values
+
+
+class SweepDensity(unittest.TestCase):
+    def test_prefers_a_visible_group_and_skips_effects_and_fixed_controls(self):
+        reference = np.full((160, 220, 4), 185, dtype=np.uint8)
+        reference[:, :, 3] = 0
+        reference[20:130, 15:205, 3] = 255
+        floor = SweepFloor(reference)
+        image = reference[:, :, :3].copy()
+        image[135:150, 100:125] = (20, 30, 40)
+        image[36:53, 130:150] = (0, 242, 255)
+        image[72:87, 95:114] = (140, 45, 125)
+        image[93:110, 40:89] = (30, 23, 17)
+        image[95:108, 42:87] = (213, 195, 163)
+        self.assertIsNone(floor.aim(image))
+        image[72:84, 45:58] = (50, 65, 25)
+        image[66:78, 145:156] = (70, 32, 80)
+        image[67:78, 161:171] = (55, 85, 26)
+        image[69:80, 176:185] = (54, 47, 115)
+        (left, start_y), (right, end_y) = floor.aim(image)
+        self.assertLessEqual(left, 165)
+        self.assertGreaterEqual(right, 165)
+        self.assertGreater(left, 130)
+        self.assertIn(start_y, range(66, 80))
+        self.assertEqual(start_y, end_y)
+        self.assertIsNone(floor.aim(np.zeros_like(image)))
+
+
+class PlayerScore(unittest.TestCase):
+    def test_calibrated_coin_label_requires_two_agreeing_reads(self):
+        self.assertEqual(read_balance(["44 ． 14 万", "44 ， 14 万", "44 口 4 万"]), 441400)
+        self.assertEqual(read_balance(["）45.7 万", "45.70万", "45 画 7 万"]), 457000)
+        self.assertIsNone(read_balance(["44 ． 14 万", "44 ． 74 万", "4414 万"]))
+        self.assertIsNone(read_balance(["31.54 万", "31.84 万", "31.54 万", "31.84 万"]))
+
+    def test_dropped_decimal_can_only_corroborate_a_clear_balance(self):
+        self.assertEqual(read_balance(["3L94 万", "31 94 万", "31 · 94 万", "31 94 万"]), 319400)
+        self.assertIsNone(read_balance(["31 94 万", "31 94 万", "3L94 万"]))
+        self.assertIsNone(read_balance(["31 94 万", "31.84 万", "31.94 万", "31 94 万"]))
+
+    def test_score_read_reconciles_decimal_and_unit(self):
+        self.assertEqual(parse_player_score("3033 万 分", "30.33FJh", "30 · 33 万 分"), 303300)
+        self.assertEqual(parse_player_score("3329 分", "3329B", "3329 分"), 3329)
+        self.assertIsNone(parse_player_score("3033 万 分", "3033", "3033 万 分"))
+        self.assertIsNone(parse_player_score("3033 万 分", "30.23", "30.33 万 分"))
+
+    def test_complete_score_requires_the_leading_digit_and_all_zeros(self):
+        random = np.random.default_rng(12)
+        expected = random.normal(0, 1, size=(32, 210)).astype(np.float32)
+        self.assertTrue(ScoreBadge.digits_match(expected, expected))
+        different = expected.copy()
+        different[:, 30:60] *= -1
+        self.assertFalse(ScoreBadge.digits_match(different, expected))
+        clipped = expected.copy()
+        clipped[:, 180:] = 0
+        self.assertFalse(ScoreBadge.digits_match(clipped, expected))
+
+    def test_clipped_gray_requires_recent_shaman_hit_and_smoke_at_same_edge(self):
+        detector = GrayEdgeKill.__new__(GrayEdgeKill)
+        detector.size = (432, 960)
+        detector.avatar, detector.hit, detector.popup = Mock(), Mock(), Mock()
+        detector.seen_avatar = detector.seen_hit = None
+        purple = np.full((960, 432, 3), (180, 50, 150), np.uint8)
+        detector.avatar.match.return_value = None
+        detector.hit.match.return_value = None
+        detector.popup.position.return_value = (382, 240)
+        self.assertFalse(detector.observe(purple, 1.0))
+        detector.avatar.match.return_value = (401, 284)
+        self.assertFalse(detector.observe(purple, 2.0))
+        detector.avatar.match.return_value = None
+        detector.hit.match.return_value = (390, 225)
+        self.assertFalse(detector.observe(np.zeros_like(purple), 4.8))
+        detector.hit.match.return_value = None
+        detector.popup.position.return_value = (200, 240)
+        self.assertFalse(detector.observe(purple, 5.3))
+        detector.popup.position.return_value = (382, 240)
+        self.assertTrue(detector.observe(purple, 5.4))
+        self.assertFalse(detector.observe(purple, 5.5))
 
 
 class Vision(unittest.TestCase):
@@ -64,11 +146,60 @@ class Vision(unittest.TestCase):
         self.profile_path.write_text(json.dumps(self.profile_data), encoding="utf-8")
         return Profile(self.profile_path)
 
+    def test_balance_crop_moves_with_its_verified_coin_icon(self):
+        coins = self.profile_data["screens"]["arena_200"]["fields"]["coins"]
+        coins["anchor_reference"] = [4, 48]
+        expected = self.image[1:13, 35:60]
+        expected[:] = (43, 82, 130)
+        ocr = Mock()
+        ocr.read.return_value = self.texts
+        self.profile().read(self.image, ocr)
+        np.testing.assert_array_equal(ocr.read.call_args.args[0][0][1], expected)
+
+    def test_quantized_balance_corroborates_reads_from_both_crop_batches(self):
+        self.profile_data["screens"]["arena_200"]["fields"]["coins"]["display_step"] = 100
+        ocr = Mock()
+        ocr.read.side_effect = [
+            ["3L54 万", "31 ，54 万", "3L54 万", *self.texts[2:]],
+            ["3L54 万", "31 · 54 万", "3L54 万", "", "", ""],
+        ]
+        result = self.profile().read(self.image, ocr)
+        self.assertEqual(result.scene.coins_quantized, 315400)
+
+    def test_lobby_reframes_balance_when_the_decimal_disappears(self):
+        spec = self.profile_data["screens"]["arena_200"]
+        spec.update(screen="lobby", controls={"enter_200": "shot"}, signals={},
+                    fields={"coins": {"anchor": "coin", "region": [30, 5, 25, 12], "display_step": 100}})
+        ocr = Mock()
+        ocr.read.side_effect = [
+            ["2531 万"] * 3,
+            ["2531 万", "25 · 3 丨 万", "25 · 驸 万", "25 · 31 万", "2S31 万", "2531 万"],
+            ["2531 万", "25.31 万", "25 · 31 万"],
+        ]
+        reading = self.profile().read(self.image, ocr)
+        self.assertEqual(reading.scene.coins_quantized, 253100)
+        first = ocr.read.call_args_list[0].args[0][0][1]
+        shifted = ocr.read.call_args_list[2].args[0][0][1]
+        self.assertEqual(first.shape[1], shifted.shape[1])
+        self.assertGreater(shifted.shape[0], first.shape[0])
+
+    def test_reticle_recovers_nearly_half_clipped_at_the_left_edge(self):
+        detector = Reticle.__new__(Reticle)
+        detector.scale = 1
+        pattern = np.zeros((68, 68), dtype=np.uint8)
+        cv2.circle(pattern, (34, 34), 25, 255, 4)
+        cv2.line(pattern, (34, 0), (34, 21), 255, 4)
+        cv2.line(pattern, (47, 34), (67, 34), 255, 4)
+        detector.patterns = [pattern]
+        frame = np.zeros((960, 432, 3), dtype=np.uint8)
+        frame[619:687, :36] = pattern[:, 32:, None]
+        self.assertEqual(detector.near_position(frame, (23, 676)), (2, 653))
+
     def test_raw_crops_require_two_reads_and_separate_target_template(self):
         profile = self.profile()
         result = profile.read(self.image, FakeOcr(self.texts))
         self.assertEqual((result.scene.coins, result.scene.locks, result.scene.cost), (20000, 5, 200))
-        self.assertEqual(result.controls["shot"], (9, 109))
+        self.assertNotIn("shot", result.controls)
         self.assertTrue(result.scene.lock_on_shaman)
         self.erase("lock_on_shaman")
         self.texts[1] = "20,008"
@@ -87,6 +218,127 @@ class Vision(unittest.TestCase):
         self.erase("hud")
         self.assertEqual(profile.read(self.image, None).controls, {})
         self.assertEqual(profile.read(self.image[1:], None).controls, {})
+
+    def test_200x_edge_portrait_marks_shaman_ready_without_confirming_the_lock(self):
+        signals = self.profile_data["screens"]["arena_200"]["signals"]
+        template = signals.pop("shaman")
+        spec = self.profile_data["templates"]["shaman"]
+        _, y, _, h = spec["region"]
+        portrait = self.image[y:y+h, 3:15].copy()
+        self.erase("shaman")
+        spec["region"][2] = 24
+        self.erase("lock_on_shaman")
+        for signal in ("shaman_edge", "shaman_edge_left"):
+            with self.subTest(signal=signal):
+                signals[signal] = template
+                self.image[y:y+h, 4:16] = portrait
+                profile = self.profile()
+                sight = profile.read(self.image, FakeOcr(self.texts)).scene
+                self.assertTrue(sight.shaman)
+                self.assertTrue(sight.shaman_lock_ready)
+                self.assertFalse(sight.lock_on_shaman)
+                self.erase("shaman")
+                sight = profile.read(self.image, FakeOcr(self.texts)).scene
+                self.assertIsNone(sight.shaman)
+                self.assertFalse(sight.shaman_lock_ready)
+                del signals[signal]
+
+    def test_seeking_an_edge_portrait_skips_the_body_scan_only_with_lock_inactive(self):
+        profile = self.profile()
+        profile.reticles["arena_200"] = Mock()
+        body = Mock()
+        profile.scaled_signals["arena_200"]["shaman_body"] = body
+        _, y, _, _ = profile.templates["inactive"].region
+        self.image[y:y+12, 3:15] = profile.templates["inactive"].pixels
+        self.erase("active")
+        self.erase("shaman")
+        result = profile.read(self.image, FakeOcr(self.texts), seek_portrait=True)
+        body.visible.assert_not_called()
+        self.assertIsNone(result.scene.shaman)
+        self.erase("inactive")
+        profile.read(self.image, FakeOcr(self.texts), seek_portrait=True)
+        body.visible.assert_called_once()
+
+    def test_blocking_modal_and_reward_templates_cannot_expose_actions(self):
+        scene = self.profile_data["screens"]["arena_200"]
+        scene["blocked_by"] = ["shaman"]
+        profile = self.profile()
+        self.assertEqual(profile.read(self.image, None).controls, {})
+
+        self.profile_data["screens"] = {"reward": {
+            "screen": "reward", "anchors": ["hud", "multiplier"], "controls": {"reward": "shot"},
+        }}
+        reading = self.profile().read(self.image, None)
+        self.assertEqual(reading.scene.screen, "reward")
+        self.assertEqual(reading.controls, {})
+
+    def test_1x_sweep_follows_a_visible_enemy_and_rejects_empty_or_outside_positions(self):
+        scene = self.profile_data["screens"]["arena_200"]
+        scene["multiplier"] = 1
+        scene["controls"] = {"exit": "shot"}
+        del scene["fields"]["cost"]
+        scene["fields"]["multiplier"]["expected"] = 1
+        scene["sweep"] = {"anchor": "hud", "targets": ["enemy"]}
+        self.profile_data["verified_1x"] = True
+        self.texts = ["20000", "20000", "5", "5", "1", "1"]
+        sample = self.image[3:15, 3:15].copy()
+        (self.profile_path.parent / "enemy.png").write_bytes(cv2.imencode(".png", sample)[1].tobytes())
+        self.profile_data["templates"]["enemy"] = {"file": "enemy.png", "region": [35, 58, 76, 119]}
+        profile = self.profile()
+        for (x, y), expected in (((45, 70), ((45, 82), (57, 82))), ((78, 112), ((78, 124), (90, 124))),
+                                 ((60, 153), None)):
+            with self.subTest(x=x, y=y):
+                frame = self.image.copy()
+                frame[y:y+12, x:x+12] = sample
+                self.assertEqual(profile.read(frame, FakeOcr(self.texts)).controls.get("sweep"), expected)
+        self.assertNotIn("sweep", profile.read(self.image, FakeOcr(self.texts)).controls)
+
+    def test_1x_profile_exposes_density_sweep_only_in_confirmed_arena(self):
+        scene = self.profile_data["screens"]["arena_200"]
+        scene["multiplier"] = 1
+        scene["controls"] = {"exit": "shot"}
+        scene["fields"].pop("cost")
+        scene["fields"]["multiplier"]["expected"] = 1
+        scene["sweep"] = {"anchor": "hud", "floor": "floor.png"}
+        self.profile_data["verified_1x"] = True
+        empty = self.image.copy()
+        empty[30:180, 65:115] = 185
+        mask = np.zeros(empty.shape[:2], dtype=np.uint8)
+        mask[30:180, 65:115] = 255
+        (self.profile_path.parent / "floor.png").write_bytes(
+            cv2.imencode(".png", np.dstack((empty, mask)))[1].tobytes())
+        profile = self.profile()
+        ocr = FakeOcr(["20000", "20000", "5", "5", "1", "1"])
+        self.assertNotIn("sweep", profile.read(empty, ocr).controls)
+        occupied = empty.copy()
+        occupied[89:102, 78:90] = (64, 45, 24)
+        self.assertEqual(profile.read(occupied, ocr).controls.get("sweep"), ((77, 95), (89, 95)))
+        occupied[3:15, :25] = 0
+        self.assertEqual(profile.read(occupied, ocr).controls, {})
+
+    def test_abbreviated_coins_and_prefixed_lock_counts_are_read_separately(self):
+        self.profile_data["screens"]["arena_200"]["fields"]["locks"]["prefixed_count"] = True
+        self.image[22:30, 34:40] = 255
+        self.image[22:30, 43:48] = 255
+        profile = self.profile()
+        self.texts[:4] = ["46 · 19 万", "46.19万", "Stock: x1 coins", "Lock: x1 available"]
+        reading = profile.read(self.image, FakeOcr(self.texts))
+        self.assertIsNone(reading.scene.coins)
+        self.assertEqual(reading.scene.coins_abbreviated, "46.19万")
+        self.assertEqual(reading.scene.locks, 1)
+        self.texts[:4] = ["46.19万", "461900", "Stock: x1 coins", "Lock: x7 available"]
+        reading = profile.read(self.image, FakeOcr(self.texts))
+        self.assertIsNone(reading.scene.coins)
+        self.assertIsNone(reading.scene.coins_abbreviated)
+        self.assertIsNone(reading.scene.locks)
+        self.texts[2:4] = ["Stock: xo coins", "Lock: xo available"]
+        self.assertEqual(profile.read(self.image, FakeOcr(self.texts)).scene.locks, 0)
+
+    def test_clipped_rage_count_prefix_can_be_read_without_loosening_lock_counts(self):
+        self.assertIsNone(stock_read("Stock: K6 coins", ("Stock:", "coins")))
+        self.assertEqual(stock_read("Stock: K6 coins", ("Stock:", "coins"), cropped_marker=True), 6)
+        self.assertIsNone(stock_read("Stock: (36 coins", ("Stock:", "coins")))
+        self.assertEqual(stock_read("Stock: (36 coins", ("Stock:", "coins"), cropped_marker=True), 36)
 
     def test_incomplete_calibration_cannot_enable_live_input(self):
         self.assertFalse(self.profile().verified)

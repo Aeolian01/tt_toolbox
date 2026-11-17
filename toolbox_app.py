@@ -15,6 +15,7 @@ from toolbox.android import AdbDevice, emulator_selection, find_adb, loopback_po
 from toolbox.desktop_lock import SingleInstance
 from toolbox.local import DATA, DEFAULTS, load_settings, setting_values, write_json, write_png
 from toolbox.modes import Coordinator, DeviceChoice, MODES
+from toolbox.mumu import MuMuInstance
 from toolbox.windows import enable_dpi_awareness
 
 
@@ -23,7 +24,8 @@ FIELDS = {
     "fish": (("max_casts", "最多抛竿次数"), ("latency", "点击延迟（毫秒）"),
              ("video_delay", "画面延迟（毫秒）")),
     "ruins": (("budget", "火把预算"), ("retreat_below", "撤退胜率（%）")),
-    "hunt": (("budget", "总预算（金猎币）"), ("stock", "目标锁定库存")),
+    "hunt": (("budget", "200 倍总预算（金猎币）"), ("room_cap", "200 倍单房换房额度"),
+             ("stock", "目标锁定库存")),
 }
 
 
@@ -223,7 +225,9 @@ class App:
                                                  "请选择模拟器，或输入 MuMu 的 ADB 端口。"))
                     return
                 found = AdbDevice(path, selected)
-                choice = DeviceChoice(found.adb, found.serial, found.instance_name())
+                instance = found.instance_name()
+                mumu = MuMuInstance.find(found) if found.tcp else None
+                choice = DeviceChoice(found.adb, found.serial, instance, mumu)
                 self.connection_results.put((token, found.adb, options, choice, ""))
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
                 self.connection_results.put((token, path, options, None, f"连接失败 · {exc}"))

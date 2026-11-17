@@ -6,6 +6,7 @@ from pathlib import Path
 import os
 import re
 import shutil
+from struct import unpack_from
 import subprocess
 import threading
 
@@ -54,6 +55,10 @@ def focused_package(text):
     return match.group(1) if match else None
 
 
+class AdbUnavailable(OSError):
+    """The emulator transport is offline or unresponsive."""
+
+
 class AdbDevice:
     def __init__(self, adb, serial, gate=None, *, instance=None):
         self.adb = str(Path(adb).resolve())
@@ -65,6 +70,7 @@ class AdbDevice:
         self.gate = gate
         self.tcp = loopback_port(serial) is not None
         self.instance = instance
+        self.raw_screenshot_supported = self.tcp
 
     @staticmethod
     def devices(adb):
@@ -88,23 +94,46 @@ class AdbDevice:
             return subprocess.run(command, capture_output=True, timeout=timeout,
                                   creationflags=NO_WINDOW, check=True).stdout
         except subprocess.TimeoutExpired as exc:
-            raise OSError("模拟器响应超时，已停止操作。") from exc
+            raise AdbUnavailable("模拟器响应超时，已停止操作。") from exc
         except subprocess.CalledProcessError as exc:
             error = (exc.stderr or b"").lower()
-            if self.tcp and (b"device offline" in error or b"not found" in error and b"device " in error):
-                try:
-                    self.connect_tcp()
-                except OSError:
-                    pass
+            if b"device offline" in error or b"not found" in error and b"device " in error:
+                if self.tcp:
+                    try:
+                        self.connect_tcp()
+                    except OSError:
+                        pass
+                raise AdbUnavailable("模拟器连接中断，请重新连接。") from exc
             raise OSError("模拟器连接中断，请重新连接。") from exc
 
-    def screenshot(self, size=None):
+    def screenshot(self, size=None, *, fast=False):
         self.verify_instance()
-        data = self.run("exec-out", "screencap", "-p", timeout=3)
-        image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        image = None
+        if fast and self.raw_screenshot_supported:
+            image = self.raw_screenshot()
+            self.raw_screenshot_supported = image is not None
+        if image is None:
+            data = self.run("exec-out", "screencap", "-p", timeout=3)
+            image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
         if image is None or (size is not None and image.shape[1::-1] != size):
             raise OSError("模拟器截图无效或尺寸已变化，正在重连。")
         return image
+
+    def raw_screenshot(self):
+        try:
+            data = self.run("exec-out", "screencap", timeout=3)
+        except AdbUnavailable:
+            raise
+        except OSError:
+            return None
+        if len(data) < 12:
+            return None
+        width, height, format_id = unpack_from("<III", data)
+        offset = len(data) - width * height * 4
+        if not width or not height or format_id not in (1, 2) or offset not in (12, 16):
+            return None
+        rgba = np.frombuffer(data, np.uint8, offset=offset).reshape(height, width, 4)
+        return cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGR)
 
     def avd_name(self):
         lines = [line.strip() for line in self.run("emu", "avd", "name")

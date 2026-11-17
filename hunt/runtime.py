@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """One verified input at a time, with the reservation saved before ADB."""
+from dataclasses import replace
 from time import time
 
 from .session import ACTION_TIMEOUT
@@ -11,55 +12,108 @@ class Controller:
         self.session = session
         self.previous = None
         self.stable = None
+        self.latest_balance_at = None
 
     def disconnected(self):
         self.previous = None
         self.stable = None
 
     def update(self, reading):
-        self.stable = reading.stable_with(self.previous)
+        stable = reading.stable_with(self.previous)
         self.previous = reading
-        return self.stable
+        scene = stable.scene
+        sampled_at = stable.balance_captured_at
+        if (sampled_at is not None and scene.multiplier == 200 and scene.screen in {"arena", "reward"}
+                and (scene.coins is not None or scene.coins_quantized is not None)):
+            if self.latest_balance_at is not None and sampled_at < self.latest_balance_at:
+                # The video can confirm the current target using an older screenshot's balance.
+                stable = replace(stable, scene=replace(scene, coins=None, coins_quantized=None,
+                                                       coins_abbreviated=None))
+            else:
+                self.latest_balance_at = sampled_at
+        self.stable = stable
+        return stable
 
-    def step(self, refresh, tap, allowed):
+    def step(self, refresh, tap, allowed, action_block=None, *, holding_aim=False, refresh_exit=None,
+             portrait_prechecked=False):
         stable = self.stable
         session = self.session
         if not allowed():
             return "已暂停，等待开始或继续"
-        session.reconcile(stable.scene)
-        action, reason = session.decision(stable.scene)
+        now = time()
+        session.reconcile(stable.scene, now)
+        action, reason = session.decision(stable.scene, now)
         self.ledger.save(session)
         original = session.pending
-        now = time()
-        if original and original.sent_at is not None and now - original.sent_at >= ACTION_TIMEOUT:
+        if action is None and original:
             action = session.retry_action(stable.scene, now)
-            reason = f"操作回显超时，正在重新核对。{reason}"
+            if action or original.sent_at is not None and now - original.sent_at >= ACTION_TIMEOUT:
+                reason = f"操作回显未确认，正在重新核对。{reason}"
         if action is None:
             return reason
+        if action_block is not None and (blocked := action_block(action, stable.scene)):
+            return blocked
+        aimed = stable.scene.multiplier == 1 and action in {"sweep", "rage"}
+        if aimed and "sweep" not in stable.controls:
+            return "等待识别场内臭臭目标"
         point = stable.controls.get(action)
         if point is None:
             return f"{reason}，等待复核当前按钮"
-        latest = refresh()
-        confirmed = self.update(latest)
-        if (confirmed.scene != stable.scene or confirmed.controls.get(action) != point
-                or action == "enter_200" and latest.scene.room_200_locked):
+        auto_exit = (action == "exit" and session.auto_balance is not None
+                     and stable.scene.screen == "arena" and stable.scene.multiplier == 200)
+        if (action == "sweep" and holding_aim
+                or auto_exit and stable.exit_from_video
+                or action == "lock" and portrait_prechecked and stable.scene.shaman_lock_ready):
+            confirmed = stable
+        else:
+            latest = refresh_exit() if auto_exit and refresh_exit is not None else refresh()
+            confirmed = self.update(latest)
+            if action == "enter_200" and latest.scene.room_200_locked:
+                return "画面已变化，正在重新识别"
+        same_scene = ((confirmed.scene.screen, confirmed.scene.multiplier) == ("arena", 200)
+                      if auto_exit else confirmed.scene == stable.scene)
+        if aimed and "sweep" not in confirmed.controls:
+            return "臭臭目标已移开，正在重新瞄准"
+        if aimed and action == "sweep":
+            point = confirmed.controls[action]
+        if not same_scene or confirmed.controls.get(action) != point:
             return "画面已变化，正在重新识别"
+        if auto_exit and not stable.exit_from_video:
+            confirmed_at = time()
+            session.reconcile(confirmed.scene, confirmed_at)
+            self.ledger.save(session)
+            # A new Shaman can enter after the first decision to leave.
+            still_exiting = (session.decision(confirmed.scene, confirmed_at)[0] == "exit"
+                             or session.retry_action(confirmed.scene, confirmed_at) == "exit")
+            if not still_exiting:
+                return "退场前画面已变化，正在重新核对围猎场"
         if not allowed():
             return "已暂停，等待开始或继续"
-        session.reserve(action, confirmed.scene)
-        if action not in {"shot", "lock"}:
+        previous_lock = (session.auto_balance, session.auto_balance_step, session.shaman_locked_at,
+                         session.auto_started_at, session.auto_start_spent,
+                         session.shaman_reticle, session.reticle_candidate)
+
+        def undo_reservation():
+            session.pending = original
+            (session.auto_balance, session.auto_balance_step, session.shaman_locked_at,
+             session.auto_started_at, session.auto_start_spent,
+             session.shaman_reticle, session.reticle_candidate) = previous_lock
+
+        session.reserve(action, confirmed.scene, time())
+        if action != "lock":
             session.pending.sent_at = now
         try:
             self.ledger.save(session)
         except OSError:
-            session.pending = original
+            undo_reservation()
             raise
         if allowed() and tap(point):
             session.pending.sent_at = time()
             self.ledger.save(session)
-            # Even a fast game transition needs two new observations after input.
-            self.disconnected()
+            # Aim updates stay on the same screen. Buttons still need two new observations.
+            if action != "sweep":
+                self.disconnected()
             return session.decision(confirmed.scene)[1]
-        session.pending = original
+        undo_reservation()
         self.ledger.save(session)
         return "操作取消，正在重新核对画面"

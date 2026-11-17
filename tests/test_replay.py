@@ -2,18 +2,22 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from hunt.runtime import Controller
 from hunt.session import ACTION_TIMEOUT, Ledger, Pending, Scene, Session
+from hunt.touch import HeldTouch
 from hunt.vision import Reading
-from hunt.worker import Worker
+from hunt.worker import PortraitWatch, Worker
+from toolbox.android import InputGate
 
 
 ROOM_1 = Scene("arena", 1, 90000, 4, 1)
 ROOM_200 = Scene("arena", 200, 90000, 4, 200, shaman=True,
-                 lock_active=True, lock_on_shaman=True, lock_target_readable=True)
+                 lock_active=True, lock_on_shaman=True, lock_target_readable=True, auto_stop_margin=400)
+READY_200 = replace(ROOM_200, lock_active=False, lock_on_shaman=False, shaman_lock_ready=True)
 LOBBY = Scene("lobby", locks=5)
+SWEEP = ((15, 60), (85, 60))
 
 
 class Replay(unittest.TestCase):
@@ -34,9 +38,11 @@ class Replay(unittest.TestCase):
 
     def feed(self, scene, allowed=True, fresh=None, buttons=None, tap=None):
         if scene.screen == "arena":
-            controls = {"shot": (10, 10), "lock": (20, 20), "exit": (30, 30)}
+            controls = {"shot": (10, 10), "lock": (20, 20), "exit": (30, 30),
+                        "sweep": SWEEP, "rage": (25, 25)}
         elif scene.screen == "lobby":
-            controls = {"enter_1": (40, 40), "enter_200": (50, 50)}
+            controls = {"enter_1": (40, 40), "enter_200": (50, 50),
+                        "select_lower": (41, 41), "select_higher": (51, 51)}
         elif scene.screen == "reward":
             controls = {"reward": (60, 60)}
         else:
@@ -60,38 +66,557 @@ class Replay(unittest.TestCase):
 
     def test_stock_four_then_five_and_locked_room(self):
         self.feed(ROOM_1)
-        self.assertEqual(self.clicks, [(10, 10)])
+        self.assertEqual(self.clicks, [SWEEP])
         self.feed(replace(ROOM_1, coins=89999, locks=5))
         self.assertEqual(self.clicks[-1], (30, 30))
-        self.assertEqual((self.session.spent, self.session.room_spent), (1, 1))
+        self.assertEqual((self.session.spent, self.session.room_spent), (0, 0))
         self.assertIn("解锁", self.feed(replace(LOBBY, room_200_locked=True)))
-        self.assertEqual(self.clicks, [(10, 10), (30, 30)])
+        self.assertEqual(self.clicks, [SWEEP, (30, 30)])
         self.feed(LOBBY)
         self.assertEqual(self.clicks[-1], (50, 50))
-        self.assertEqual(self.session.room_spent, 1)
+        self.assertEqual(self.session.room_spent, 0)
         self.feed(replace(ROOM_200, locks=5, shaman=False))
         self.assertEqual(self.session.room_spent, 0)
-        self.assertEqual(self.session.spent, 1)
+        self.assertEqual(self.session.spent, 0)
 
-    def test_lock_requires_confirmed_shaman_and_specific_lock(self):
+    def test_stale_sweep_reservation_does_not_block_recovery_after_missing_frames(self):
+        self.session.room = 1
+        self.session.pending = Pending("sweep", sent_at=100)
+        self.session.reconcile(Scene(), 111)
+        self.assertIsNone(self.session.pending)
+        self.assertIsNone(self.session.last_sweep_at)
+        self.assertEqual(self.session.decision(ROOM_1, 112)[0], "sweep")
+
+    def test_1x_rage_once_then_sweeps_without_debit_until_stock_goal(self):
+        arena = replace(ROOM_1, coins=None, cost=None, coins_abbreviated="46.19万", rage_count=2)
+        self.feed(arena, allowed=False)
+        self.assertEqual(self.clicks, [])
+        with patch("hunt.runtime.time", return_value=100):
+            self.feed(arena)
+        with patch("hunt.runtime.time", return_value=103):
+            self.feed(arena)
+        self.assertEqual(self.clicks, [SWEEP, (25, 25)])
+        self.reload()
+        with patch("hunt.runtime.time", return_value=104):
+            self.feed(replace(arena, locks=None))
+        self.assertEqual(self.clicks, [SWEEP, (25, 25)])
+        with patch("hunt.runtime.time", return_value=106):
+            self.feed(replace(arena, rage_count=1))
+        self.assertEqual(self.session.rage_until, 133)
+        with patch("hunt.runtime.time", return_value=130):
+            self.feed(replace(arena, rage_count=1))
+        with patch("hunt.runtime.time", return_value=134):
+            self.feed(replace(arena, rage_count=1))
+        with patch("hunt.runtime.time", return_value=137):
+            self.feed(replace(arena, locks=5, rage_count=0))
+        self.assertEqual(self.clicks, [SWEEP, (25, 25), SWEEP, SWEEP, (25, 25), (30, 30)])
+        self.assertEqual((self.session.spent, self.session.room_spent, self.session.pending.reserved),
+                         (0, 0, 0))
+
+    def test_confirmed_lock_consumption_prevents_reactivation_during_30_seconds(self):
         self.in_200()
-        opponent = replace(ROOM_200, shaman=False, lock_active=False, lock_on_shaman=False)
+        with patch("hunt.runtime.time", return_value=100):
+            self.feed(READY_200)
+        with patch("hunt.runtime.time", return_value=101):
+            self.feed(replace(ROOM_200, locks=3, coins=89800))
+        self.reload()
+        self.assertEqual(self.session.lock_until, 130)
+        ready_again = replace(READY_200, locks=3, coins=89800)
+        with patch("hunt.runtime.time", return_value=128):
+            self.feed(ready_again)
+        self.assertEqual(self.clicks, [(20, 20)])
+        with patch("hunt.runtime.time", return_value=130):
+            self.feed(ready_again)
+        self.assertEqual(self.clicks, [(20, 20), (20, 20)])
+
+    def test_1x_sweep_directions_follow_fresh_targets_and_rage_waits_for_one(self):
+        old_aim = Reading(ROOM_1, {"sweep": SWEEP}, "arena")
+        new_path = ((30, 90), (55, 90))
+        new_aim = Reading(ROOM_1, {"sweep": new_path}, "arena")
+        self.controller.update(old_aim)
+        self.controller.update(old_aim)
+        self.controller.step(lambda: Reading(ROOM_1, {}, "arena"), self.tap, lambda: True)
+        self.assertEqual(self.clicks, [])
+        self.controller.update(old_aim)
+        self.controller.update(old_aim)
+        self.controller.step(lambda: new_aim, self.tap, lambda: True)
+        self.assertEqual(self.clicks, [new_path])
+        reason = self.feed(replace(ROOM_1, rage_count=1), buttons={"rage": (25, 25)})
+        self.assertIn("臭臭目标", reason)
+        self.assertEqual(self.clicks, [new_path])
+
+    def test_1x_continuous_aim_uses_latest_frame_and_releases_before_exit(self):
+        worker = Worker(Mock(), self.path.parent)
+        worker.touch = Mock(holding=True)
+        worker.controller = self.controller
+        worker.profile = Mock(verified_1x=True, size=(2, 3))
+        worker.ocr = Mock()
+        worker.device.screenshot.return_value.shape = (3, 2, 3)
+        worker.begin(20000, 5, False)
+        worker.active = worker.request
+        worker.touch.reset_mock()
+        worker.touch.aim.return_value = True
+        worker.device.tap.return_value = True
+        reading = Reading(ROOM_1, {"sweep": SWEEP, "exit": (30, 30)}, "arena")
+        updated = Reading(ROOM_1, {"sweep": ((30, 90), (56, 90)), "exit": (30, 30)}, "arena")
+        refresh = Mock(return_value=reading)
+        send = lambda points: worker.send(worker.device, points)
+        self.controller.update(reading)
+        self.controller.update(reading)
+        self.controller.step(refresh, send, worker.allowed)
+        self.controller.update(updated)
+        self.controller.step(refresh, send, worker.allowed, holding_aim=True)
+        self.assertEqual(refresh.call_count, 1)
+        self.assertEqual([args[0] for args, _ in worker.touch.aim.call_args_list], [(50, 60), (43, 90)])
+
+        reached = replace(updated, scene=replace(ROOM_1, locks=6))
+        worker.profile.read.return_value = reached
+        worker.reading(worker.device)
+        worker.touch.release.assert_called_once_with()
+        self.controller.update(reached)
+        self.controller.update(reached)
+        snapshots = []
+        worker.device.tap.side_effect = lambda *args: snapshots.append(worker.touch.release.call_args) or True
+        self.controller.step(lambda: reached, send, worker.allowed, holding_aim=False)
+        self.assertEqual(snapshots, [call(wait=True)])
+        self.assertEqual(worker.device.tap.call_args.args[0], (30, 30))
+        self.assertEqual(worker.touch.aim.call_count, 2)
+
+    def test_1x_pause_focus_loss_and_missing_target_release_the_touch(self):
+        worker = Worker(Mock(), self.path.parent)
+        worker.touch = Mock(holding=True)
+        worker.controller = self.controller
+        worker.profile = Mock(verified_1x=True, size=(2, 3))
+        worker.ocr = Mock()
+        worker.device.screenshot.return_value.shape = (3, 2, 3)
+        worker.profile.read.return_value = Reading(ROOM_1, {}, "arena")
+        worker.begin(20000, 5, False)
+        worker.active = worker.request
+        worker.touch.reset_mock()
+        worker.reading(worker.device)
+        worker.device.foreground.return_value = False
+        worker.reading(worker.device)
+        worker.pause()
+        self.assertEqual(worker.touch.release.call_args_list, [call(), call(), call()])
+        self.assertFalse(worker.allowed())
+
+    def test_held_touch_sends_one_down_then_moves_and_closes_before_next_input(self):
+        device = Mock(gate=InputGate(), adb="adb.exe", serial="emulator-5554")
+        touch = HeldTouch(device)
+        process = Mock(returncode=0)
+        process.poll.return_value = None
+        process.stdin.closed = False
+        process.stdin.close.side_effect = lambda: setattr(process.stdin, "closed", True)
+        with patch("hunt.touch.subprocess.Popen", return_value=process) as popen:
+            self.assertFalse(touch.aim((11, 22), lambda: False))
+            device.gate.set(True)
+            self.assertTrue(touch.aim((11, 22), lambda: False))
+            self.assertTrue(touch.aim((33, 44), lambda: False))
+            self.assertEqual(process.stdin.write.call_args_list, [call(b"DOWN 11 22\n"), call(b"MOVE 33 44\n")])
+            touch.release()
+            self.assertFalse(touch.holding)
+            self.assertFalse(touch.aim((55, 66), lambda: False))
+            touch.release(wait=True)
+            self.assertIsNone(touch.process)
+            popen.assert_called_once()
+
+    def test_only_1x_calibrated_cannot_send_high_room_actions(self):
+        worker = Worker(Mock(), self.path.parent)
+        worker.profile = Mock(verified=False, verified_1x=True)
+        self.in_200()
+        reading = Reading(READY_200, {"lock": (20, 20)}, "arena")
+        self.controller.update(reading)
+        self.controller.update(reading)
+        reason = self.controller.step(lambda: reading, self.tap, lambda: True, worker.action_block)
+        self.assertIn("200 倍", reason)
+        self.assertEqual(self.clicks, [])
+        self.assertIsNone(self.session.pending)
+        self.assertIsNotNone(worker.action_block("enter_200", Scene("lobby", 200)))
+        self.assertIsNone(worker.action_block("select_lower", Scene("lobby", 200)))
+
+    def test_carousel_confirms_changes_before_entering_and_preserves_room_spend(self):
+        self.in_200(room_spent=750, spent=750)
+        high = Scene("lobby", 200, locks=0)
+        self.feed(high)
+        self.reload()
+        self.feed(high)
+        self.assertEqual(self.clicks, [(41, 41)])
+        self.assertEqual(self.session.pending.opening_multiplier, 200)
+        self.feed(Scene("lobby", 100))
+        self.feed(Scene("lobby", 1))
+        self.assertEqual(self.clicks, [(41, 41), (41, 41), (40, 40)])
+        self.assertEqual(self.session.room_spent, 750)
+        self.feed(replace(ROOM_1, coins=None, coins_abbreviated="46.19万", locks=0))
+        self.assertEqual((self.session.spent, self.session.room_spent), (750, 0))
+        self.assertEqual(self.clicks[-1], SWEEP)
+
+    def test_carousel_switches_toward_200_without_entering_the_wrong_room(self):
+        self.feed(Scene("lobby", 1, locks=5))
+        self.feed(Scene("lobby", 2))
+        self.assertIn("解锁", self.feed(Scene("lobby", 200, room_200_locked=True)))
+        self.assertEqual(self.clicks, [(51, 51), (51, 51)])
+        self.feed(Scene("lobby", 200))
+        self.assertEqual(self.clicks[-1], (50, 50))
+
+    def test_abbreviated_balance_blocks_lock_and_ends_untrackable_auto_fire(self):
+        self.in_200()
+        abbreviated = replace(READY_200, coins=None, coins_abbreviated="9.00万")
+        self.assertIn("无法确认自动开火扣费", self.feed(abbreviated))
+        self.assertEqual(self.clicks, [])
+        self.feed(READY_200)
+        self.feed(replace(ROOM_200, coins=None, coins_abbreviated="9.00万"))
+        self.assertEqual(self.session.spent, 0)
+        self.assertEqual(self.session.auto_balance, 90000)
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+
+    def test_unexpected_debit_exits_without_inventing_a_charge(self):
+        self.in_200()
+        self.feed(READY_200)
+        self.feed(replace(ROOM_200, coins=89900))
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.assertEqual((self.session.spent, self.session.auto_balance), (0, 90000))
+
+    def test_lock_requires_confirmed_shaman_target_and_exits_on_wrong_lock(self):
+        self.in_200()
+        opponent = replace(READY_200, shaman=False)
         self.feed(opponent)
         self.assertEqual(self.clicks, [])
-        candidate = replace(opponent, shaman=True)
-        self.feed(candidate)
+        self.feed(replace(READY_200, shaman_lock_ready=False))
+        self.assertEqual(self.clicks, [])
+        self.feed(READY_200)
         self.assertEqual(self.clicks, [(20, 20)])
-        wrong_lock = replace(candidate, lock_active=True, locks=3)
-        self.assertIn("锁定对象", self.feed(wrong_lock))
+        self.feed(replace(ROOM_200, locks=3, lock_on_shaman=False, coins=89800))
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.assertEqual(self.session.spent, 200)
+
+    def test_auto_fire_does_not_send_shot_or_lock_taps_while_active(self):
+        self.in_200()
+        self.feed(READY_200)
+        self.feed(READY_200)
+        self.feed(replace(ROOM_200, locks=3, coins=89600))
+        self.feed(replace(ROOM_200, locks=3, coins=89400))
         self.assertEqual(self.clicks, [(20, 20)])
-        self.feed(replace(wrong_lock, lock_on_shaman=True))
-        self.assertEqual(self.clicks, [(20, 20), (10, 10)])
+        self.assertEqual((self.session.spent, self.session.room_spent), (600, 600))
+
+    def test_kill_during_auto_fire_exits_and_preserves_final_spend(self):
+        self.in_200()
+        self.feed(READY_200)
+        self.feed(replace(ROOM_200, coins=89800))
+        defeated = replace(ROOM_200, coins=89600, shaman=False, shaman_outcome="kill",
+                           lock_on_shaman=False)
+        self.feed(defeated, fresh=replace(defeated, coins=89400))
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.assertEqual(self.session.spent, 600)
+
+    def test_kill_waits_for_other_shaman_and_rechecks_before_exiting(self):
+        self.in_200()
+        self.feed(READY_200)
+        self.feed(replace(ROOM_200, coins=89800))
+        more = replace(ROOM_200, coins=89600, shaman_outcome="kill", lock_on_shaman=False)
+        self.feed(more)
+        self.assertEqual(self.clicks, [(20, 20)])
+        self.reload()
+        absent = replace(more, coins=89400, shaman=False, shaman_outcome=None)
+        self.feed(absent, fresh=replace(more, coins=89200))
+        self.assertEqual(self.clicks, [(20, 20)])
+        self.assertEqual(self.session.spent, 800)
+        self.feed(replace(absent, coins=89000))
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+
+    def test_clipped_own_score_needs_a_recent_300000_point_increase(self):
+        self.in_200()
+        scene = replace(READY_200, player_score=3329)
+        with patch("hunt.runtime.time", return_value=100):
+            self.feed(scene, buttons={})
+        with patch("hunt.runtime.time", return_value=101):
+            self.feed(replace(scene, player_score=203300, shaman_score_edge=True), buttons={})
+        self.assertFalse(self.session.rotate)
+        with patch("hunt.runtime.time", return_value=102):
+            self.feed(replace(scene, player_score=503300), buttons={})
+        self.reload()
+        with patch("hunt.runtime.time", return_value=103):
+            self.feed(replace(scene, player_score=503300, shaman_score_edge=True), buttons={})
+        self.assertEqual(self.session.shaman_kill_by, "self")
+        self.assertEqual(self.clicks, [])
+        self.feed(replace(scene, shaman=False, player_score=503300))
+        self.assertEqual(self.clicks, [(30, 30)])
+
+    def test_gray_score_kill_is_seen_in_one_frame_and_waits_for_other_shaman(self):
+        self.in_200()
+        current = Reading(ROOM_200, {}, "arena")
+        popup = replace(current, scene=replace(ROOM_200, shaman_outcome="kill", shaman_kill_by="other"))
+        self.controller.update(current)
+        stable = self.controller.update(popup)
+        self.session.reconcile(stable.scene)
+        self.assertEqual(self.session.shaman_kill_by, "other")
+        self.assertNotEqual(self.session.decision(stable.scene)[0], "exit")
+        self.feed(replace(ROOM_200, locks=0, lock_active=False, lock_on_shaman=False))
+        self.assertEqual(self.clicks, [])
+        self.feed(replace(ROOM_200, shaman=False, lock_on_shaman=False))
+        self.assertEqual(self.clicks, [(30, 30)])
+
+    def test_verified_shaman_lock_and_score_jump_survive_clipped_popup(self):
+        self.in_200()
+        self.feed(replace(READY_200, player_score=303300))
+        self.feed(replace(ROOM_200, lock_active=True, locks=3, coins=89800, player_score=303300))
+        self.assertIsNotNone(self.session.shaman_locked_at)
+        self.reload()
+        killed = replace(ROOM_200, coins=89600, shaman=False, lock_on_shaman=False, player_score=603300)
+        self.feed(killed)
+        self.assertEqual(self.session.shaman_kill_by, "self")
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+
+    def test_score_jump_needs_a_recent_shaman_lock_or_a_clipped_popup(self):
+        self.in_200()
+        with patch("hunt.runtime.time", return_value=100):
+            self.feed(replace(READY_200, player_score=303300))
+        with patch("hunt.runtime.time", return_value=101):
+            self.feed(replace(ROOM_200, locks=3, coins=89800, player_score=303300))
+        changed = replace(ROOM_200, coins=89400, shaman=True, lock_on_shaman=False, player_score=603300)
+        with patch("hunt.runtime.time", return_value=105):
+            self.feed(changed, buttons={})
+        self.assertIsNone(self.session.shaman_kill_by)
+
+    def test_reticle_switch_needs_a_prior_lock_and_two_frames_on_the_new_target(self):
+        self.in_200(auto_balance=90000)
+        shaman = replace(ROOM_200, reticle_mode=True, reticle_point=(400, 650))
+        self.session.reconcile(shaman, 100)
+        self.session.reconcile(replace(shaman, reticle_point=(390, 645)), 101)
+        self.assertFalse(self.session.rotate)
+        switched = replace(shaman, reticle_point=(214, 295), lock_on_shaman=False, shaman=False)
+        self.session.reconcile(switched, 102)
+        self.assertFalse(self.session.rotate)
+        self.session.reconcile(switched, 102)
+        self.assertFalse(self.session.rotate)
+        still_another_shaman = replace(switched, shaman=True, reticle_point=(208, 298))
+        self.session.reconcile(still_another_shaman, 102.5)
+        self.assertEqual(self.session.shaman_kill_by, "reticle")
+        self.assertIsNone(self.session.decision(still_another_shaman, 102.5)[0])
+        self.assertEqual(self.session.decision(switched, 103)[0], "exit")
+
+    def test_disappearing_reticle_and_score_popup_do_not_count_as_a_switch(self):
+        self.in_200(auto_balance=90000)
+        shaman = replace(ROOM_200, reticle_mode=True, reticle_point=(400, 650))
+        self.session.reconcile(shaman, 100)
+        gone = replace(shaman, reticle_point=None, lock_on_shaman=False, shaman=False,
+                       shaman_outcome="kill", shaman_kill_by="other")
+        self.session.reconcile(gone, 101)
+        self.assertFalse(self.session.rotate)
+        left = replace(gone, reticle_point=(210, 300), shaman_outcome="left")
+        self.session.reconcile(left, 101.5)
+        self.session.reconcile(replace(left, shaman_outcome=None), 102)
+        self.assertFalse(self.session.rotate)
+
+    def test_timed_exit_uses_calibrated_rate_without_counting_estimates_as_debits(self):
+        self.in_200(room_cap=5000, auto_balance=90000, auto_started_at=100, shaman_locked_at=102)
+        waiting = replace(ROOM_200, coins=None, shaman=False, lock_on_shaman=False, reticle_mode=True,
+                          auto_spend_rate=700, auto_stop_margin=2600)
+        self.assertIsNone(self.session.decision(waiting, 103.4)[0])
+        self.assertEqual(self.session.decision(waiting, 103.5), ("exit", "已到单房定时退场点，场上无萨满"))
+        other = replace(waiting, shaman=True)
+        self.assertEqual(self.session.decision(other, 105), (None, "已到单房退场点，场上还有萨满，继续复核"))
+        self.assertEqual(self.session.spent, 0)
+
+    def test_canceled_lock_does_not_start_the_retreat_timer(self):
+        self.in_200()
+        ready = replace(READY_200, reticle_mode=True, auto_spend_rate=700, auto_stop_margin=2600)
+        with patch("hunt.runtime.time", return_value=100):
+            self.feed(ready, tap=lambda _: False)
+        self.reload()
+        self.assertIsNone(self.session.auto_started_at)
+        self.assertIsNone(self.session.auto_balance)
+        self.assertIsNone(self.session.pending)
+
+    def test_edge_portrait_can_disappear_before_the_timed_exit(self):
+        self.in_200()
+        ready = replace(READY_200, reticle_mode=True, auto_spend_rate=700, auto_stop_margin=2600)
+        with patch("hunt.runtime.time", return_value=100):
+            self.feed(ready)
+        hidden = replace(ready, coins=89000, locks=3, lock_active=None,
+                         shaman=False, shaman_lock_ready=False)
+        with patch("hunt.runtime.time", return_value=102.5):
+            self.assertIn("正在复核萨满准星", self.feed(hidden))
+        self.assertEqual(self.clicks, [(20, 20)])
+        with patch("hunt.runtime.time", return_value=103.5):
+            self.assertIn("单房定时退场点", self.session.decision(hidden, 103.5)[1])
+            self.feed(hidden)
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+
+    def test_edge_portrait_needs_only_one_fresh_confirmation_on_a_stable_arena(self):
+        self.in_200()
+        ready = replace(READY_200, reticle_mode=True)
+        absent = Reading(replace(ready, shaman=False, shaman_lock_ready=False), {"lock": (20, 20)}, "arena")
+        visible = replace(absent, scene=ready)
+        self.controller.update(absent)
+        self.controller.update(visible)
+        self.controller.step(lambda: absent, self.tap, lambda: True)
+        self.assertEqual(self.clicks, [])
+        self.controller.update(visible)
+        self.controller.step(lambda: visible, self.tap, lambda: True)
+        self.assertEqual(self.clicks, [(20, 20)])
+
+    def test_video_portrait_needs_its_own_verified_screenshot_before_locking(self):
+        self.in_200()
+        ready = replace(READY_200, reticle_mode=True)
+        absent = Reading(replace(ready, shaman=False, shaman_lock_ready=False), {"lock": (20, 20)}, "arena")
+        self.controller.update(absent)
+        self.controller.update(absent)
+        refresh = Mock(side_effect=AssertionError("unexpected second screenshot"))
+        self.controller.step(refresh, self.tap, lambda: True, portrait_prechecked=True)
+        self.assertEqual(self.clicks, [])
+        self.controller.update(replace(absent, scene=ready))
+        self.controller.step(refresh, self.tap, lambda: True, portrait_prechecked=True)
+        self.assertEqual(self.clicks, [(20, 20)])
+
+    def test_cached_lock_requires_a_fresh_video_frame_and_unchanged_preparation(self):
+        watch = PortraitWatch.__new__(PortraitWatch)
+        ready = Reading(READY_200, {"lock": (20, 20)}, "arena")
+        watch.active, watch.used_frame = True, 0
+        watch.sighting = (100, 12, ready, (1040, 1700))
+        watch.prepared = (99.5, replace(ready, scene=replace(READY_200, locks=3)), ())
+        self.assertIsNone(watch.consume(100.1))
+        watch.prepared = (99.5, ready, ())
+        self.assertIsNone(watch.consume(100.3))
+        self.assertEqual(watch.consume(100.1), (100, 12, ready))
+        self.assertIsNone(watch.consume(100.2))
+
+    def test_video_exit_uses_confirmed_button_without_requesting_another_original(self):
+        self.in_200(room_cap=5000, auto_balance=90000, auto_started_at=100)
+        scene = replace(ROOM_200, shaman=False, lock_on_shaman=False, reticle_mode=True,
+                        auto_spend_rate=700, auto_stop_margin=2600)
+        self.controller.update(Reading(scene, {"exit": (30, 30)}, "arena", exit_from_video=True))
+        refresh = Mock(side_effect=AssertionError("unexpected native capture"))
+        with patch("hunt.runtime.time", return_value=103.5):
+            self.controller.step(refresh, self.tap, lambda: True, refresh_exit=refresh)
+        self.assertEqual(self.clicks, [(30, 30)])
+
+    def test_older_video_balance_does_not_trigger_early_exit(self):
+        self.in_200(room_cap=5000, auto_balance=307800, auto_balance_step=100, auto_started_at=100)
+        scene = replace(ROOM_200, coins=None, coins_quantized=306800, reticle_mode=True,
+                        auto_spend_rate=600, auto_stop_margin=500, auto_total_margin=2600)
+        fresh = Reading(scene, {"exit": (30, 30)}, "arena", balance_captured_at=102.5)
+        self.controller.update(fresh)
+        self.controller.update(fresh)
+        refresh = Mock(side_effect=AssertionError("unexpected second screenshot"))
+        with patch("hunt.runtime.time", return_value=102.6):
+            self.controller.step(refresh, self.tap, lambda: True)
+        self.assertEqual((self.session.spent, self.session.auto_balance), (1000, 306800))
+        older = replace(fresh, scene=replace(scene, coins_quantized=307000),
+                        exit_from_video=True, balance_captured_at=102.2)
+        self.assertIsNone(self.controller.update(older).scene.coins_quantized)
+        with patch("hunt.runtime.time", return_value=102.9):
+            self.controller.step(refresh, self.tap, lambda: True)
+        self.assertEqual(self.clicks, [])
+        self.assertEqual((self.session.spent, self.session.auto_balance), (1000, 306800))
+        self.controller.update(replace(older, balance_captured_at=103))
+        with patch("hunt.runtime.time", return_value=103.1):
+            self.controller.step(refresh, self.tap, lambda: True)
+        self.assertEqual(self.clicks, [(30, 30)])
+
+    def test_missing_reticle_during_auto_fire_waits_for_timer_and_clear_arena(self):
+        self.in_200(room_cap=5000, auto_balance=88600, auto_started_at=100, spent=1400, room_spent=1400)
+        pending = replace(ROOM_200, coins=88600, shaman=True, lock_on_shaman=False, reticle_mode=True,
+                          auto_spend_rate=700, auto_stop_margin=2600)
+        self.assertEqual(self.session.decision(pending, 103.31), (None, "正在复核萨满准星"))
+        self.assertEqual(self.session.decision(pending, 103.6), (None, "已到单房退场点，场上还有萨满，继续复核"))
+        only_opening = replace(pending, other_shaman=False)
+        self.assertEqual(self.session.decision(only_opening, 103.6), ("exit", "已到单房定时退场点，场上无其他萨满"))
+        clear = replace(pending, shaman=False)
+        self.assertEqual(self.session.decision(clear, 103.6), ("exit", "已到单房定时退场点，场上无萨满"))
+
+    def test_tighter_room_margin_keeps_independent_total_budget_reserve(self):
+        self.in_200(budget=7500, room_cap=5000, auto_balance=90000, auto_started_at=100)
+        scene = replace(ROOM_200, shaman=False, lock_on_shaman=False, reticle_mode=True,
+                        auto_spend_rate=600, auto_stop_margin=500, auto_total_margin=2600)
+        self.assertIsNone(self.session.decision(scene, 107.4)[0])
+        self.assertIn("单房定时退场点", self.session.decision(scene, 107.6)[1])
+        self.assertEqual(self.session.decision(replace(scene, shaman=True), 108.2),
+                         ("exit", "已到自动开火的退场额度"))
+
+    def test_room_protection_is_bounded_even_with_another_shaman_and_a_large_total_budget(self):
+        self.in_200(budget=20000, room_cap=5000, auto_balance=90000, auto_started_at=100)
+        scene = replace(ROOM_200, other_shaman=True, reticle_mode=True,
+                        auto_spend_rate=600, auto_stop_margin=500, auto_total_margin=2600)
+        self.assertIsNone(self.session.decision(scene, 107.6)[0])
+        self.assertEqual(self.session.decision(scene, 108.1),
+                         ("exit", "已到单房预算保护额度，退出 200 倍场"))
+
+    def test_one_unknown_video_frame_keeps_first_clear_observation(self):
+        watch = PortraitWatch.__new__(PortraitWatch)
+        watch.exit_prepared = (100, Reading(ROOM_200, {"exit": (30, 30)}, "arena"), ())
+        watch.size, watch.screen, watch.blockers = (120, 220), "arena", ()
+        watch.absent_at = watch.exit_sighting = None
+        watch.opening_portrait = watch.only_opening_at = None
+        watch.profile, watch.ready = Mock(), Mock()
+        watch.profile.video_shaman.return_value = False, False, None
+        watch.hud_matches = Mock(side_effect=[True, False, True])
+        with patch("hunt.worker.cv2.resize"), patch("hunt.worker.perf_counter", side_effect=[100.2, 100.2, 100.4, 100.4, 100.6, 100.6]):
+            watch.observe_exit(Mock(received_at=100.2, number=1))
+            self.assertIsNone(watch.exit_sighting[2].scene.shaman)
+            watch.observe_exit(Mock(received_at=100.4, number=2))
+            self.assertEqual(watch.exit_sighting[1], 1)
+            watch.observe_exit(Mock(received_at=100.6, number=3))
+        self.assertFalse(watch.exit_sighting[2].scene.shaman)
+
+    def test_clipped_reticle_follows_opening_after_two_nearby_observations(self):
+        watch = PortraitWatch.__new__(PortraitWatch)
+        watch.size, watch.screen = (1080, 2400), "arena"
+        watch.opening_portrait = (100, 100, (50, 1675))
+        watch.opening_reticle = None
+        detector = Mock()
+        detector.near_position.side_effect = [(18, 654), (24, 646)]
+        watch.profile = Mock(reticles={"arena": detector})
+        self.assertIsNone(watch.follow_opening_reticle(None, None, 101.6))
+        self.assertEqual(watch.follow_opening_reticle(None, None, 102), (24, 646))
+        self.assertIsNone(watch.follow_opening_reticle(None, (210, 440), 102.3))
+
+    def test_calibrated_balance_counts_debits_in_the_same_display_units_after_restart(self):
+        self.in_200(budget=20000, room_cap=5000)
+        opening = replace(READY_200, coins=None, coins_quantized=456200, auto_stop_margin=2600)
+        self.feed(opening)
+        self.assertEqual(self.session.auto_balance_step, 100)
+        self.assertEqual(self.clicks, [(20, 20)])
+        self.reload()
+        ongoing = replace(ROOM_200, coins=None, coins_quantized=454000, locks=3, auto_stop_margin=2600)
+        self.feed(ongoing)
+        self.assertEqual(self.session.room_spent, 2200)
+        self.assertEqual(self.clicks, [(20, 20)])
+        self.feed(replace(ongoing, coins_quantized=453800, shaman=False, lock_on_shaman=False))
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.feed(replace(LOBBY, coins=452600))
+        self.assertEqual(self.session.auto_balance, 453800)
+        self.feed(replace(LOBBY, coins=None, coins_quantized=452600))
+        self.assertIsNone(self.session.auto_balance)
+        self.assertEqual(self.session.room_spent, 3600)
+
+    def test_active_exit_uses_fast_fresh_read_and_waits_if_another_shaman_appears(self):
+        self.in_200(spent=5000, room_spent=5000, auto_balance=90000)
+        clear = replace(ROOM_200, shaman=False, lock_on_shaman=False)
+        stable = Reading(clear, {"exit": (30, 30)}, "arena")
+        self.controller.update(stable)
+        self.controller.update(stable)
+        full_refresh = Mock(side_effect=AssertionError("full score scan on exit"))
+        short_refresh = Mock(return_value=replace(stable, scene=ROOM_200))
+        self.controller.step(full_refresh, self.tap, lambda: True, refresh_exit=short_refresh)
+        self.assertEqual(self.clicks, [])
+        short_refresh.assert_called_once()
+        self.controller.update(stable)
+        self.controller.update(stable)
+        short_refresh.return_value = stable
+        self.controller.step(full_refresh, self.tap, lambda: True, refresh_exit=short_refresh)
+        self.assertEqual(self.clicks, [(30, 30)])
+
+    def test_auto_fire_drops_without_target_confirmation_exit_even_if_active_icon_is_missing(self):
+        self.in_200()
+        self.feed(READY_200)
+        self.feed(replace(READY_200, coins=89800, lock_active=None))
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.assertEqual(self.session.spent, 200)
 
     def test_no_lock_target_evidence(self):
         self.in_200()
-        scene = replace(ROOM_200, lock_active=False, lock_on_shaman=False,
-                        lock_target_readable=False)
-        self.assertIn("无法验证", self.feed(scene))
+        scene = replace(READY_200, lock_target_readable=False)
+        self.assertIn("等待确认开启锁定会瞄准萨满", self.feed(scene))
         self.assertEqual(self.clicks, [])
 
     def test_lock_exhaustion_requires_confirmed_end(self):
@@ -116,6 +641,9 @@ class Replay(unittest.TestCase):
                 self.feed(other)
                 self.assertEqual(self.clicks, [])
                 self.feed(replace(other, shaman_outcome=outcome))
+                if outcome == "left":
+                    self.assertEqual(self.clicks, [])
+                    continue
                 self.assertEqual(self.clicks, [(30, 30)])
                 self.feed(Scene())
                 self.assertEqual(self.session.room_spent, 400)
@@ -126,64 +654,82 @@ class Replay(unittest.TestCase):
                 self.assertEqual(self.session.room_spent, 0)
                 self.assertEqual(self.session.spent, 500)
 
-    def test_final_room_shot_reaches_cap_then_rotates(self):
-        self.in_200(room_spent=4800, spent=4800)
-        self.feed(ROOM_200)
-        self.feed(replace(ROOM_200, coins=89800))
-        self.assertEqual((self.session.spent, self.session.room_spent), (5000, 5000))
-        self.assertEqual(self.clicks, [(10, 10), (30, 30)])
+    def test_budget_exit_accepts_changing_fresh_balance_and_reconciles_final_debit(self):
+        self.in_200(room_spent=4200, spent=4200)
+        self.feed(READY_200)
+        absent = replace(ROOM_200, shaman=False, lock_on_shaman=False)
+        self.feed(replace(absent, coins=89600), fresh=replace(absent, coins=89400))
+        self.assertEqual((self.session.spent, self.session.room_spent), (4800, 4800))
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.reload()
+        self.feed(replace(LOBBY, coins_abbreviated="8.92万"))
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.feed(replace(LOBBY, coins=89200))
+        self.assertIsNone(self.session.auto_balance)
+        self.assertEqual(self.session.spent, 5000)
+        self.assertEqual(self.session.room_spent, 5000)
+        self.feed(replace(ROOM_200, shaman=False, lock_active=False, lock_on_shaman=False))
+        self.assertEqual((self.session.spent, self.session.room_spent), (5000, 0))
 
-    def test_next_shot_over_budget_or_balance_makes_no_click(self):
+    def test_lock_requires_headroom_for_exit(self):
         for kwargs, scene, reason in (
-            (dict(room_spent=4900, spent=4900), ROOM_200, "本房预算"),
-            (dict(budget=500, spent=400), ROOM_200, "总预算"),
-            (dict(), replace(ROOM_200, coins=199), "余额不足"),
+            (dict(budget=500, spent=400), READY_200, "总预算"),
+            (dict(), replace(READY_200, coins=399), "余额不足"),
+            (dict(), replace(READY_200, auto_stop_margin=None), "退场余量"),
         ):
             with self.subTest(reason=reason):
                 self.in_200(**kwargs)
                 self.assertIn(reason, self.feed(scene))
                 self.assertEqual(self.clicks, [])
 
+    def test_room_threshold_waits_for_shaman_and_blocks_starting_another_lock(self):
+        self.in_200(room_cap=600)
+        self.feed(READY_200)
+        self.feed(replace(ROOM_200, coins=89200, locks=3))
+        self.assertEqual(self.clicks, [(20, 20)])
+        inactive = replace(READY_200, coins=89200, locks=3)
+        self.feed(inactive)
+        self.session.lock_until = 0
+        self.assertIn("本房预算", self.feed(inactive))
+        self.assertEqual(self.clicks, [(20, 20)])
+        self.feed(replace(inactive, shaman=False))
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.assertEqual((self.session.spent, self.session.room_spent), (800, 800))
+
+    def test_total_budget_guard_exits_during_auto_fire_with_shaman_present(self):
+        self.in_200(budget=1000)
+        self.feed(READY_200)
+        self.feed(replace(ROOM_200, coins=89400, locks=3))
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.assertEqual(self.session.spent, 600)
+
     def test_disconnect_reopen_and_delayed_debit_count_exactly_once(self):
         self.in_200(room_spent=800, spent=1000)
-        self.feed(ROOM_200)
+        self.feed(READY_200)
         self.controller.disconnected()
         self.reload()
         self.feed(ROOM_200, allowed=False)
         self.feed(ROOM_200)
-        self.feed(replace(ROOM_200, coins=89900))
-        self.assertEqual(self.session.pending.reserved, 200)
         self.assertEqual((self.session.spent, self.session.room_spent), (1000, 800))
-        self.assertEqual(self.clicks, [(10, 10)])
-        charged = replace(ROOM_200, coins=89800)
+        self.assertEqual(self.clicks, [(20, 20)])
+        charged = replace(ROOM_200, coins=89400)
         for _ in range(3):
             self.feed(charged, buttons={})
         self.reload()
-        self.assertEqual((self.session.spent, self.session.room_spent), (1200, 1000))
-        self.assertEqual(self.clicks, [(10, 10)])
+        self.assertEqual((self.session.spent, self.session.room_spent), (1600, 1400))
+        self.assertEqual(self.clicks, [(20, 20)])
 
-    def test_timed_out_shot_rechecks_balance_and_reuses_paid_reservation(self):
-        self.in_200(room_spent=800, spent=1000, budget=1200)
+    def test_timed_out_lock_leaves_room_without_retrying_lock(self):
+        self.in_200()
         with patch("hunt.runtime.time", return_value=100):
-            self.feed(ROOM_200)
+            self.feed(READY_200)
         self.reload()
         with patch("hunt.runtime.time", return_value=100 + ACTION_TIMEOUT - 1):
-            self.feed(ROOM_200)
+            self.feed(READY_200)
+        self.assertEqual(self.clicks, [(20, 20)])
         with patch("hunt.runtime.time", return_value=100 + ACTION_TIMEOUT):
-            self.feed(ROOM_200, fresh=replace(ROOM_200, coins=89800))
-            self.assertEqual(self.clicks, [(10, 10)])
-            self.feed(ROOM_200, fresh=replace(ROOM_200, lock_on_shaman=False))
-            self.assertEqual(self.clicks, [(10, 10)])
-            self.feed(ROOM_200)
-        self.assertEqual(self.clicks, [(10, 10), (10, 10)])
-        self.assertEqual((self.session.spent, self.session.room_spent, self.session.pending.reserved),
-                         (1000, 800, 200))
-        charged = replace(ROOM_200, coins=89800)
-        self.feed(charged)
-        self.feed(charged)
-        self.assertEqual((self.session.spent, self.session.room_spent), (1200, 1000))
-        self.assertIsNone(self.session.pending)
-        self.assertEqual(len(self.clicks), 2)
+            self.feed(READY_200)
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
 
     def test_worker_resume_uses_new_frames_and_keeps_the_pending_shot(self):
         pending = Pending("shot", 90000, 200)
@@ -212,7 +758,29 @@ class Replay(unittest.TestCase):
         self.assertEqual(Ledger(self.path).load().pending, pending)
         self.assertEqual((statuses[3].spent, statuses[3].room_spent), (1000, 800))
 
-    def test_transport_failure_does_not_resend_uncertain_shot(self):
+    def test_paused_worker_reconciles_game_auto_fire_without_input(self):
+        initial = Session("emulator-5554/Pixel", room=200, target=200, auto_balance=90000)
+        Ledger(self.path).save(initial)
+        device = Mock(serial="emulator-5554")
+        device.instance_name.return_value = "Pixel"
+        worker = Worker(device, self.path.parent)
+        worker.load = Mock(return_value=None)
+        worker.profile = Mock(verified=True)
+        fired = replace(ROOM_200, coins=89600)
+        worker.reading = Mock(return_value=(Reading(fired, {"exit": (30, 30)}, "arena"), True))
+
+        def wait(_):
+            if worker.status.scene.multiplier == 200:
+                worker.stop.set()
+
+        with patch.object(worker.stop, "wait", side_effect=wait):
+            worker.run()
+        self.assertEqual(Ledger(self.path).load().spent, 400)
+        self.assertIn("已暂停输入", worker.status.reason)
+        device.tap.assert_not_called()
+        device.swipe.assert_not_called()
+
+    def test_transport_failure_does_not_resend_uncertain_lock(self):
         self.in_200()
 
         def lost_ack(point):
@@ -220,46 +788,50 @@ class Replay(unittest.TestCase):
             raise OSError("connection dropped")
 
         with self.assertRaises(OSError):
-            self.feed(ROOM_200, tap=lost_ack)
+            self.feed(READY_200, tap=lost_ack)
         self.reload()
         with patch("hunt.runtime.time", return_value=10_000):
-            self.feed(ROOM_200)
-        self.assertEqual(self.clicks, [(10, 10)])
-        self.assertEqual(self.session.pending, Pending("shot", 90000, 200))
+            self.feed(READY_200)
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.assertEqual(self.session.auto_balance, 90000)
 
-    def test_repeated_reward_after_resume_preserves_counts(self):
+    def test_repeated_reward_and_legacy_pending_claim_never_send_a_click(self):
         self.in_200(room_spent=800, spent=1000)
         reward = Scene("reward", 200, reward="shaman_reward")
-        self.feed(reward)
+        self.assertIn("手动关闭", self.feed(reward))
+        self.session.pending = Pending("reward", reward="shaman_reward", sent_at=1)
+        self.controller.ledger.save(self.session)
         self.controller.disconnected()
         self.reload()
         self.feed(reward)
         self.feed(Scene())
         self.feed(reward)
-        self.assertEqual(self.clicks, [(60, 60)])
+        self.assertEqual(self.clicks, [])
         self.feed(replace(ROOM_200, shaman=False))
+        self.assertIsNone(self.session.pending)
         self.assertEqual((self.session.spent, self.session.room_spent), (1000, 800))
 
     def test_pause_observe_missing_control_and_changed_lock_send_nothing(self):
         self.in_200()
-        self.feed(ROOM_200, allowed=False)
-        self.feed(ROOM_200, allowed=False)
+        self.feed(READY_200, allowed=False)
+        self.feed(READY_200, allowed=False)
         self.assertFalse(self.path.exists())
-        self.feed(ROOM_200, buttons={})
-        self.feed(ROOM_200, fresh=replace(ROOM_200, lock_on_shaman=False))
+        self.feed(READY_200, buttons={})
+        self.feed(READY_200, fresh=replace(READY_200, shaman_lock_ready=False))
         self.assertEqual(self.clicks, [])
 
     def test_cancelled_adb_call_releases_reservation(self):
         self.in_200()
-        self.feed(ROOM_200, tap=lambda point: False)
+        self.feed(READY_200, tap=lambda point: False)
         self.reload()
         self.assertIsNone(self.session.pending)
+        self.assertIsNone(self.session.auto_balance)
         self.assertEqual((self.session.spent, self.session.room_spent), (0, 0))
         self.assertEqual(self.clicks, [])
 
     def test_pause_during_fresh_frame_verification_makes_no_click(self):
         self.in_200()
-        reading = Reading(ROOM_200, {"shot": (10, 10)}, "arena")
+        reading = Reading(READY_200, {"lock": (20, 20)}, "arena")
         self.controller.update(reading)
         self.controller.update(reading)
         enabled = True

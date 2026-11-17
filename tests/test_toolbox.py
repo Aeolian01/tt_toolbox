@@ -15,6 +15,7 @@ from hunt.session import Ledger, Pending, Session
 from toolbox.android import AdbDevice, InputGate, PACKAGE
 from toolbox.local import DEFAULTS, load_settings, read_json, write_json
 from toolbox.modes import Coordinator, DeviceChoice, Status
+from toolbox.mumu import MuMuInstance, MuMuRecovery
 from toolbox.video import VideoFrame
 from toolbox_app import App
 
@@ -87,9 +88,10 @@ class Switching(unittest.TestCase):
 
 
 class ConnectionTests(unittest.TestCase):
+    @patch("toolbox_app.MuMuInstance.find", return_value=None)
     @patch("toolbox_app.threading.Thread", side_effect=lambda **kwargs: Mock(start=kwargs["target"]))
     @patch("toolbox.android.subprocess.run")
-    def test_toolbox_connects_the_typed_mumu_port_even_with_studio_online(self, run, _):
+    def test_toolbox_connects_the_typed_mumu_port_even_with_studio_online(self, run, _, find_mumu):
         studio = b"List of devices attached\nemulator-5554\tdevice\nusb-serial\tdevice\n"
         run.side_effect = [
             Mock(stdout=studio),
@@ -109,6 +111,86 @@ class ConnectionTests(unittest.TestCase):
         commands = [call.args[0] for call in run.call_args_list]
         self.assertEqual(commands[1][1:], ["connect", device.serial])
         self.assertEqual(commands[3][1:3], ["-s", device.serial])
+        self.assertEqual(find_mumu.call_args.args[0].serial, device.serial)
+
+
+class MuMuRecoveryTests(unittest.TestCase):
+    @patch("toolbox.mumu.info")
+    @patch("toolbox.mumu.managers", return_value=[Path(sys.executable)])
+    def test_bind_only_the_online_instance_with_the_selected_port(self, _, info):
+        row = {"is_android_started": True, "adb_host_ip": "127.0.0.1",
+               "adb_port": 16416, "created_timestamp": 123}
+        info.return_value = {"0": dict(row, adb_port=16384), "2": row}
+        device = Mock(serial="127.0.0.1:16416", adb=sys.executable)
+        instance = MuMuInstance.find(device)
+        self.assertEqual((instance.index, instance.created), ("2", 123))
+        info.return_value["3"] = row
+        self.assertIsNone(MuMuInstance.find(device))
+
+    @patch("toolbox.mumu.subprocess.Popen")
+    @patch("toolbox.mumu.info")
+    def test_reopen_only_the_original_stopped_instance_and_recheck_pause(self, info, popen):
+        instance = MuMuInstance(Path(sys.executable), "2", 123)
+        gate = InputGate()
+        gate.set(True)
+        for row in ({"created_timestamp": 124, "is_process_started": False},
+                    {"created_timestamp": 123, "is_process_started": True}):
+            info.return_value = row
+            instance.reopen_if_stopped(gate)
+        popen.assert_not_called()
+
+        stopped = {"created_timestamp": 123, "is_process_started": False}
+
+        def paused_during_query(*args):
+            gate.set(False)
+            return stopped
+
+        info.side_effect = paused_during_query
+        instance.reopen_if_stopped(gate)
+        popen.assert_not_called()
+        info.side_effect = None
+        info.return_value = stopped
+        gate.set(True)
+        instance.reopen_if_stopped(gate)
+        popen.assert_called_once()
+        self.assertEqual(popen.call_args.args[0][1:], ["control", "-v", "2", "launch"])
+
+    def test_retry_after_two_failed_probes_and_verify_id_before_restoring(self):
+        device = Mock(gate=InputGate())
+        device.gate.set(True)
+        device.run.side_effect = [OSError(), OSError(), OSError(), b"device", b"device"]
+        device.verify_instance.side_effect = [OSError("Android is still starting"), None]
+        instance = Mock()
+        recovery = MuMuRecovery(instance, device)
+
+        def wait(_):
+            if device.run.call_count == 1:
+                instance.reopen_if_stopped.assert_not_called()
+            if device.run.call_count == 4:
+                self.assertFalse(recovery.restored.is_set())
+            if device.run.call_count == 5:
+                recovery.stop.set()
+
+        with patch.object(recovery.stop, "wait", side_effect=wait):
+            recovery.run()
+        instance.reopen_if_stopped.assert_called_once_with(device.gate)
+        self.assertTrue(recovery.restored.is_set())
+
+    def test_fishing_restores_preview_without_starting_a_new_run(self):
+        controller = Coordinator(Path("data"), FakeMode)
+        choice = DeviceChoice(sys.executable, "127.0.0.1:16384", "MuMu-id", Mock())
+        controller.select("fish", choice, False)
+        controller.poll(DEFAULTS)
+        old = controller.current
+        old.saved.fish.casts = 4
+        old.thread.is_alive.return_value = False
+        old.recovery = Mock()
+        old.recovery.restored.is_set.return_value = True
+        controller.poll(DEFAULTS)
+        self.assertIsNot(old, controller.current)
+        self.assertEqual(controller.current.saved.fish.casts, 4)
+        self.assertEqual(controller.current.starts, 0)
+        self.assertFalse(controller.current.gate.enabled)
 
 
 class InputSafety(unittest.TestCase):
@@ -166,17 +248,20 @@ class Migration(unittest.TestCase):
             before = (old / "session.json").read_bytes()
             (old / "templates").mkdir()
             (old / "templates/button.png").write_bytes(b"local template")
+            (old / "templates/floor.png").write_bytes(b"local floor template")
             (old / "private.png").write_bytes(b"local screenshot")
             write_json(old / "profile.json",
-                       {"templates": {"button": {"file": "templates/button.png"}}})
+                       {"templates": {"button": {"file": "templates/button.png"}},
+                        "screens": {"arena1": {"sweep": {"floor": "templates/floor.png"}}}})
             settings, notices = load_settings(target, root)
             self.assertFalse(notices)
             self.assertEqual(settings["fish"]["max_casts"], 44)
             self.assertNotIn("token", settings["fish"])
             self.assertEqual(settings["ruins"], {"budget": None, "retreat_below": 35})
-            self.assertEqual(settings["hunt"], {"budget": 1200, "stock": 6})
+            self.assertEqual(settings["hunt"], {"budget": 1200, "stock": 6, "room_cap": 5000})
             self.assertEqual(Ledger(target / "hunt/session.json").load(), ledger)
             self.assertEqual((target / "hunt/templates/button.png").read_bytes(), b"local template")
+            self.assertEqual((target / "hunt/templates/floor.png").read_bytes(), b"local floor template")
             self.assertFalse((target / "hunt/private.png").exists())
             ledger.pending = None
             ledger.spent = 400

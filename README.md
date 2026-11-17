@@ -24,6 +24,8 @@ py -3.13 -m venv .venv
 2. 在工具箱的「模拟器 / 端口」框输入端口数字或 `127.0.0.1:端口`，点击「连接或重载」。如果未找到 ADB，可点击「选择」定位 Platform Tools 的 `adb.exe` 或 MuMu 附带的 `adb_server.exe`。 [MuMu ADB 手册](https://www.mumuplayer.com/help/win/developers-essentials-manual.html)
 3. 建议把安卓画面设为 **1080×2400** 或 **720×1600** 竖屏。遗迹和总攻使用 9:20 的画面比例，围猎的截图分辨率须与实机校准一致。 [MuMu 分辨率设置](https://www.mumuplayer.com/help/win/synchronizer-guide.html)
 
+取消「仅观察」并按 F8 后，如果工具箱已识别 MuMu 实例且实例进程退出，工具箱会尝试重新打开原实例。按 F9 可停止自动拉起。夺金总攻会在原实例回到安卓桌面、游戏进程已退出时尝试重开游戏。
+
 | 功能 | 控制和状态 |
 | --- | --- |
 | 自动钓鱼 | 抛竿次数、持续钓鱼、点击与画面延迟、匹配度 |
