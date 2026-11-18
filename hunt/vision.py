@@ -10,7 +10,7 @@ import unicodedata
 import cv2
 import numpy as np
 
-from .coins import BALANCE_STEP, balance_crops, enlarged_balance_crops, read_balance
+from .coins import BALANCE_STEP, balance_crops, enlarged_balance_crops, read_balance, read_lobby_balance
 from .session import CAROUSEL_ACTIONS, LOBBY_MULTIPLIERS, SHOT_200, Scene
 from .density import SweepFloor
 from .score import ScoreBadge, read_player_score
@@ -761,8 +761,11 @@ class Profile:
                 continue
             if exit_only and field not in {"coins", "locks", "multiplier"}:
                 continue
-            anchor = match(config["anchor"])
-            if anchor is None:
+            quantized = field == "coins" and config.get("display_step") == BALANCE_STEP
+            # The lobby and multiplier anchors already confirm a fixed balance crop.
+            fixed_lobby_balance = quantized and scene.screen == "lobby" and "anchor_reference" not in config
+            anchor = None if fixed_lobby_balance else match(config["anchor"])
+            if anchor is None and not fixed_lobby_balance:
                 continue
             x, y, w, h = config["region"]
             if "anchor_reference" in config:
@@ -772,7 +775,6 @@ class Profile:
                     continue
             original = image[y:y+h, x:x+w]
             with_stock_context = field == "locks" and config.get("prefixed_count") is True
-            quantized = field == "coins" and config.get("display_step") == BALANCE_STEP
             if quantized:
                 pair = balance_crops(original, self.size[0])
                 balance_digits = original
@@ -793,21 +795,13 @@ class Profile:
             for field, (expected, with_stock_context, quantized, start, count) in fields.items():
                 pair = texts[start:start + count]
                 if quantized:
-                    balance = read_balance(pair)
-                    if balance is None and (not portrait_only or prepare_lock or scene.shaman_lock_ready):
-                        enlarged = enlarged_balance_crops(balance_digits, self.size[0])
-                        balance = read_balance([*pair, *ocr.read(enlarged)])
-                    if balance is None and scene.screen == "lobby":
-                        # Keep every digit while changing the vertical crop and resize alignment.
-                        x, y, w, h = balance_region
-                        top = max(0, y - max(1, round(h * .065)))
-                        bottom = min(self.size[1], y + h + max(1, round(h * .02)))
-                        shifted = image[top:bottom, x:x+w]
-                        results = ocr.read(balance_crops(shifted, self.size[0]))
-                        balance = read_balance(results)
-                        if balance is None:
-                            enlarged = enlarged_balance_crops(shifted, self.size[0])
-                            balance = read_balance([*results, *ocr.read(enlarged)])
+                    if scene.screen == "lobby":
+                        balance = read_lobby_balance(image, balance_region, pair, ocr)
+                    else:
+                        balance = read_balance(pair)
+                        if balance is None and (not portrait_only or prepare_lock or scene.shaman_lock_ready):
+                            enlarged = enlarged_balance_crops(balance_digits, self.size[0])
+                            balance = read_balance([*pair, *ocr.read(enlarged)])
                     if balance is not None:
                         amount, step = balance
                         if step == BALANCE_STEP:

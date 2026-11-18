@@ -37,24 +37,85 @@ def enlarged_balance_crops(image, frame_width):
     return crops
 
 
-def read_balance(texts):
+def _decimal_shape(ink):
+    """Count the digits on each side of a visible decimal dot in the lobby."""
+    _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
+    parts = sorted(stats[1:, :4].tolist())
+    height = max((h for _, _, _, h in parts), default=0)
+    if height < 8:
+        return None
+    glyphs = [part for part in parts if part[3] >= height * .58]
+    if not 3 <= len(glyphs) <= 6:
+        return None
+    # The last tall glyph is the 万 suffix. The dot sits on the digit baseline.
+    baseline = max(y + h for _, y, _, h in glyphs[:-1])
+    shapes = set()
+    for x, y, w, h in parts:
+        if not height * .12 <= min(w, h) <= max(w, h) <= height * .40:
+            continue
+        if abs(y + h - baseline) > height * .16:
+            continue
+        left = sum(col + width <= x for col, _, width, _ in glyphs)
+        right = sum(col >= x + w for col, _, _, _ in glyphs) - 1
+        if 1 <= left <= 3 and 1 <= right <= 2 and left + right + 1 == len(glyphs):
+            shapes.add((left, right))
+    return next(iter(shapes)) if len(shapes) == 1 else None
+
+
+def read_lobby_balance(image, region, texts, ocr):
+    """Reframe the coin label if the first OCR crops cannot confirm all digits."""
+    x, y, w, h = region
+    pad = max(1, round(h * .22))
+    top = max(0, y - max(1, round(h * .13)))
+    expanded = image[top:y+h, max(0, x-pad):x+w+pad]
+    gray = cv2.cvtColor(expanded, cv2.COLOR_BGR2GRAY)
+    shape = _decimal_shape(cv2.inRange(gray, 170, 255))
+    balance = read_balance(texts, decimal_shape=shape)
+    if balance is not None:
+        return balance
+
+    scale = 1080 / image.shape[1]
+    small = cv2.resize(expanded, None, fx=.25 * scale, fy=.25 * scale, interpolation=cv2.INTER_AREA)
+    crops = [("zh-Hans-CN", small)]
+    for threshold in (145, 183):
+        mask = cv2.inRange(gray, threshold, 255)
+        left, top, width, height = cv2.boundingRect(mask)
+        if min(width, height) < 4:
+            continue
+        tight = mask[top:top+height, left:left+width]
+        tight = cv2.resize(tight, None, fx=.68 * scale, fy=.57 * scale, interpolation=cv2.INTER_AREA)
+        padded = cv2.copyMakeBorder(255 - tight, 6, 6, 7, 7, cv2.BORDER_CONSTANT, value=255)
+        crops.append(("zh-Hans-CN", padded))
+    reframed = [*texts, *ocr.read(crops)]
+    balance = read_balance(reframed, decimal_shape=shape)
+    if balance is not None:
+        return balance
+    return read_balance([*reframed, *ocr.read(enlarged_balance_crops(expanded, image.shape[1]))],
+                        decimal_shape=shape)
+
+
+def read_balance(texts, *, decimal_shape=None):
     """Return the agreed balance and its display step."""
     values = Counter()
     missing_decimals = Counter()
     for text in texts:
         text = unicodedata.normalize("NFKC", text).strip()
         if re.fullmatch(r"[0-9]{1,4}", text):
-            values[int(text), 1] += 1
+            if decimal_shape is None:
+                values[int(text), 1] += 1
             continue
         split = re.fullmatch(r"[)」》《]*(\d{1,3})\s+(\d{1,2})\s*万", text, re.ASCII)
         if split:
             value = int(split[1]) * 10000 + int(split[2].ljust(2, "0")) * BALANCE_STEP
-            missing_decimals[value, BALANCE_STEP] += 1
+            if decimal_shape == (len(split[1]), len(split[2])):
+                values[value, BALANCE_STEP] += 1
+            elif decimal_shape is None:
+                missing_decimals[value, BALANCE_STEP] += 1
             continue
         text = "".join(text.split()).replace("·", ".")
         text = re.sub(r"(?<=[0-9])[,、。](?=[0-9])", ".", text)
         match = re.fullmatch(r"[)」》《]*(\d{1,3})(?:\.(\d{1,2}))?万", text, re.ASCII)
-        if match:
+        if match and (decimal_shape is None or decimal_shape == (len(match[1]), len(match[2] or ""))):
             units = int(match[1]) * 10000
             fraction = int((match[2] or "").ljust(2, "0")) * BALANCE_STEP
             values[units + fraction, BALANCE_STEP] += 1

@@ -294,9 +294,40 @@ class Vision(unittest.TestCase):
         reading = profile.read(self.image, ocr)
         self.assertEqual(reading.scene.coins_quantized, 253100)
         first = ocr.read.call_args_list[0].args[0][0][1]
-        shifted = ocr.read.call_args_list[2].args[0][0][1]
-        self.assertEqual(first.shape[1], shifted.shape[1])
-        self.assertGreater(shifted.shape[0], first.shape[0])
+        expanded = ocr.read.call_args_list[2].args[0][0][1]
+        self.assertGreater(expanded.shape[1], first.shape[1])
+        self.assertGreater(expanded.shape[0], first.shape[0])
+
+    def test_lobby_rejects_truncated_balance_and_recovers_with_view_of_full_label(self):
+        spec = self.profile_data["screens"]["arena_200"]
+        spec.update(screen="lobby", controls={"enter_200": "shot"}, signals={},
+                    fields={"coins": {"anchor": "coin", "region": [32, 13, 52, 26], "display_step": 100}})
+        self.erase("coin")
+        for x in (36, 45, 60, 69, 78):
+            self.image[18:33, x:x+5] = 235
+        self.image[30:33, 54:57] = 235
+        ocr = Mock()
+        ocr.read.side_effect = [
+            ["23 万", "23 万", "47 23 万"],
+            ["47.23 万", "47 23 万", ""],
+        ]
+        reading = self.profile().read(self.image, ocr)
+        self.assertEqual(reading.scene.coins_quantized, 472300)
+        self.assertEqual(ocr.read.call_count, 2)
+        self.assertIn("enter_200", reading.controls)
+
+    def test_lobby_does_not_settle_if_all_crops_omit_the_leading_digits(self):
+        spec = self.profile_data["screens"]["arena_200"]
+        spec.update(screen="lobby", controls={"enter_200": "shot"}, signals={},
+                    fields={"coins": {"anchor": "coin", "region": [32, 13, 52, 26], "display_step": 100}})
+        for x in (36, 45, 60, 69, 78):
+            self.image[18:33, x:x+5] = 235
+        self.image[30:33, 54:57] = 235
+        ocr = Mock()
+        ocr.read.side_effect = lambda crops: ["23 万"] * len(crops)
+        reading = self.profile().read(self.image, ocr)
+        self.assertIsNone(reading.scene.coins_quantized)
+        self.assertEqual(ocr.read.call_count, 3)
 
     def test_exit_recheck_still_reads_configured_multiplier(self):
         profile = self.profile()
