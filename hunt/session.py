@@ -157,7 +157,16 @@ class Session:
         return f"已确认{actor}击杀萨满且场内无其他萨满，退出 200 倍场"
 
     def balance_sample(self, scene):
-        return scene.coins_quantized if self.auto_balance_step == BALANCE_STEP else scene.coins
+        if self.auto_balance_step != BALANCE_STEP:
+            return scene.coins
+        if scene.coins is None or self.auto_balance is None:
+            return scene.coins_quantized
+        # A 万 display is within 99 coins of the exact balance. Of its two
+        # neighboring hundreds, only one can differ by whole 200-coin shots.
+        lower = scene.coins // BALANCE_STEP * BALANCE_STEP
+        if lower != scene.coins and (self.auto_balance - lower) % SHOT_200:
+            return lower + BALANCE_STEP
+        return lower
 
     def outstanding_timed_spend(self, scene, now):
         if scene.auto_spend_rate is None or self.auto_started_at is None:

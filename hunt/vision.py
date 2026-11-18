@@ -809,8 +809,12 @@ class Profile:
                             enlarged = enlarged_balance_crops(shifted, self.size[0])
                             balance = read_balance([*results, *ocr.read(enlarged)])
                     if balance is not None:
-                        values["coins_quantized"] = balance
-                        values["coins_abbreviated"] = f"{balance / 10000:.2f}".rstrip("0").rstrip(".") + "万"
+                        amount, step = balance
+                        if step == BALANCE_STEP:
+                            values["coins_quantized"] = amount
+                            values["coins_abbreviated"] = f"{amount / 10000:.2f}".rstrip("0").rstrip(".") + "万"
+                        else:
+                            values["coins"] = amount
                     continue
                 if with_stock_context:
                     original, adjusted = (stock_read(text, context)

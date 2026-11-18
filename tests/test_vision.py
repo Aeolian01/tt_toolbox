@@ -145,15 +145,21 @@ class SweepDensity(unittest.TestCase):
 
 class PlayerScore(unittest.TestCase):
     def test_calibrated_coin_label_requires_two_agreeing_reads(self):
-        self.assertEqual(read_balance(["44 ． 14 万", "44 ， 14 万", "44 口 4 万"]), 441400)
-        self.assertEqual(read_balance(["）45.7 万", "45.70万", "45 画 7 万"]), 457000)
+        self.assertEqual(read_balance(["44 ． 14 万", "44 ， 14 万", "44 口 4 万"]), (441400, 100))
+        self.assertEqual(read_balance(["）45.7 万", "45.70万", "45 画 7 万"]), (457000, 100))
         self.assertIsNone(read_balance(["44 ． 14 万", "44 ． 74 万", "4414 万"]))
         self.assertIsNone(read_balance(["31.54 万", "31.84 万", "31.54 万", "31.84 万"]))
 
     def test_dropped_decimal_can_only_corroborate_a_clear_balance(self):
-        self.assertEqual(read_balance(["3L94 万", "31 94 万", "31 · 94 万", "31 94 万"]), 319400)
+        self.assertEqual(read_balance(["3L94 万", "31 94 万", "31 · 94 万", "31 94 万"]), (319400, 100))
         self.assertIsNone(read_balance(["31 94 万", "31 94 万", "3L94 万"]))
         self.assertIsNone(read_balance(["31 94 万", "31.84 万", "31.94 万", "31 94 万"]))
+
+    def test_integer_balance_requires_agreement_on_amount_and_format(self):
+        for label in ("0", "9", "16", "116", "7763"):
+            self.assertEqual(read_balance([label, "", label]), (int(label), 1))
+        self.assertIsNone(read_balance(["7763", "7768", ""]))
+        self.assertIsNone(read_balance(["7763", "7763", "77.63万", "77.63万"]))
 
     def test_score_read_reconciles_decimal_and_unit(self):
         self.assertEqual(parse_player_score("3033 万 分", "30.33FJh", "30 · 33 万 分"), 303300)
@@ -258,6 +264,17 @@ class Vision(unittest.TestCase):
         ]
         result = self.profile().read(self.image, ocr)
         self.assertEqual(result.scene.coins_quantized, 315400)
+
+    def test_calibrated_lobby_reads_the_exact_balance_below_ten_thousand(self):
+        spec = self.profile_data["screens"]["arena_200"]
+        spec.update(screen="lobby", controls={"enter_200": "shot"}, signals={},
+                    fields={"coins": {"anchor": "coin", "region": [30, 5, 25, 12], "display_step": 100}})
+        ocr = Mock()
+        ocr.read.return_value = ["7763", "7763", "7763"]
+        reading = self.profile().read(self.image, ocr)
+        self.assertEqual(reading.scene.coins, 7763)
+        self.assertIsNone(reading.scene.coins_quantized)
+        ocr.read.assert_called_once()
 
     def test_lobby_reframes_balance_when_the_decimal_disappears(self):
         spec = self.profile_data["screens"]["arena_200"]

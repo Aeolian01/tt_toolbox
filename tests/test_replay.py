@@ -808,11 +808,35 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.clicks, [(20, 20)])
         self.feed(replace(ongoing, coins_quantized=453800, shaman=False, lock_on_shaman=False))
         self.assertEqual(self.clicks, [(20, 20), (30, 30)])
-        self.feed(replace(LOBBY, coins=452600))
+        self.feed(replace(LOBBY, coins=452500))
         self.assertEqual(self.session.auto_balance, 453800)
         self.feed(replace(LOBBY, coins=None, coins_quantized=452600))
         self.assertIsNone(self.session.auto_balance)
         self.assertEqual(self.session.room_spent, 3600)
+
+    def test_pending_exit_settles_when_the_lobby_switches_to_integer_coins(self):
+        self.in_200(budget=18000, spent=3400, auto_balance=10900, auto_balance_step=100,
+                    pending=Pending("exit", sent_at=100), room_exit_reason="总预算剩余达到退场预留")
+        self.controller.ledger.save(self.session)
+        self.reload()
+        self.feed(replace(LOBBY, multiplier=200, coins=7763), allowed=False)
+        self.controller.reconcile(self.controller.stable.scene, 111)
+        self.assertIsNone(self.session.auto_balance)
+        self.assertIsNone(self.session.pending)
+        self.assertTrue(self.session.lobby_seen)
+        self.assertEqual(self.session.last_room_debit, 3200)
+        self.assertEqual(self.session.spent, 6600)
+        self.controller.reconcile(self.controller.stable.scene, 112)
+        self.assertEqual(self.session.spent, 6600)
+        self.assertEqual(self.clicks, [])
+
+    def test_200x_debits_continue_after_integer_balance_appears_in_arena(self):
+        self.in_200(auto_balance=12000, auto_balance_step=100)
+        active = replace(ROOM_200, coins=9856)
+        self.session.reconcile(active)
+        self.assertEqual(self.session.spent, 2200)
+        self.session.reconcile(replace(active, coins=9656))
+        self.assertEqual(self.session.spent, 2400)
 
     def test_active_exit_uses_fast_fresh_read_and_waits_if_another_shaman_appears(self):
         self.in_200(spent=5000, room_spent=5000, auto_balance=90000)
