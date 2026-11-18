@@ -53,14 +53,16 @@ class OddsGlyphs:
         if not self.glyphs.any(axis=(0, 2, 3)).all():
             raise ValueError("遗迹胜率数字模板不完整。")
 
-    def match(self, ink):
+    def match(self, ink, *, digits_only=False, min_score=.78):
         glyph = glyph_shape(ink)
-        overlap = np.count_nonzero(self.glyphs & glyph, axis=(2, 3))
-        union = np.count_nonzero(self.glyphs | glyph, axis=(2, 3))
+        symbols = SYMBOLS[:10] if digits_only else SYMBOLS
+        samples = self.glyphs[:, :len(symbols)]
+        overlap = np.count_nonzero(samples & glyph, axis=(2, 3))
+        union = np.count_nonzero(samples | glyph, axis=(2, 3))
         scores = (overlap / union).max(axis=0)
         second, best = np.argsort(scores)[-2:]
-        if scores[best] >= .78 and scores[best] - scores[second] >= .075:
-            return SYMBOLS[best]
+        if scores[best] >= min_score and scores[best] - scores[second] >= .075:
+            return symbols[best]
         return None
 
     def read(self, mask):

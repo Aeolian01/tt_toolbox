@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Read integer and two-decimal 万 balances used for 200-coin debits."""
 from collections import Counter
+from functools import cache
+from pathlib import Path
 import re
 import unicodedata
 
 import cv2
+
+from fisher.ruins_odds import GLYPH_ASSET, OddsGlyphs
 
 
 BALANCE_STEP = 100
@@ -37,8 +41,8 @@ def enlarged_balance_crops(image, frame_width):
     return crops
 
 
-def _decimal_shape(ink):
-    """Count the digits on each side of a visible decimal dot in the lobby."""
+def _decimal_layout(ink):
+    """Locate the digits and decimal dot in the lobby's abbreviated label."""
     _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
     parts = sorted(stats[1:, :4].tolist())
     height = max((h for _, _, _, h in parts), default=0)
@@ -59,7 +63,40 @@ def _decimal_shape(ink):
         right = sum(col >= x + w for col, _, _, _ in glyphs) - 1
         if 1 <= left <= 3 and 1 <= right <= 2 and left + right + 1 == len(glyphs):
             shapes.add((left, right))
-    return next(iter(shapes)) if len(shapes) == 1 else None
+    if len(shapes) == 1:
+        return shapes.pop(), glyphs
+    return None
+
+
+@cache
+def _digit_templates():
+    assets = Path(__file__).resolve().parents[1] / "assets"
+    return OddsGlyphs(assets / "ruins" / GLYPH_ASSET)
+
+
+def read_lobby_digits(gray):
+    """Confirm the complete number with matching digit shapes in two masks."""
+    amounts = []
+    for threshold in (139, 145, 155, 170):
+        mask = cv2.inRange(gray, threshold, 255)
+        layout = _decimal_layout(mask)
+        if layout is None:
+            continue
+        (whole, _), glyphs = layout
+        *digits, (x, _, suffix_width, suffix_height) = glyphs
+        if (x + suffix_width >= gray.shape[1]
+                or suffix_width < 1.13 * max(w for _, _, w, _ in digits)
+                or suffix_height < .92 * max(h for _, _, _, h in digits)):
+            continue
+        matcher = _digit_templates()
+        numbers = [matcher.match(mask[y:y+h, x:x+w], digits_only=True, min_score=.74)
+                   for x, y, w, h in digits]
+        if all(number is not None for number in numbers):
+            text = "".join(numbers)
+            amounts.append(int(text[:whole]) * 10000 + int(text[whole:].ljust(2, "0")) * BALANCE_STEP)
+    if len(amounts) >= 2 and len(set(amounts)) == 1:
+        return amounts[0], BALANCE_STEP
+    return None
 
 
 def read_lobby_balance(image, region, texts, ocr):
@@ -69,7 +106,8 @@ def read_lobby_balance(image, region, texts, ocr):
     top = max(0, y - max(1, round(h * .13)))
     expanded = image[top:y+h, max(0, x-pad):x+w+pad]
     gray = cv2.cvtColor(expanded, cv2.COLOR_BGR2GRAY)
-    shape = _decimal_shape(cv2.inRange(gray, 170, 255))
+    layout = _decimal_layout(cv2.inRange(gray, 170, 255))
+    shape = layout[0] if layout is not None else None
     balance = read_balance(texts, decimal_shape=shape)
     if balance is not None:
         return balance
@@ -90,8 +128,9 @@ def read_lobby_balance(image, region, texts, ocr):
     balance = read_balance(reframed, decimal_shape=shape)
     if balance is not None:
         return balance
-    return read_balance([*reframed, *ocr.read(enlarged_balance_crops(expanded, image.shape[1]))],
-                        decimal_shape=shape)
+    balance = read_balance([*reframed, *ocr.read(enlarged_balance_crops(expanded, image.shape[1]))],
+                           decimal_shape=shape)
+    return balance if balance is not None else read_lobby_digits(gray)
 
 
 def read_balance(texts, *, decimal_shape=None):

@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
-from hunt.coins import read_balance
+from hunt.coins import _digit_templates, read_balance, read_lobby_balance
 from hunt.density import SweepFloor, SweepTrack
 from hunt.score import ScoreBadge, parse_player_score
 from hunt.sweep import SweepMonitor
@@ -160,6 +160,29 @@ class PlayerScore(unittest.TestCase):
             self.assertEqual(read_balance([label, "", label]), (int(label), 1))
         self.assertIsNone(read_balance(["7763", "7768", ""]))
         self.assertIsNone(read_balance(["7763", "7763", "77.63万", "77.63万"]))
+
+    def test_lobby_recovers_with_digit_shapes_when_ocr_drops_decimal_or_misreads_one(self):
+        image = np.zeros((96, 432, 3), dtype=np.uint8)
+        x = 44
+        atlas = _digit_templates().glyphs[0]
+        for index, digit in enumerate((4, 7, 2, 3)):
+            if index == 2:
+                image[48:53, x:x+5] = 255
+                x += 10
+            glyph = atlas[digit].astype(np.uint8) * 255
+            left, top, width, height = cv2.boundingRect(glyph)
+            trimmed = glyph[top:top+height, left:left+width]
+            image[53-height:53, x:x+width] = trimmed[:, :, None]
+            x += width + 6
+        suffix = x
+        image[21:53, suffix:suffix+35] = 255
+        region = (37, 17, suffix + 38 - 37, 42)
+        ocr = Mock()
+        ocr.read.side_effect = lambda crops: ["4L23 万"] * len(crops)
+        self.assertEqual(read_lobby_balance(image, region, ["4723 万"] * 3, ocr), (472300, 100))
+
+        image[:, suffix+12:] = 0
+        self.assertIsNone(read_lobby_balance(image, region, ["4723 万"] * 3, ocr))
 
     def test_score_read_reconciles_decimal_and_unit(self):
         self.assertEqual(parse_player_score("3033 万 分", "30.33FJh", "30 · 33 万 分"), 303300)
