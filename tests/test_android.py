@@ -76,11 +76,38 @@ class AndroidLayoutTests(unittest.TestCase):
 
 
 class AndroidTransportTests(unittest.TestCase):
+    def test_reused_emulator_serial_blocks_input_until_original_avd_returns(self):
+        device = AdbDevice(sys.executable, "emulator-5554", instance="Pixel_A")
+        with patch.object(device, "run") as run:
+            run.return_value = b"Pixel_B\nOK\n"
+            self.assertFalse(device.tap((20, 30), lambda: False, lambda: True))
+            with self.assertRaisesRegex(OSError, "另一台"):
+                device.dimensions()
+            with self.assertRaisesRegex(OSError, "另一台"):
+                device.screenshot()
+            self.assertFalse(device.swipe((1, 2), (3, 4), lambda: False, lambda: True))
+            self.assertEqual([row.args for row in run.call_args_list], [("emu", "avd", "name")] * 4)
+            run.return_value = b"Pixel_A\nOK\n"
+            self.assertTrue(device.tap((20, 30), lambda: False, lambda: True))
+            self.assertEqual(run.call_args.args, ("shell", "cmd", "input", "touchscreen", "tap", 20, 30))
+
     def test_focus_must_be_current_game_window_not_background_activity(self):
         self.assertEqual(focused_package(f"mCurrentFocus=Window{{abcd u0 {PACKAGE}/.MainActivity}}"), PACKAGE)
         self.assertIsNone(focused_package(f"mFocusedApp=ActivityRecord{{abc u0 {PACKAGE}/.Main}}"))
         self.assertNotEqual(focused_package("mCurrentFocus=Window{abc u0 com.android.permissioncontroller/.Grant}"), PACKAGE)
         self.assertIsNone(focused_package("mCurrentFocus=null"))
+
+    def test_avd_replaced_during_screen_recheck_does_not_receive_input(self):
+        device = AdbDevice(sys.executable, "emulator-5554", instance="Pixel_A")
+        with patch.object(device, "avd_name", return_value="Pixel_A") as name, patch.object(device, "run") as run:
+            def recheck():
+                name.return_value = "Pixel_B"
+                return True
+
+            self.assertFalse(device.tap((20, 30), lambda: False, recheck))
+            name.return_value = "Pixel_A"
+            self.assertFalse(device.swipe((1, 2), (3, 4), lambda: False, recheck))
+            run.assert_not_called()
 
     def test_only_explicit_emulator_serials_allowed(self):
         for serial in ("", "-d", "emulator-5554;echo", "physicalphone",
@@ -201,6 +228,20 @@ class AndroidDispatchTests(unittest.TestCase):
         self.assertTrue(r.dispatch(Decision("CAST")))
         self.assertEqual(r.controller.cast_count, 1)
         self.assertEqual(len(r.device.taps), 1)
+
+    @patch("fisher.android_runtime.time.perf_counter", return_value=100.)
+    def test_fishing_input_deadline_is_rechecked_after_device_verification(self, clock):
+        r = self.runtime()
+        r.device = AdbDevice(sys.executable, "emulator-5554", instance="Pixel_A")
+
+        def verified_name():
+            clock.return_value = 100.1
+            return "Pixel_A"
+
+        with patch.object(r.device, "avd_name", side_effect=verified_name), patch.object(r.device, "run") as run:
+            self.assertFalse(r.dispatch(Decision("CAST", valid_until=100.05)))
+            run.assert_not_called()
+        self.assertEqual(r.controller.cast_count, 0)
 
     def test_timed_out_cast_rechecks_two_frames_and_reuses_cast_count(self):
         runtime = self.runtime()

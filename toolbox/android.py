@@ -143,18 +143,19 @@ class AdbDevice:
         return lines[0]
 
     def instance_name(self):
-        if not self.tcp:
-            return self.avd_name()
-        android_id = self.run("shell", "settings", "get", "secure", "android_id").strip().lower()
-        if not re.fullmatch(rb"[0-9a-f]{1,16}", android_id):
-            raise OSError("无法读取 MuMu 实例标识，请等待安卓启动完成后重新连接。")
-        name = "MuMu-" + blake2s(android_id.zfill(16), digest_size=8).hexdigest()
+        if self.tcp:
+            android_id = self.run("shell", "settings", "get", "secure", "android_id").strip().lower()
+            if not re.fullmatch(rb"[0-9a-f]{1,16}", android_id):
+                raise OSError("无法读取 MuMu 实例标识，请等待安卓启动完成后重新连接。")
+            name = "MuMu-" + blake2s(android_id.zfill(16), digest_size=8).hexdigest()
+        else:
+            name = self.avd_name()
         if self.instance is not None and self.instance != name:
-            raise OSError("该 ADB 端口已对应另一台 MuMu 实例，请重新连接。")
+            raise OSError("该 ADB 序列号已对应另一台模拟器，请重新连接。")
         return name
 
     def verify_instance(self):
-        if self.tcp and self.instance is not None:
+        if self.instance is not None:
             self.instance_name()
 
     def foreground(self):
@@ -207,7 +208,6 @@ class AdbDevice:
         if cancelled():
             return False
         try:
-            self.verify_instance()
             ready = guard()
         except OSError:
             # The input subprocess has not started.
@@ -220,13 +220,17 @@ class AdbDevice:
     def swipe(self, start, end, cancelled, guard):
         if cancelled():
             return False
-        self.verify_instance()
         if not guard():
             return False
         command = ("shell", "input") if self.tcp else ("shell", "cmd", "input")
         return self._input((*command, "touchscreen", "swipe", *start, *end, 425), cancelled, 2)
 
     def _input(self, args, cancelled, timeout):
+        # The serial can be reassigned while the caller is rechecking the screen.
+        try:
+            self.verify_instance()
+        except OSError:
+            return False
         if self.gate is None:
             if cancelled():
                 return False

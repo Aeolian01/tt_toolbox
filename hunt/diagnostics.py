@@ -1,9 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Record why the hunt acted and what the game actually charged."""
+from datetime import datetime
+import re
 from time import time
 
+import cv2
+
 from toolbox.diagnostics import LocalLog
+from toolbox.local import write_png
 from .session import TOTAL_BUDGET_BLOCK
+
+
+def capture_order(path):
+    # Timestamp-only names were written before captures had a persistent sequence.
+    match = re.match(r"exit-([0-9]+)_", path.name)
+    return (int(match[1]) if match else 0), path.name
 
 
 class HuntLog(LocalLog):
@@ -37,9 +48,22 @@ class HuntLog(LocalLog):
         self.write(event, **{key: value for key, value in fields.items() if value is not None})
 
     def record_exit(self, session, reading):
+        folder = self.path.parent / "hunt-exits"
+        capture = None
+        if reading.exit_image is not None:
+            try:
+                previous = sorted(folder.glob("exit-*.png"), key=capture_order)
+                sequence = capture_order(previous[-1])[0] + 1 if previous else 1
+                filename = f"exit-{sequence:08d}_{datetime.now():%Y%m%d-%H%M%S-%f}.png"
+                write_png(folder / filename, reading.exit_image)
+                capture = f"hunt-exits/{filename}"
+                for old in previous[:-39]:
+                    old.unlink(missing_ok=True)
+            except (OSError, cv2.error):
+                capture = capture or "保存失败"
         scene = reading.scene
         self.record("退场指令已发送", session, scene, 原因=session.room_exit_reason,
-                    复核画面="视频" if reading.exit_from_video else "原图",
+                    复核画面="视频" if reading.exit_from_video else "原图", 截图=capture,
                     准星=scene.reticle_point, 准星连续确认=scene.reticle_stable if scene.reticle_mode else None,
                     已确认锁中萨满=scene.lock_on_shaman)
 

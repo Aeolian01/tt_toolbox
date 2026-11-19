@@ -2,6 +2,7 @@
 """Recognize conquest navigation, rally buttons and the battle result dialog."""
 from dataclasses import dataclass, field
 from hashlib import blake2s
+from itertools import chain
 from pathlib import Path
 import re
 import unicodedata
@@ -10,6 +11,7 @@ import cv2
 import numpy as np
 
 from toolbox.navigation import home_gold
+from toolbox.ocr import line_options, read_texts, text_options
 
 
 SCREEN_SIZE = (432, 960)
@@ -24,6 +26,8 @@ LIST_APPLY_LABELS = frozenset(("参与", "申请", "申请参与"))
 LIST_LABELS = LIST_APPLY_LABELS | {"查看", "查看详情", "详情"}
 COST_LABEL = re.compile(r"饮料|消耗|付费|购买")
 BUTTON_COST = re.compile(rf"\d|{COST_LABEL.pattern}")
+DISABLED_LABELS = {"已过期", "已失效", "已结束", "已超时", "战斗中", "已开战", "进行中",
+                   "不可参与", "人数已满", "已满"}
 LIST_ANCHORS = {"list-title": (52, 185, 161, 375), "list-close": (172, 886, 260, 960)}
 RESULT_ANCHORS = {
     "result-title": (38, 105, 404, 330),
@@ -102,12 +106,11 @@ def button_labels(readings):
 
 def button_status(readings, template_match, eligible_labels=("参与",)):
     texts = button_labels(readings)
-    if any(BUTTON_COST.search(value) for value in texts):
+    if any(BUTTON_COST.search(value) or value in DISABLED_LABELS for value in texts):
         return "detail"
     if any(value in APPLIED_LABELS for value in texts):
         return "applied"
-    count = sum(value in eligible_labels for value in texts)
-    if count and (template_match or count == len(texts)):
+    if any(value in eligible_labels for value in texts) or template_match:
         return "eligible"
     return "detail"
 
@@ -250,9 +253,7 @@ class Detector:
                 crops.append(("zh-Hans-CN", padded))
         if len(crops) == 1:
             return False
-        labels = [label for label in button_labels(self.ocr.read(crops)) if label]
-        titles = [label for label in labels if FACTION_TITLE.fullmatch(label)]
-        return len(set(titles)) == 1 and (len(titles) >= 2 or len(labels) == 1)
+        return any(FACTION_TITLE.fullmatch(label) for label in button_labels(read_texts(self.ocr, crops)))
 
     def chat_channels(self, frame):
         left, top, right, _ = CHANNEL_LIST
@@ -266,14 +267,14 @@ class Detector:
             if 8 <= end - start <= 25 and start > 1 and end < len(sidebar) - 1:
                 positions.append(top + int((start + end) // 2))
                 crops.extend(button_ocr_crops(sidebar[max(0, start - 4):end + 4]))
-        texts = button_labels(self.ocr.read(crops)) if crops else []
+        texts = text_options(self.ocr, crops) if crops else []
         viewport, faction = [], []
         for index, y in enumerate(positions):
-            labels = set(texts[2*index:2*index + 2]) - {""}
+            labels = set(button_labels(chain.from_iterable(texts[2*index:2*index + 2]))) - {""}
             if labels:
                 key = blake2s("\0".join(sorted(labels)).encode(), digest_size=8).hexdigest()
                 viewport.append((key, y))
-            if len(labels) == 1 and FACTION_TITLE.fullmatch(next(iter(labels))):
+            if any(FACTION_TITLE.fullmatch(label) for label in labels):
                 faction.append(((left + right) // 2, y))
         return Scene("chat_channels", viewport=tuple(viewport),
                      faction_channel=faction[0] if len(faction) == 1 else None)
@@ -330,11 +331,9 @@ class Detector:
             return None
         x, y = self.center(title)
         title_crop = crop(frame, (x - 87, y - 26, x + 83, y + 31))
-        titles = set(button_labels(self.ocr.read(button_ocr_crops(title_crop)))) - {""}
+        titles = button_labels(read_texts(self.ocr, button_ocr_crops(title_crop)))
         if "总攻未完成" not in titles:
             return None
-        if titles != {"总攻未完成"}:
-            return Scene("rally_failure_wait")
         confirm = self.confirmation_text(frame, (x - 108, y + 175, x + 108, y + 307), x, (y + 184, y + 298))
         if confirm is None:
             return Scene("rally_failure_wait")
@@ -351,24 +350,20 @@ class Detector:
         left, top, _, _ = bounds
         region = crop(frame, bounds)
         crops = [("zh-Hans-CN", region), ("zh-Hans-CN", 255 - button_ink(region))]
-        readings = []
-        for lines in self.ocr.read_lines(crops):
+        for lines in chain.from_iterable(line_options(self.ocr, crops)):
+            matches = []
             for text, (x1, y1, x2, y2) in lines:
+                if button_labels((text,))[0] != "确定":
+                    continue
                 if not (0 <= x1 < x2 <= region.shape[1] and 0 <= y1 < y2 <= region.shape[0]):
                     continue
                 box = (left + x1, top + y1, left + x2, top + y2)
                 x, y = self.center(box)
                 if abs(x - center_x) <= 35 and y_range[0] <= y <= y_range[1]:
-                    readings.append((button_labels((text,))[0], box))
-        matches = [box for label, box in readings if label == "确定"]
-        if not matches:
-            return None
-        center = self.center(matches[0])
-        if any(not point_in_box(center, box) for box in matches):
-            return None
-        if any(point_in_box(center, box) for label, box in readings if label and label != "确定"):
-            return None
-        return matches[0]
+                    matches.append(box)
+            if matches and all(point_in_box(self.center(matches[0]), box) for box in matches):
+                return matches[0]
+        return None
 
     def matches_participate(self, button):
         shape = button_text_shape(button)
@@ -411,16 +406,19 @@ class Detector:
                 ignored.append((key, "灰色按钮不可参与" if gray_button else "按钮不可用或被遮挡"))
 
         invites, applied, uncertain = [], set(), set()
-        texts = self.ocr.read(buttons) if buttons else []
+        texts = text_options(self.ocr, buttons) if buttons else []
         for index, (key, point, green, button) in enumerate(candidates):
-            readings = button_labels(texts[2 * index:2 * index + 2])
+            readings = button_labels(chain.from_iterable(texts[2 * index:2 * index + 2]))
             labels = set(readings) - {""}
             if green:
-                # Fill in missing reads only when no text contradicts the full glyph match.
-                template = "" in readings and labels <= {"参与"} and self.matches_participate(button)
-                eligible = len(labels) == 1 and button_status(readings, False, LIST_LABELS) == "eligible"
-                if template or eligible:
-                    invites.append(Invite(key, point, labels <= LIST_APPLY_LABELS))
+                eligible = labels & LIST_LABELS
+                template = not eligible and self.matches_participate(button)
+                submits = template or bool(eligible) and eligible <= LIST_APPLY_LABELS
+                mixed_actions = bool(eligible & LIST_APPLY_LABELS) and not submits
+                shape = button_text_shape(button) if submits and eligible == {"参与"} else None
+                has_suffix = shape is not None and shape.shape[1] > self.participate_text.shape[1] + 5
+                if not (mixed_actions or has_suffix) and button_status(readings, template, LIST_LABELS) == "eligible":
+                    invites.append(Invite(key, point, submits))
                 else:
                     uncertain.add(key)
                     ignored.append((key, button_skip_reason(readings)))
@@ -448,8 +446,12 @@ class Detector:
             if self.anchor(gray, "detail-applied", .85, footer):
                 return Scene("applied", close=back)
             button = crop(frame, footer)
-        texts = self.ocr.read(button_ocr_crops(button))
-        status = button_status(texts, self.anchor(gray, "detail-participate", .67, footer) is not None)
+        texts = read_texts(self.ocr, button_ocr_crops(button))
+        # The small detail anchor locates the label. Verify the entire span before using it on its own.
+        template = ("参与" not in button_labels(texts)
+                    and self.anchor(gray, "detail-participate", .67, footer) is not None
+                    and self.matches_participate(button))
+        status = button_status(texts, template)
         kind = status if status != "eligible" or point is not None else "detail"
         header = button_ink(crop(frame, (8, 54, 424, 300)))
         key = blake2s(header.tobytes(), digest_size=8).hexdigest() if cv2.countNonZero(header) else None
@@ -459,8 +461,8 @@ class Detector:
     def chat_unavailable_reasons(self, frame, rows):
         buttons = [crop(frame, (150, y + 75, 373, y + 105)) for _, y in rows]
         crops = [variant for button in buttons for variant in button_ocr_crops(button)]
-        texts = self.ocr.read(crops) if crops else []
-        return tuple((key, button_skip_reason(texts[index * 2:index * 2 + 2]))
+        texts = text_options(self.ocr, crops) if crops else []
+        return tuple((key, button_skip_reason(chain.from_iterable(texts[index * 2:index * 2 + 2])))
                      for index, (key, _) in enumerate(rows))
 
     @staticmethod
@@ -506,9 +508,10 @@ class Detector:
         other_rows = [int(top + 303 - 77) for top, bottom in bands if 15 <= bottom - top <= 38]
         other_rows = [y for y in other_rows if 229 <= y <= 619 and all(abs(y - known) > 14 for known in rows)]
         if other_rows:
-            titles = self.ocr.read([("zh-Hans-CN", crop(frame, (220, y - 6, 354, y + 23))) for y in other_rows])
-            rows.extend(y for y, title in zip(other_rows, titles, strict=True)
-                        if re.search(r"发起.{0,5}(?:总攻|特攻团)", re.sub(r"\s+", "", title)))
+            titles = text_options(self.ocr, [("zh-Hans-CN", crop(frame, (220, y - 6, 354, y + 23)))
+                                             for y in other_rows])
+            rows.extend(y for y, group in zip(other_rows, titles, strict=True)
+                        if any(re.search(r"发起.{0,5}(?:总攻|特攻团)", re.sub(r"\s+", "", title)) for title in group))
 
         return tuple(Invite(self.chat_key(gray, y), (274, y + 32))
                      for y in sorted(rows, reverse=True))

@@ -3,6 +3,7 @@
 from dataclasses import replace
 from time import time
 
+from toolbox.recognition import RecognitionWait
 from .session import ACTION_TIMEOUT, RAGE_INTERVAL
 
 
@@ -62,7 +63,7 @@ class Controller:
             if action == "exit" and original.action == "lock":
                 reason = "开锁回显超时，保护退场"
             elif action or original.sent_at is not None and now - original.sent_at >= ACTION_TIMEOUT:
-                reason = f"操作回显未确认，正在重新核对。{reason}"
+                reason = RecognitionWait(f"操作回显未确认，正在重新核对。{reason}")
         if action is None:
             return reason
         if action_block is not None and (blocked := action_block(action, stable.scene)):
@@ -72,8 +73,8 @@ class Controller:
             return "等待识别场内臭臭目标"
         point = stable.controls.get(action)
         if point is None:
-            return f"{reason}，等待复核当前按钮"
-        auto_exit = (action == "exit" and session.auto_balance is not None
+            return RecognitionWait(f"{reason}，等待复核当前按钮")
+        auto_exit = (action == "exit" and session.auto_firing
                      and stable.scene.screen == "arena" and stable.scene.multiplier == 200)
         if (action == "sweep" and holding_aim
                 or auto_exit and stable.exit_from_video
@@ -111,8 +112,8 @@ class Controller:
                 reason = confirmed_reason
         if not allowed():
             return "已暂停，等待开始或继续"
-        previous_lock = (session.auto_balance, session.auto_balance_step, session.shaman_locked_at,
-                         session.auto_started_at, session.auto_start_spent,
+        previous_lock = (session.auto_balance, session.auto_balance_step, session.lock_end_balance,
+                         session.shaman_locked_at, session.auto_started_at, session.auto_start_spent,
                          session.shaman_reticle, session.reticle_candidate)
         previous_exit_reason = session.room_exit_reason
         room_exit = action == "exit" and (confirmed.scene.screen, confirmed.scene.multiplier) == ("arena", 200)
@@ -120,8 +121,8 @@ class Controller:
         def undo_reservation():
             session.pending = original
             session.room_exit_reason = previous_exit_reason
-            (session.auto_balance, session.auto_balance_step, session.shaman_locked_at,
-             session.auto_started_at, session.auto_start_spent,
+            (session.auto_balance, session.auto_balance_step, session.lock_end_balance,
+             session.shaman_locked_at, session.auto_started_at, session.auto_start_spent,
              session.shaman_reticle, session.reticle_candidate) = previous_lock
 
         session.reserve(action, confirmed.scene, time())

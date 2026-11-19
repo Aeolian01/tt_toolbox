@@ -38,9 +38,11 @@ class ProbabilityTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(probability(text), expected)
 
-    def test_refuses_conflicting_incomplete_and_invalid_values(self):
-        for texts in (("25% +5%", "25%"), ("25% +", "25%"), ("25%+5丨", "25%"), ("25%+7%",),
-                      ("+5%",), ("110%",), ("?",)):
+    def test_uses_one_complete_percentage_and_prefers_an_explicit_bonus(self):
+        self.assertEqual(probability("25%", "25% +5%"), (25, 5))
+        self.assertEqual(probability("25% +", "25%"), (25, 0))
+        self.assertEqual(probability("garbage", "", "0%"), (0, 0))
+        for texts in (("25% +", "25%+5丨"), ("25%+7%",), ("+5%",), ("110%",), ("?",)):
             with self.subTest(texts=texts):
                 self.assertEqual(probability(*texts), (None, 0))
 
@@ -224,11 +226,11 @@ class ExpeditionTests(unittest.TestCase):
 
 
 class RecognitionTests(unittest.TestCase):
-    def test_balance_uses_clean_digits_and_rejects_conflicting_reads(self):
+    def test_balance_uses_first_complete_number_with_expected_glyph_count(self):
         self.assertEqual(RuinsDetector.balance("297)", "297"), 297)
         self.assertEqual(RuinsDetector.balance("297", "297"), 297)
         self.assertEqual(RuinsDetector.balance("", "0"), 0)
-        self.assertIsNone(RuinsDetector.balance("297", "292"))
+        self.assertEqual(RuinsDetector.balance("297", "292"), 297)
         self.assertEqual(RuinsDetector.balance("23456", "123456", glyph_count=6), 123456)
 
     def test_balance_crop_tracks_width_and_ignores_torch_icon(self):
@@ -261,7 +263,7 @@ class RecognitionTests(unittest.TestCase):
         detector.ocr.read.return_value = ["27083", "37061"]
         self.assertEqual(detector.read_single_balance(glyph), 0)
         detector.ocr.read.return_value = ["27083", "37861"]
-        self.assertIsNone(detector.read_single_balance(glyph))
+        self.assertEqual(detector.read_single_balance(glyph), 0)
         detector.ocr.read.return_value = ["21083", "3O761"]
         self.assertIsNone(detector.read_single_balance(glyph))
 
@@ -595,10 +597,10 @@ class OddsImageTests(unittest.TestCase):
         self.assertEqual((scene.floor, scene.chance), (13, 25))
         self.assertEqual(Expedition(20, retreat_below=30).step(scene, 10)[0], Move("retreat"))
 
-    def test_template_disagreement_and_incomplete_bonus_wait_for_another_frame(self):
-        self.assertEqual(verified_probability(("29%", "29%"), "30%"), (None, 0))
-        self.assertEqual(verified_probability(("25%", "25%+"), "25%"), (None, 0))
-        self.assertEqual(verified_probability(("", "25%+5"), "25%+5%"), (None, 0))
+    def test_glyph_or_ocr_alone_can_supply_the_complete_probability(self):
+        self.assertEqual(verified_probability(("29%", "29%"), "30%"), (30, 0))
+        self.assertEqual(verified_probability(("25%", "25%+"), "25%"), (25, 0))
+        self.assertEqual(verified_probability(("", "25%+5"), "25%+5%"), (25, 5))
         self.assertEqual(verified_probability(("90%", ""), None), (90, 0))
 
     def test_offline_odds_images_cover_threshold_and_all_bonus_values(self):

@@ -2,6 +2,7 @@
 """Match calibrated controls and OCR crops in original framebuffer coordinates."""
 from dataclasses import dataclass, field, replace
 import json
+from itertools import chain
 from math import dist
 from pathlib import Path
 import re
@@ -10,6 +11,7 @@ import unicodedata
 import cv2
 import numpy as np
 
+from toolbox.ocr import read_texts, text_options
 from .coins import BALANCE_STEP, balance_crops, enlarged_balance_crops, read_balance, read_lobby_balance
 from .session import CAROUSEL_ACTIONS, LOBBY_MULTIPLIERS, SHOT_200, Scene
 from .density import SweepFloor
@@ -85,6 +87,7 @@ class Reading:
     screen_name: str = ""
     exit_from_video: bool = False
     balance_captured_at: float | None = field(default=None, compare=False)
+    exit_image: np.ndarray | None = field(default=None, compare=False, repr=False)
 
     def stable_with(self, previous):
         if self.exit_from_video:
@@ -97,8 +100,7 @@ class Reading:
         visible_portrait = (scene.reticle_mode and scene.screen == "arena" and scene.multiplier == 200
                             and scene.shaman_lock_ready and scene.shaman is True)
         for label, value in vars(scene).items():
-            # A 200x balance is cross-checked within each screenshot.
-            # Auto-fire can change it again before the next screenshot.
+            # Auto-fire can change the 200x balance between two valid screenshots.
             if label in {"coins", "coins_quantized"} and scene.multiplier == 200 and scene.screen in {"arena", "reward"}:
                 continue
             if label in {"player_score", "shaman_score_edge", "shaman_kill_by",
@@ -791,17 +793,18 @@ class Profile:
             crops.extend(pair)
         values = {}
         if crops:
-            texts = ocr.read(crops)
+            texts = text_options(ocr, crops)
             for field, (expected, with_stock_context, quantized, start, count) in fields.items():
-                pair = texts[start:start + count]
+                groups = texts[start:start + count]
                 if quantized:
+                    pair = list(chain.from_iterable(groups))
                     if scene.screen == "lobby":
                         balance = read_lobby_balance(image, balance_region, pair, ocr)
                     else:
                         balance = read_balance(pair)
                         if balance is None and (not portrait_only or prepare_lock or scene.shaman_lock_ready):
                             enlarged = enlarged_balance_crops(balance_digits, self.size[0])
-                            balance = read_balance([*pair, *ocr.read(enlarged)])
+                            balance = read_balance([*pair, *read_texts(ocr, enlarged)])
                     if balance is not None:
                         amount, step = balance
                         if step == BALANCE_STEP:
@@ -811,13 +814,15 @@ class Profile:
                             values["coins"] = amount
                     continue
                 if with_stock_context:
-                    original, adjusted = (stock_read(text, context)
-                                          for text, context in zip(pair, STOCK_CONTEXTS, strict=True))
+                    readings = (stock_read(text, context) for group, context in zip(groups, STOCK_CONTEXTS, strict=True)
+                                for text in group)
                 else:
-                    original, adjusted = (read_field(text, field) for text in pair)
-                if original is not None and original == adjusted and expected in {None, original}:
-                    key = "coins_abbreviated" if field == "coins" and isinstance(original, str) else field
-                    values[key] = original
+                    readings = (read_field(text, field) for text in chain.from_iterable(groups))
+                for value in readings:
+                    if value is not None and expected in {None, value}:
+                        key = "coins_abbreviated" if field == "coins" and isinstance(value, str) else field
+                        values[key] = value
+                        break
         if "multiplier" in spec.get("fields", {}) and values.get("multiplier") != scene.multiplier:
             return Reading(Scene(), {})
         return Reading(replace(scene, **values), controls, name)

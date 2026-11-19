@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Read integer and two-decimal 万 balances used for 200-coin debits."""
-from collections import Counter
 from functools import cache
 from pathlib import Path
 import re
@@ -9,6 +8,7 @@ import unicodedata
 import cv2
 
 from fisher.ruins_odds import GLYPH_ASSET, OddsGlyphs
+from toolbox.ocr import read_texts
 
 
 BALANCE_STEP = 100
@@ -75,8 +75,7 @@ def _digit_templates():
 
 
 def read_lobby_digits(gray):
-    """Confirm the complete number with matching digit shapes in two masks."""
-    amounts = []
+    """Read the first mask with a complete number, decimal point and suffix."""
     for threshold in (139, 145, 155, 170):
         mask = cv2.inRange(gray, threshold, 255)
         layout = _decimal_layout(mask)
@@ -93,9 +92,8 @@ def read_lobby_digits(gray):
                    for x, y, w, h in digits]
         if all(number is not None for number in numbers):
             text = "".join(numbers)
-            amounts.append(int(text[:whole]) * 10000 + int(text[whole:].ljust(2, "0")) * BALANCE_STEP)
-    if len(amounts) >= 2 and len(set(amounts)) == 1:
-        return amounts[0], BALANCE_STEP
+            amount = int(text[:whole]) * 10000 + int(text[whole:].ljust(2, "0")) * BALANCE_STEP
+            return amount, BALANCE_STEP
     return None
 
 
@@ -124,32 +122,29 @@ def read_lobby_balance(image, region, texts, ocr):
         tight = cv2.resize(tight, None, fx=.68 * scale, fy=.57 * scale, interpolation=cv2.INTER_AREA)
         padded = cv2.copyMakeBorder(255 - tight, 6, 6, 7, 7, cv2.BORDER_CONSTANT, value=255)
         crops.append(("zh-Hans-CN", padded))
-    reframed = [*texts, *ocr.read(crops)]
+    reframed = [*texts, *read_texts(ocr, crops)]
     balance = read_balance(reframed, decimal_shape=shape)
     if balance is not None:
         return balance
-    balance = read_balance([*reframed, *ocr.read(enlarged_balance_crops(expanded, image.shape[1]))],
+    balance = read_balance([*reframed, *read_texts(ocr, enlarged_balance_crops(expanded, image.shape[1]))],
                            decimal_shape=shape)
     return balance if balance is not None else read_lobby_digits(gray)
 
 
 def read_balance(texts, *, decimal_shape=None):
-    """Return the agreed balance and its display step."""
-    values = Counter()
-    missing_decimals = Counter()
+    """Prefer a complete 万 label to digits that may have lost that suffix."""
+    integer = None
     for text in texts:
         text = unicodedata.normalize("NFKC", text).strip()
         if re.fullmatch(r"[0-9]{1,4}", text):
-            if decimal_shape is None:
-                values[int(text), 1] += 1
+            if decimal_shape is None and integer is None:
+                integer = (int(text), 1)
             continue
         split = re.fullmatch(r"[)」》《]*(\d{1,3})\s+(\d{1,2})\s*万", text, re.ASCII)
         if split:
             value = int(split[1]) * 10000 + int(split[2].ljust(2, "0")) * BALANCE_STEP
             if decimal_shape == (len(split[1]), len(split[2])):
-                values[value, BALANCE_STEP] += 1
-            elif decimal_shape is None:
-                missing_decimals[value, BALANCE_STEP] += 1
+                return value, BALANCE_STEP
             continue
         text = "".join(text.split()).replace("·", ".")
         text = re.sub(r"(?<=[0-9])[,、。](?=[0-9])", ".", text)
@@ -157,12 +152,5 @@ def read_balance(texts, *, decimal_shape=None):
         if match and (decimal_shape is None or decimal_shape == (len(match[1]), len(match[2] or ""))):
             units = int(match[1]) * 10000
             fraction = int((match[2] or "").ljust(2, "0")) * BALANCE_STEP
-            values[units + fraction, BALANCE_STEP] += 1
-    ranked = values.most_common(2)
-    if ranked:
-        value, count = ranked[0]
-        runner_up = ranked[1][1] if len(ranked) == 2 else 0
-        # Windows OCR sometimes drops the decimal point but keeps its gap.
-        if count >= 2 and count > runner_up or not runner_up and missing_decimals[value] >= 2:
-            return value
-    return None
+            return units + fraction, BALANCE_STEP
+    return integer

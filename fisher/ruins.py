@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Ruins screen recognition and a budget-limited expedition controller."""
 from dataclasses import dataclass, replace
+from itertools import chain
 from pathlib import Path
 import re
 import unicodedata
@@ -8,6 +9,7 @@ import unicodedata
 import cv2
 import numpy as np
 
+from toolbox.ocr import line_options, read_texts, text_options
 from .ruins_odds import GLYPH_ASSET, SYMBOLS, OddsGlyphs, color_ink
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -126,32 +128,22 @@ def balance_crops(frame, bounds):
 
 def probability(*texts):
     """Read the base percentage and its separately displayed friend bonus."""
-    values = set()
-    saw_bonus = False
+    base_only = None
     for text in texts:
         line = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
         # The crop is the combat odds row. Keep all digits and signs, even in incomplete readings.
         line = re.sub(r"^[^\d%+-]+|[^\d%+-]+$", "", line)
-        saw_bonus |= bool(re.search(r"%[+·∙・,\d-]|%.*%", line))
         match = re.fullmatch(r"(\d{1,3})%(?:[+·∙・,.]?(5|8|10)%)?", line)
         if match and int(match[1]) <= 100:
-            values.add((int(match[1]), int(match[2] or 0)))
-    if len(values) == 1:
-        base, bonus = values.pop()
-        if bonus or not saw_bonus:
-            return base, bonus
-    return None, 0
+            if match[2]:
+                return int(match[1]), int(match[2])
+            if base_only is None:
+                base_only = int(match[1])
+    return base_only, 0
 
 
 def verified_probability(texts, template_text):
-    reading = probability(*texts)
-    template = probability(template_text) if template_text else (None, 0)
-    if template[0] is None or reading == template:
-        return reading
-    # A visible bonus can resolve an OCR disagreement if a complete OCR reading backs it.
-    if template[1] and any(probability(text) == template for text in texts):
-        return template
-    return None, 0
+    return probability(template_text or "", *texts)
 
 
 @dataclass(frozen=True)
@@ -319,10 +311,12 @@ class RuinsDetector:
         return [("zh-Hans-CN", crop(row, box)), ("zh-Hans-CN", contrast)]
 
     def reward_label_point(self, color, contrast, label, mask, offset):
-        # Remove the contrast image's padding before checking it against the button.
-        contrast = [(text, (x1-3, y1-3, x2-3, y2-3)) for text, (x1, y1, x2, y2) in contrast]
-        return (self.reward_button_point(color, label, mask, offset)
-                or self.reward_button_point(contrast, label, mask, offset))
+        for options, padding in ((color, 0), (contrast, 3)):
+            for lines in options:
+                adjusted = [(text, tuple(v - padding for v in box)) for text, box in lines]
+                if point := self.reward_button_point(adjusted, label, mask, offset):
+                    return point
+        return None
 
     def read_grouped_reward(self, row, hsv, green, green_buttons, at_entrance):
         yellow = cv2.inRange(hsv, (12, 110, 135), (33, 255, 255))
@@ -338,13 +332,13 @@ class RuinsDetector:
             return Scene("wait")
 
         group_box, all_box = pairs[0]
-        group, group_contrast, all_groups, all_contrast = self.ocr.read_lines(
-            self.reward_button_crops(row, hsv, group_box) + self.reward_button_crops(row, hsv, all_box))
+        crops = self.reward_button_crops(row, hsv, group_box) + self.reward_button_crops(row, hsv, all_box)
+        group, group_contrast, all_groups, all_contrast = line_options(self.ocr, crops)
         for box, mask, expected, other, color, contrast in (
             (group_box, green, "再开一组", "开启全部", group, group_contrast),
             (all_box, yellow, "开启全部", "再开一组", all_groups, all_contrast),
         ):
-            if any(normalized(text) == other for text, _ in color + contrast):
+            if any(normalized(text) == other for text, _ in chain.from_iterable((*color, *contrast))):
                 return Scene("wait")
             if not self.reward_label_point(color, contrast, expected, crop(mask, box), (0, 0)):
                 return Scene("wait")
@@ -370,8 +364,8 @@ class RuinsDetector:
             return grouped
         if len(green_buttons) == 1:
             box, = green_buttons
-            color, contrast = self.ocr.read_lines(self.reward_button_crops(row, hsv, box))
-            if any(normalized(text) == "再开一组" for text, _ in color + contrast):
+            color, contrast = line_options(self.ocr, self.reward_button_crops(row, hsv, box))
+            if any(normalized(text) == "再开一组" for text, _ in chain.from_iterable((*color, *contrast))):
                 return Scene("wait")
             claim = self.reward_label_point(color, contrast, "开心收下", crop(green, box),
                                             (left + box[0], top + box[1]))
@@ -379,10 +373,10 @@ class RuinsDetector:
                 return Scene("reward_accept", reward_button=claim, reward_at_entrance=at_entrance)
         if cv2.countNonZero(green) < .04 * green.size:
             return None
-        full_lines, = self.ocr.read_lines([("zh-Hans-CN", row)])
-        claim = self.reward_button_point(full_lines, "开心收下", green, (left, top))
-        if claim:
-            return Scene("reward_accept", reward_button=claim, reward_at_entrance=at_entrance)
+        full_options, = line_options(self.ocr, [("zh-Hans-CN", row)])
+        for lines in full_options:
+            if claim := self.reward_button_point(lines, "开心收下", green, (left, top)):
+                return Scene("reward_accept", reward_button=claim, reward_at_entrance=at_entrance)
         return None
 
     @staticmethod
@@ -407,7 +401,7 @@ class RuinsDetector:
             ink = cv2.threshold(center, 185, 255, cv2.THRESH_BINARY_INV)[1]
             crops.append(("zh-Hans-CN", ink))
         crops.append(("zh-Hans-CN", crop(gray, (72, 690, 360, 810))))
-        texts = self.ocr.read(crops)
+        texts = read_texts(self.ocr, crops)
         return any(TORCH_NOTICE.search(normalized(text)) for text in texts)
 
     def entry_multiplier(self, frame):
@@ -447,7 +441,7 @@ class RuinsDetector:
                 title = self.locate(gray, "entrance", HEADER_REGION)
                 offset = (0, anchor_offset("entrance", title)[1]) if title is not None else (0, 0)
                 crops, glyphs = balance_crops(frame, shifted(BALANCE_ROWS[state], offset))
-                balances = self.ocr.read(crops) if crops else ()
+                balances = read_texts(self.ocr, crops) if crops else ()
                 balance = self.read_balance(balances, glyphs)
             return Scene(state, multiplier=self.entry_multiplier(frame), balance=balance, action_points=points)
         if state not in ("advance", "encounter"):
@@ -465,12 +459,13 @@ class RuinsDetector:
                     ring = tuple(value - distance for value, distance in zip(points[0][1], ADVANCE_RING_TO_CENTER))
                     offset_from_ring = anchor_offset("advance_ring", ring)
                 crops, glyphs = balance_crops(frame, shifted(BALANCE_ROWS[state], offset_from_ring))
-                *balances, floor_text, badge = self.ocr.read([*crops, (zh, crop(frame, floor_bounds)), badge_crop])
-                floor = self.floor(floor_text)
-                balance = self.read_balance(balances, glyphs)
+                fields = [*crops, (zh, crop(frame, floor_bounds)), badge_crop]
+                *balances, floor_text, badge = text_options(self.ocr, fields)
+                floor = self.floor(*floor_text)
+                balance = self.read_balance(list(chain.from_iterable(balances)), glyphs)
             else:
-                badge, = self.ocr.read([badge_crop])
-            multiplier = self.multiplier(badge)
+                badge, = text_options(self.ocr, [badge_crop])
+            multiplier = self.multiplier(*badge)
             if multiplier is None and self.locate(gray, "inside-1x", badge_region, .96) is not None:
                 multiplier = 1
             return Scene(state, floor=floor, multiplier=multiplier, balance=balance, action_points=points)
@@ -500,10 +495,10 @@ class RuinsDetector:
             native_ink = cv2.resize(native_ink, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         native_mask = cv2.copyMakeBorder(255 - native_ink, 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=255)
         floor_crop = [(zh, crop(frame, floor_bounds))] if floor_bounds is not None else []
-        texts = self.ocr.read([*floor_crop, ("en-US", native_mask), (zh, chance), (zh, bright), (zh, row)])
-        floor = self.floor(texts[0]) if floor_crop else None
+        texts = text_options(self.ocr, [*floor_crop, ("en-US", native_mask), (zh, chance), (zh, bright), (zh, row)])
+        floor = self.floor(*texts[0]) if floor_crop else None
         glyphs = self.odds_glyphs.read_color(native_crop(raw, shifted((280, 846, 393, 870), offset)))
-        base, bonus = verified_probability(texts[len(floor_crop):], glyphs)
+        base, bonus = verified_probability(chain.from_iterable(texts[len(floor_crop):]), glyphs)
         return Scene("encounter", floor=floor, base_chance=base, bonus=bonus, action_points=points)
 
     def read_balance(self, texts, glyphs):
@@ -534,30 +529,28 @@ class RuinsDetector:
                 row.extend((cv2.threshold(resized, 104, 255, cv2.THRESH_BINARY)[1], gap))
             line = 255 - np.hstack(row[:-1])
             crops.append(("en-US", cv2.copyMakeBorder(line, 7, 7, 4, 4, cv2.BORDER_CONSTANT, value=255)))
-        readings = []
-        for (prefix, suffix), text in zip(contexts, self.ocr.read(crops)):
-            match = re.fullmatch(rf"{prefix}(\d){suffix}", normalized(text))
-            if match:
-                readings.append(match[1])
-        return self.balance(*readings, glyph_count=1)
+        for (prefix, suffix), group in zip(contexts, text_options(self.ocr, crops)):
+            for text in group:
+                match = re.fullmatch(rf"{prefix}(\d){suffix}", normalized(text))
+                if match:
+                    return int(match[1])
+        return None
 
     @staticmethod
     def balance(*texts, glyph_count=None):
         pattern = r"(\d{1,8})" if glyph_count is None else rf"(\d{{{glyph_count}}})"
-        values = {value for text in texts
-                  if (value := number(text, pattern, 0, 99_999_999)) is not None}
-        return values.pop() if len(values) == 1 else None
+        return next((value for text in texts
+                     if (value := number(text, pattern, 0, 99_999_999)) is not None), None)
 
     @staticmethod
-    def floor(text):
-        return number(text, r"探[险險]第(\d{1,3})[层層]", 1, 999)
+    def floor(*texts):
+        return next((value for text in texts
+                     if (value := number(text, r"探[险險]第(\d{1,3})[层層]", 1, 999)) is not None), None)
 
     @staticmethod
     def multiplier(*texts):
-        values = {value for text in texts
-                  if (value := number(text, r"(\d{1,3})倍[,、]?[场場]", 1, 999)) is not None}
-        value = values.pop() if len(values) == 1 else None
-        return value if value in MULTIPLIERS else None
+        return next((value for text in texts
+                     if (value := number(text, r"(\d{1,3})倍[,、]?[场場]", 1, 999)) in MULTIPLIERS), None)
 
 
 @dataclass(frozen=True)

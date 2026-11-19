@@ -16,8 +16,8 @@ MAP = Scene("map", action_point=(403, 788))
 APPLIED = Scene("applied", close=(33, 915))
 
 
-def eligible_detail(**kwargs):
-    return Scene("eligible", close=(33, 915), action_point=(247, 913), **kwargs)
+def eligible_detail(detail_key="selected"):
+    return Scene("eligible", close=(33, 915), action_point=(247, 913), detail_key=detail_key)
 
 
 class VisionTests(unittest.TestCase):
@@ -100,11 +100,12 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(self.detector.read(self.frame).kind, "unknown")
         self.ocr.read.assert_not_called()
         self.place("chat-emoji", 296, 750)
-        for readings in (["世界", "世界", ""], ["私聊", "", ""], ["欢迎蓝色方", "", ""],
-                         ["红色方", "世界", ""], ["红色方", "红色方", "蓝色方"], ["", "", ""]):
+        for readings in (["世界", "世界", ""], ["私聊", "", ""], ["欢迎蓝色方", "", ""], ["", "", ""]):
             with self.subTest(readings=readings):
                 self.ocr.read.return_value = readings
                 self.assertEqual(self.detector.read(self.frame).kind, "unknown")
+        self.ocr.read.return_value = ["世界", "红色方", ""]
+        self.assertEqual(self.detector.read(self.frame).kind, "chat")
 
     def test_chat_finds_shifted_faction_channel_only_in_verified_sidebar(self):
         self.place("chat-emoji", 296, 750)
@@ -118,7 +119,7 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(scene.kind, "chat_channels")
         self.assertEqual(scene.faction_channel, (47, 334))
         self.ocr.read.return_value = ["世界", "世界", "欢迎蓝色方", "蓝色方"]
-        self.assertIsNone(self.detector.read(self.frame).faction_channel)
+        self.assertEqual(self.detector.read(self.frame).faction_channel, (47, 334))
 
     def test_detail_requires_both_a_green_button_and_participation_text(self):
         self.place("detail-roster", 28, 545)
@@ -269,7 +270,7 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(self.detector.read(self.frame),
                          Scene("battle_result", close=(210, 790)))
         self.ocr.read_lines.return_value = [[("确定", box)], [("确认", box)]]
-        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+        self.assertEqual(self.detector.read(self.frame).close, (210, 790))
         self.ocr.read_lines.return_value = [[], [("确定", box)]]
         self.frame[165:221, 129:345] = 0
         self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
@@ -287,6 +288,25 @@ class VisionTests(unittest.TestCase):
         self.ocr.read_lines.return_value = [[], []]
         self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
         self.ocr.read_lines.assert_called_once()
+
+    def test_one_read_can_locate_confirm_after_an_ambiguous_read(self):
+        self.place("result-title", 129, 165)
+        self.place("result-rank", 28, 463)
+        first = ("确定", (40, 79, 78, 99))
+        second = ("确定", (46, 112, 82, 132))
+        self.ocr.read_lines.return_value = [[first, second], [first]]
+        self.assertEqual(self.detector.read(self.frame).close, (210, 790))
+
+    def test_one_read_finds_eligible_detail_but_a_fee_still_blocks_it(self):
+        self.place("detail-roster", 28, 545)
+        self.place("detail-back", 27, 822)
+        self.frame[821:862, 103:374] = (35, 208, 142)
+        self.ocr.read.return_value = ["?", "参与"]
+        self.assertEqual(self.detector.read(self.frame).kind, "eligible")
+        for veto in ("消耗20", "已过期", "已申请"):
+            with self.subTest(veto=veto):
+                self.ocr.read.return_value = [veto, "参与"]
+                self.assertNotEqual(self.detector.read(self.frame).kind, "eligible")
 
     def test_result_behind_rally_details_uses_only_the_visible_back_button(self):
         self.place("result-title", 129, 165)
@@ -368,7 +388,8 @@ class VisionTests(unittest.TestCase):
 
     def test_button_text_keeps_unconfirmed_or_cost_actions_out(self):
         self.assertEqual(button_status(["参与", ""], True), "eligible")
-        self.assertEqual(button_status(["参与", ""], False), "detail")
+        self.assertEqual(button_status(["参与", ""], False), "eligible")
+        self.assertEqual(button_status(["?", "参与"], False), "eligible")
         self.assertEqual(button_status(["参与", "消耗 20 饮料"], True), "detail")
         self.assertEqual(button_status(["总攻", "发起"], False), "detail")
         self.assertEqual(button_status(["申 请 中", ""], False), "applied")
@@ -437,7 +458,7 @@ class SessionTests(unittest.TestCase):
         apply, _ = self.run.step(eligible_detail(), 1)
         self.run.record(apply, 1)
         self.assertIsNone(self.run.step(Scene("unknown"), 14)[0])
-        back, _ = self.run.step(eligible_detail(), 15)
+        back, _ = self.run.step(eligible_detail(detail_key=None), 15)
         self.assertEqual(back.kind, "back")
         self.assertEqual(self.run.count, 0)
         self.run.record(back, 15)
@@ -625,6 +646,45 @@ class SessionTests(unittest.TestCase):
 
 
 class GuardTests(unittest.TestCase):
+    def test_first_application_rechecks_detail_identity_before_sending(self):
+        device = Mock()
+        device.foreground.return_value = True
+        device.tap.side_effect = lambda point, cancelled, guard: not cancelled() and guard()
+        runtime = Runtime(device)
+        runtime.enabled.set()
+        runtime.capture = Mock()
+        chat = Scene("chat", (Invite("card", (270, 500)),))
+        opening, _ = runtime.session.step(chat, 0)
+        runtime.session.record(opening, 0)
+        self.assertIsNone(runtime.session.step(eligible_detail(detail_key=None), .5)[0])
+        selected = eligible_detail(detail_key="A")
+        apply, _ = runtime.session.step(selected, 1)
+        detector = Mock()
+        for key in ("B", None):
+            detector.read.return_value = eligible_detail(detail_key=key)
+            self.assertFalse(runtime.send(apply, detector, (1080, 2400)))
+            self.assertIsNone(runtime.session.pending)
+        detector.read.return_value = selected
+        self.assertTrue(runtime.send(apply, detector, (1080, 2400)))
+        self.assertEqual(runtime.session.pending, apply)
+
+    def test_changed_detail_cannot_become_the_target_on_the_next_poll(self):
+        session = Session()
+        chat = Scene("chat", (Invite("card", (270, 500)),))
+        opening, _ = session.step(chat, 0)
+        session.record(opening, 0)
+        apply, _ = session.step(eligible_detail("A"), 1)
+        self.assertEqual(apply.detail_key, "A")
+        changed = eligible_detail("B")
+        self.assertFalse(apply.valid_for(changed))
+        back, _ = session.step(changed, 2)
+        self.assertEqual(back.kind, "back")
+        session.record(back, 2)
+        next_opening, _ = session.step(chat, 3)
+        session.record(next_opening, 3)
+        next_apply, _ = session.step(changed, 4)
+        self.assertTrue(next_apply.valid_for(changed))
+
     def test_stale_card_or_manual_pause_blocks_action(self):
         device = Mock()
         device.foreground.return_value = True

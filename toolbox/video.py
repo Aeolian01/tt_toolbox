@@ -47,8 +47,7 @@ class VideoStream:
             while not self.stop.is_set():
                 codec = av.CodecContext.create("h264", "r")
                 codec.thread_count = 1
-                if limit:
-                    self.device.verify_instance()
+                self.device.verify_instance()
                 started = time.perf_counter()
                 with self.process_lock:
                     if self.stop.is_set():

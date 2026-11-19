@@ -7,6 +7,7 @@ import unicodedata
 import cv2
 import numpy as np
 
+from toolbox.ocr import read_texts
 
 def score_edges(image):
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
@@ -86,28 +87,26 @@ def read_player_score(image, region, ocr):
     crop = frame[round(y * scale):round((y+h) * scale), round(x * scale):round((x+w) * scale)]
     bright = cv2.inRange(cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)[:, :, 2], 175, 255)
     bright = cv2.copyMakeBorder(255 - bright, 4, 4, 5, 5, cv2.BORDER_CONSTANT, value=255)
-    chinese, english, enhanced = ocr.read([("zh-Hans-CN", crop), ("en-US", crop), ("zh-Hans-CN", bright)])
-    return parse_player_score(chinese, english, enhanced)
+    texts = read_texts(ocr, [("zh-Hans-CN", crop), ("en-US", crop), ("zh-Hans-CN", bright)])
+    return parse_player_score(*texts)
 
 
-def parse_player_score(chinese, english, enhanced):
-    def clean(text):
-        return "".join(unicodedata.normalize("NFKC", text).split()).replace("·", ".")
-
-    number = r"[0-9]{1,7}(?:\.[0-9]{1,2})?"
-    first = re.search(rf"({number})(万?)分$", clean(chinese))
-    second = re.match(number, clean(english))
-    if not first or not second or first[1].replace(".", "") != second[0].replace(".", ""):
-        return None
-    value, compact = second[0], first[2] == "万"
-    if not compact:
-        return int(value) if "." not in value else None
-    if "." not in value:
-        third = re.search(rf"({number})万分$", clean(enhanced))
-        if third and "." in third[1] and third[1].replace(".", "") == value:
-            value = third[1]
-        elif len(value) >= 4:
-            return None
-    if "." in first[1] and first[1] != value:
-        return None
-    return int(Decimal(value) * 10000)
+def parse_player_score(*texts):
+    labels = ["".join(unicodedata.normalize("NFKC", text).split()).replace("·", ".") for text in texts]
+    missing_decimal = set()
+    for text in labels:
+        match = re.search(r"(?<![\d.])([0-9]{1,7}(?:\.[0-9]{1,2})?)(万?)分$", text)
+        if not match:
+            continue
+        value, unit = match.groups()
+        if unit == "万":
+            if "." in value or len(value) < 4:
+                return int(Decimal(value) * 10000)
+            missing_decimal.add(value)
+        elif "." not in value:
+            return int(value)
+    for text in labels:
+        match = re.match(r"([0-9]{1,3}\.[0-9]{1,2})(?![\d.])", text)
+        if match and match[1].replace(".", "") in missing_decimal:
+            return int(Decimal(match[1]) * 10000)
+    return None

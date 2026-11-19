@@ -2,12 +2,15 @@
 """Read UI text and line positions with a single local Windows OCR process."""
 import base64
 import json
+from itertools import chain
 from pathlib import Path
 import queue
 import subprocess
 import threading
+from time import perf_counter
 
 import cv2
+import numpy as np
 
 from .android import NO_WINDOW
 
@@ -15,8 +18,35 @@ from .android import NO_WINDOW
 OCR_SCALE = 4
 
 
+def contrast_crop(image):
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    low, high = int(gray.min()), int(gray.max())
+    if high - low < 8:
+        return None
+    normalized = cv2.normalize(gray, None, 0, 255, cv2.NORM_MINMAX)
+    return 255 - normalized if np.median(normalized) < 128 else normalized
+
+
+def text_options(ocr, crops):
+    """Group alternative readings by crop, including for simple read-only OCR adapters."""
+    if isinstance(ocr, WindowsOcr):
+        return ocr.text_options(crops)
+    return [(text,) for text in ocr.read(crops)]
+
+
+def read_texts(ocr, crops):
+    return list(chain.from_iterable(text_options(ocr, crops)))
+
+
+def line_options(ocr, crops):
+    if isinstance(ocr, WindowsOcr):
+        return ocr.line_options(crops)
+    return [(lines,) for lines in ocr.read_lines(crops)]
+
+
 class WindowsOcr:
-    def __init__(self):
+    def __init__(self, retry_empty=None):
+        self.retry_empty = retry_empty
         script = Path(__file__).with_suffix(".ps1")
         self.process = subprocess.Popen(
             ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(script)],
@@ -50,26 +80,55 @@ class WindowsOcr:
         return reply
 
     def read(self, crops):
-        texts = self._read_crops(crops, with_bounds=False)
-        if not all(isinstance(text, str) for text in texts):
+        return [next((text for text in group if text.strip()), "") for group in self.text_options(crops)]
+
+    def text_options(self, crops):
+        groups = self._read_with_retry(crops, with_bounds=False)
+        if not all(isinstance(text, str) for group in groups for text in group):
             raise OSError("Windows OCR 返回的读数格式异常。")
-        return texts
+        return [tuple(dict.fromkeys(group)) for group in groups]
 
     def read_lines(self, crops):
-        results = self._read_crops(crops, with_bounds=True)
+        return [list(dict.fromkeys(chain.from_iterable(group))) for group in self.line_options(crops)]
+
+    def line_options(self, crops):
+        results = self._read_with_retry(crops, with_bounds=True)
         readings = []
         try:
-            for lines in results:
-                batch = []
-                for line in lines:
-                    text, box = line["text"], line["box"]
-                    if not isinstance(text, str) or len(box) != 4:
-                        raise ValueError("Malformed OCR line")
-                    batch.append((text, tuple(round(coord / OCR_SCALE) for coord in box)))
-                readings.append(batch)
+            for group in results:
+                options = []
+                for lines in group:
+                    batch = []
+                    for line in lines:
+                        text, box = line["text"], line["box"]
+                        if not isinstance(text, str) or len(box) != 4:
+                            raise ValueError("Malformed OCR line")
+                        batch.append((text, tuple(round(coord / OCR_SCALE) for coord in box)))
+                    options.append(batch)
+                readings.append(options)
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise OSError("Windows OCR 返回的文字位置格式异常。") from exc
         return readings
+
+    def _read_with_retry(self, crops, with_bounds):
+        results = [[reading] for reading in self._read_crops(crops, with_bounds)]
+        if not self.retry_empty or not self.retry_empty(perf_counter()):
+            return results
+        indices, variants = [], []
+        for i, (language, image) in enumerate(crops):
+            variant = contrast_crop(image)
+            if variant is None:
+                continue
+            _, binary = cv2.threshold(variant, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+            for candidate in (variant,) if np.array_equal(binary, variant) else (variant, binary):
+                if np.array_equal(candidate, image):
+                    continue
+                indices.append(i)
+                variants.append((language, candidate))
+        if variants:
+            for i, reading in zip(indices, self._read_crops(variants, with_bounds), strict=True):
+                results[i].append(reading)
+        return results
 
     def _read_crops(self, crops, with_bounds):
         payload = []

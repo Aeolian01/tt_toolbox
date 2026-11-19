@@ -14,6 +14,7 @@ from toolbox.android import AdbUnavailable, PACKAGE
 from toolbox.game import GameRecovery
 from toolbox.navigation import HomeNavigator
 from toolbox.ocr import WindowsOcr
+from toolbox.recognition import RecognitionWait, RecognitionWatch
 from toolbox.video import VideoStream
 from .density import SweepTrack
 from .diagnostics import HuntLog
@@ -279,7 +280,7 @@ class PortraitWatch:
                         reticle_stable=reticle_stable,
                         lock_active=True if locked or scene.lock_active is True else None, other_shaman=other)
         self.exit_sighting = (frame.received_at, frame.number,
-                              replace(reading, scene=scene, exit_from_video=True))
+                              replace(reading, scene=scene, exit_from_video=True, exit_image=frame.image))
         self.ready.set()
 
     def follow_opening_reticle(self, image, point, observed_at, *, portrait=None):
@@ -351,6 +352,7 @@ class Worker:
         self.touch = HeldTouch(device)
         self.game = GameRecovery(device)
         self.navigator = HomeNavigator(device, "hunt")
+        self.watch = RecognitionWatch()
         self.data = Path(data)
         self.stop = threading.Event()
         self.command = queue.SimpleQueue()
@@ -456,7 +458,8 @@ class Worker:
             if same_device:
                 self.controller.reconcile(scene)
                 self.controller.ledger.save(previous)
-            if previous and (previous.pending or previous.auto_balance is not None):
+            if previous and (previous.pending or previous.auto_balance is not None
+                             and not (same_device and previous.final_debit_confirmed(scene))):
                 return "本轮累计尚未清零。上一轮还有待确认操作或扣费，请先完成结算。"
             if scene.screen not in {"lobby", "arena"} or previous and not same_device and scene.screen != "lobby":
                 return "请在已识别的围猎大厅或原围猎房间开启新一轮。"
@@ -497,7 +500,7 @@ class Worker:
                    and session.pending is None and session.auto_balance is None
                    and session.room_spent == 0 and not session.rotate and session.auto_started_at is None)
         tracking = (self.allowed() and session is not None and session.room == 200 and not session.lobby_seen
-                    and session.auto_balance is not None and session.auto_started_at is not None
+                    and session.auto_firing and session.auto_started_at is not None
                     and (session.pending is None or session.pending.action == "lock")
                     and (self.portrait_watch is not None or previous is not None and previous.scene.reticle_mode))
         if not (seeking or tracking) or perf_counter() < self.portrait_fallback_until:
@@ -526,6 +529,10 @@ class Worker:
             self.portrait_fallback_until = perf_counter() + 2
             return self.reading(device)
         now = perf_counter()
+        if (tracking and session.pending is None and (prepared := watch.exit_prepared) is not None
+                and prepared[1].scene.lock_active is False):
+            # The video can verify an exit, but only the native HUD confirms the effect ended.
+            return self.reading(device)
         if tracking and (sighting := watch.consume_exit(now)) is not None:
             return sighting[2], True
         if not tracking and (sighting := watch.consume(now)) is not None:
@@ -580,7 +587,7 @@ class Worker:
             self.close_portraits()
             return Reading(Scene(), {}), foreground
         if self.ocr is None:
-            self.ocr = WindowsOcr()
+            self.ocr = WindowsOcr(retry_empty=self.watch.probe)
         recheck_exit = exit_only and hunt_200 and previous.scene.auto_spend_rate is not None
         session = self.controller.session if self.controller else None
         cached = self.farm_balance
@@ -603,7 +610,9 @@ class Worker:
                 self.farm_balance = None
         elif scene.screen != "unknown":
             self.farm_balance = None
-        reading = replace(reading, balance_captured_at=captured_at)
+        exit_image = (image if "exit" in reading.controls
+                      and (reading.scene.screen, reading.scene.multiplier) == ("arena", 200) else None)
+        reading = replace(reading, balance_captured_at=captured_at, exit_image=exit_image)
         if self.portrait_watch and (not self.allowed() or scene.screen in {"lobby", "reward"}):
             self.close_portraits()
         if self.allowed() and not scene.reticle_mode and (scene.screen, scene.multiplier) == ("arena", 200):
@@ -724,6 +733,7 @@ class Worker:
                     while not self.command.empty():
                         request = self.command.get_nowait()
                         if request[0] is self.request:
+                            self.watch.reset()
                             if not hold:
                                 start_request = request
                                 start_error = None
@@ -733,9 +743,14 @@ class Worker:
                     if device is None:
                         device_key = f"{self.device.serial}/{self.device.instance_name()}"
                         device = self.device
-                    reading, foreground = self.next_reading(device)
+                    native_probe = self.watch.probe(perf_counter())
+                    if native_probe:
+                        reading, foreground = self.reading(device)
+                    else:
+                        reading, foreground = self.next_reading(device)
                     if reading is None:
                         continue
+                    probe_image = self.image if native_probe and foreground else None
                     stable = self.controller.update(reading)
                     session = self.controller.session
 
@@ -799,8 +814,12 @@ class Worker:
                         session = self.controller.session
                         reason = "仅观察 · 已有本轮记录，F8 继续" if session else "仅观察 · F8 开始"
                         if session and session.device == device_key and session.auto_balance is not None:
-                            reason = ("等待完整余额确认锁定的最后扣费" if stable.scene.screen == "lobby" else
-                                      "已暂停输入 · 游戏可能仍在自动开火，请在游戏里退场")
+                            if stable.scene.screen == "lobby":
+                                reason = "等待完整余额确认锁定的最后扣费"
+                            elif session.auto_firing:
+                                reason = "已暂停输入 · 游戏可能仍在自动开火，请在游戏里退场"
+                            elif not session.final_debit_confirmed(stable.scene):
+                                reason = "已暂停输入 · 正在核对锁定结束后的扣费"
                     elif self.controller.session.device != device_key:
                         reason = "连接到了另一台模拟器，等待原模拟器重连"
                     else:
@@ -813,7 +832,14 @@ class Worker:
                             refresh_exit=lambda: self.reading(device, exit_only=True)[0],
                             portrait_prechecked=self.portrait_prechecked,
                         )
-                    self.publish(reason, stable.scene)
+                    issue = None
+                    if foreground and can_navigate() and not navigation and not self.size_mismatch:
+                        if isinstance(reason, RecognitionWait):
+                            issue = reason
+                        elif stable.scene.screen == "unknown":
+                            issue = "围猎页面待识别"
+                    hint = self.watch.observe(issue, perf_counter(), probe_image)
+                    self.publish(hint or reason, stable.scene)
                     delay = .35
                     if self.allowed() and reading.scene.screen == "arena":
                         if reading.scene.reticle_mode:
@@ -823,6 +849,7 @@ class Worker:
                     if not self.portrait_watch or not self.portrait_watch.active:
                         self.stop.wait(delay)
                 except (OSError, ValueError, subprocess.SubprocessError, cv2.error) as exc:
+                    self.watch.reset()
                     if isinstance(exc, AdbUnavailable):
                         self.game.connection_lost()
                     self.touch.release()

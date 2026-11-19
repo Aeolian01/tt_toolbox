@@ -14,6 +14,7 @@ from toolbox.game import GameRecovery
 from toolbox.navigation import HomeNavigator
 from toolbox.video import VideoFrame, VideoStream
 from toolbox.ocr import WindowsOcr
+from toolbox.recognition import RecognitionWait, RecognitionWatch
 from .ruins import ACTION_LABELS, ANYWHERE_REWARD_POINT, SCREEN_SIZE, RuinsDetector, Scene
 
 MAX_FRAME_AGE = .55
@@ -46,6 +47,7 @@ class RuinsRuntime:
         self.stream = None
         self.game = GameRecovery(device)
         self.navigator = HomeNavigator(device, "ruins")
+        self.watch = RecognitionWatch()
         self.size = None
         self.active = False
         self.reason = "正在连接模拟器…"
@@ -155,7 +157,7 @@ class RuinsRuntime:
         retrying_advance = move.action == "advance" and pending is not None
         scene_matches = scene.rechecks(current) if retrying_advance else scene.same_action(current)
         if not scene_matches:
-            self.reason = "点击前画面或读数变化，正在重新识别。"
+            self.reason = RecognitionWait("点击前画面或读数变化，正在重新识别。")
             return
         if retrying_advance and not pending.same_advance(current):
             updated, reason = self.expedition.step(current, time.perf_counter())
@@ -172,7 +174,7 @@ class RuinsRuntime:
         else:
             target = dict(current.action_points).get(move.action)
         if target is None:
-            self.reason = "未确认按钮位置，正在重新识别。"
+            self.reason = RecognitionWait("未确认按钮位置，正在重新识别。")
             return
         x, y = target
         width, height = self.size
@@ -214,7 +216,7 @@ class RuinsRuntime:
             self.last_action = f"{label} · 我方胜率 {scene.chance}%" if scene.chance is not None else label
             self.reason = "等待画面确认上次点击。"
         elif self._live():
-            self.reason = "点击条件暂未满足，正在重新核对画面。"
+            self.reason = RecognitionWait("点击条件暂未满足，正在重新核对画面。")
 
     def _progress(self, stable, now, detector):
         scene = stable or Scene("unknown")
@@ -239,6 +241,7 @@ class RuinsRuntime:
             self.reason = "仅观察" if self.observe else "自动探险运行中"
 
     def _monitor(self, detector):
+        self.watch.reset()
         frame = None
         scene = Scene("unknown")
         stable = previous = None
@@ -246,6 +249,7 @@ class RuinsRuntime:
         self.reason = "正在恢复画面…" if self._live() else "已连接 · 点击开始后执行"
         while not self.stop.is_set():
             if self._commands(stable):
+                self.watch.reset()
                 stable = previous = None
                 last_sample = float("-inf")
             if self.stream.error:
@@ -271,6 +275,20 @@ class RuinsRuntime:
                         self._progress(stable, last_sample, detector)
                     elif stable and not self.observe:
                         self.expedition.acknowledge(stable, last_sample)
+                issue = None
+                if foreground and self._live() and not navigation:
+                    pending = self.expedition.pending
+                    if pending and last_sample - pending.sent_at >= pending.timeout:
+                        issue = f"上次「{ACTION_LABELS[pending.move.action]}」的结果待确认"
+                    elif isinstance(self.reason, RecognitionWait):
+                        issue = self.reason
+                    elif scene.state == "unknown":
+                        issue = "遗迹页面待识别"
+                    elif scene.state not in {"wait", "torch_empty"} and (not scene.ready or stable is None):
+                        issue = self.reason if stable else "遗迹页面或关键读数不稳定"
+                hint = self.watch.observe(issue, last_sample, frame.image)
+                if hint:
+                    self.reason = hint
             latest = self.stream.latest
             can_start = stable is not None and stable.ready and self.fresh(frame)
             preview = latest.image if self.fresh(latest) else (frame.image if frame else None)
@@ -281,7 +299,7 @@ class RuinsRuntime:
         self.size = self.device.dimensions()
         if abs(self.size[0] / self.size[1] - SCREEN_SIZE[0] / SCREEN_SIZE[1]) > .008:
             raise ValueError("请使用 9:20 竖屏分辨率，例如 1080×2400 或 720×1600。")
-        ocr = WindowsOcr()
+        ocr = WindowsOcr(retry_empty=self.watch.probe)
         try:
             detector.ocr = ocr
             self.stream = VideoStream(self.device, self.size)

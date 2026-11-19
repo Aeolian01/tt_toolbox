@@ -144,22 +144,22 @@ class SweepDensity(unittest.TestCase):
 
 
 class PlayerScore(unittest.TestCase):
-    def test_calibrated_coin_label_requires_two_agreeing_reads(self):
+    def test_calibrated_coin_label_accepts_one_complete_read(self):
         self.assertEqual(read_balance(["44 ． 14 万", "44 ， 14 万", "44 口 4 万"]), (441400, 100))
         self.assertEqual(read_balance(["）45.7 万", "45.70万", "45 画 7 万"]), (457000, 100))
-        self.assertIsNone(read_balance(["44 ． 14 万", "44 ． 74 万", "4414 万"]))
-        self.assertIsNone(read_balance(["31.54 万", "31.84 万", "31.54 万", "31.84 万"]))
+        self.assertEqual(read_balance(["44 ． 14 万", "44 ． 74 万", "4414 万"]), (441400, 100))
+        self.assertEqual(read_balance(["", "?", "31.84 万"]), (318400, 100))
 
     def test_dropped_decimal_can_only_corroborate_a_clear_balance(self):
         self.assertEqual(read_balance(["3L94 万", "31 94 万", "31 · 94 万", "31 94 万"]), (319400, 100))
         self.assertIsNone(read_balance(["31 94 万", "31 94 万", "3L94 万"]))
-        self.assertIsNone(read_balance(["31 94 万", "31.84 万", "31.94 万", "31 94 万"]))
+        self.assertEqual(read_balance(["31 94 万", "31.84 万", "31.94 万", "31 94 万"]), (318400, 100))
 
-    def test_integer_balance_requires_agreement_on_amount_and_format(self):
+    def test_integer_balance_accepts_zero_and_prefers_a_complete_unit(self):
         for label in ("0", "9", "16", "116", "7763"):
-            self.assertEqual(read_balance([label, "", label]), (int(label), 1))
-        self.assertIsNone(read_balance(["7763", "7768", ""]))
-        self.assertIsNone(read_balance(["7763", "7763", "77.63万", "77.63万"]))
+            self.assertEqual(read_balance(["", label, "?"]), (int(label), 1))
+        self.assertEqual(read_balance(["7763", "7768", ""]), (7763, 1))
+        self.assertEqual(read_balance(["7763", "7763", "77.63万"]), (776300, 100))
 
     def test_lobby_recovers_with_digit_shapes_when_ocr_drops_decimal_or_misreads_one(self):
         image = np.zeros((96, 432, 3), dtype=np.uint8)
@@ -188,7 +188,9 @@ class PlayerScore(unittest.TestCase):
         self.assertEqual(parse_player_score("3033 万 分", "30.33FJh", "30 · 33 万 分"), 303300)
         self.assertEqual(parse_player_score("3329 分", "3329B", "3329 分"), 3329)
         self.assertIsNone(parse_player_score("3033 万 分", "3033", "3033 万 分"))
-        self.assertIsNone(parse_player_score("3033 万 分", "30.23", "30.33 万 分"))
+        self.assertEqual(parse_player_score("3033 万 分", "30.23", "30.33 万 分"), 303300)
+        self.assertEqual(parse_player_score("", "", "0 分"), 0)
+        self.assertIsNone(parse_player_score("", "30.33", ""))
 
     def test_complete_score_requires_the_leading_digit_and_all_zeros(self):
         random = np.random.default_rng(12)
@@ -306,8 +308,8 @@ class Vision(unittest.TestCase):
         ocr = Mock()
         ocr.read.side_effect = [
             ["2531 万"] * 3,
-            ["2531 万", "25 · 3 丨 万", "25 · 驸 万", "25 · 31 万", "2S31 万", "2531 万"],
-            ["2531 万", "25.31 万", "25 · 31 万"],
+            ["2531 万"],
+            ["2531 万", "25.31 万", "", "", "", ""],
         ]
         profile = self.profile()
         without_debit = profile.read(self.image, ocr, read_lobby_coins=False)
@@ -331,7 +333,7 @@ class Vision(unittest.TestCase):
         self.image[30:33, 54:57] = 235
         ocr = Mock()
         ocr.read.side_effect = [
-            ["23 万", "23 万", "47 23 万"],
+            ["23 万", "23 万", "4L23 万"],
             ["47.23 万", "47 23 万", ""],
         ]
         reading = self.profile().read(self.image, ocr)
@@ -405,24 +407,27 @@ class Vision(unittest.TestCase):
         frame[242:342, -72:] = right
         self.assertEqual(detector.position(frame), (378, 292))
 
-    def test_raw_crops_require_two_reads_and_separate_target_template(self):
+    def test_raw_crops_accept_one_valid_field_and_keep_target_template_separate(self):
         profile = self.profile()
         result = profile.read(self.image, FakeOcr(self.texts))
         self.assertEqual((result.scene.coins, result.scene.locks, result.scene.cost), (20000, 5, 200))
         self.assertNotIn("shot", result.controls)
         self.assertTrue(result.scene.lock_on_shaman)
         self.erase("lock_on_shaman")
+        self.texts[0] = "?"
         self.texts[1] = "20,008"
         self.texts[5] = "2000"
         result = profile.read(self.image, FakeOcr(self.texts))
-        self.assertIsNone(result.scene.coins)
-        self.assertIsNone(result.scene.cost)
+        self.assertEqual(result.scene.coins, 20008)
+        self.assertEqual(result.scene.cost, 200)
         self.assertTrue(result.scene.lock_active)
         self.assertFalse(result.scene.lock_on_shaman)
 
-    def test_unknown_screen_and_multiplier_disagreement_are_not_actionable(self):
+    def test_any_multiplier_read_must_match_the_current_room(self):
         profile = self.profile()
-        self.texts[-1] = "20"
+        self.texts[-2:] = ["20", "200"]
+        self.assertEqual(profile.read(self.image, FakeOcr(self.texts)).scene.screen, "arena")
+        self.texts[-1] = "2"
         result = profile.read(self.image, FakeOcr(self.texts))
         self.assertEqual(result.scene.screen, "unknown")
         self.erase("hud")
@@ -539,20 +544,22 @@ class Vision(unittest.TestCase):
         self.texts[:4] = ["46.19万", "461900", "Stock: x1 coins", "Lock: x7 available"]
         reading = profile.read(self.image, FakeOcr(self.texts))
         self.assertIsNone(reading.scene.coins)
-        self.assertIsNone(reading.scene.coins_abbreviated)
-        self.assertIsNone(reading.scene.locks)
+        self.assertEqual(reading.scene.coins_abbreviated, "46.19万")
+        self.assertEqual(reading.scene.locks, 1)
         self.texts[2:4] = ["Stock: xo coins", "Lock: xo available"]
         self.assertEqual(profile.read(self.image, FakeOcr(self.texts)).scene.locks, 0)
 
-    def test_lock_count_accepts_ocr_reading_x11_as_xii_only_when_both_reads_agree(self):
+    def test_lock_count_accepts_either_intact_context(self):
         self.profile_data["screens"]["arena_200"]["fields"]["locks"]["prefixed_count"] = True
         self.image[22:30, 34:40] = 255
         self.image[22:30, 43:48] = 255
         profile = self.profile()
         self.texts[2:4] = ["Stock: XII coins", "Lock: XII available"]
         self.assertEqual(profile.read(self.image, FakeOcr(self.texts)).scene.locks, 11)
-        self.texts[3] = "Lock: x12 available"
-        self.assertIsNone(profile.read(self.image, FakeOcr(self.texts)).scene.locks)
+        self.texts[3] = ""
+        self.assertEqual(profile.read(self.image, FakeOcr(self.texts)).scene.locks, 11)
+        self.texts[2:4] = ["Stock: 11", "Lock: x12 available"]
+        self.assertEqual(profile.read(self.image, FakeOcr(self.texts)).scene.locks, 12)
 
     def test_1x_matches_rage_button_without_ocr_on_legacy_count_crop(self):
         scene = self.profile_data["screens"]["arena_200"]

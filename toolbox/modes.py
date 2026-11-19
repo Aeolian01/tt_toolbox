@@ -82,6 +82,7 @@ class ModeRuntime:
                                    log_path=data / "logs" / "rally.jsonl")
         else:
             runtime = Worker(device, data / "hunt", log_path=data / "logs" / "hunt.jsonl")
+        runtime.watch.sample_path = data / "logs" / "recognition" / f"{mode}.png"
         self.runtime = runtime
         self.thread = runtime.thread
         self.thread.start()

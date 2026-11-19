@@ -9,7 +9,8 @@ import time
 from toolbox.android import AdbUnavailable, PACKAGE
 from toolbox.game import GameRecovery, WAIT_FOR_GAME
 from toolbox.navigation import HomeNavigator
-from toolbox.video import VideoStream
+from toolbox.recognition import RecognitionWatch
+from toolbox.video import VideoFrame, VideoStream
 from .android import AndroidDetector
 from .config import ROOT, DEFAULTS, validate_config
 from .controller import Controller, Decision
@@ -61,6 +62,7 @@ class AndroidRuntime:
         self.game_focus = (None, False, 0.)
         self.game = GameRecovery(device)
         self.navigator = HomeNavigator(device, "fish")
+        self.watch = RecognitionWatch()
         self.focus_thread = None
         self.actions = deque(maxlen=100)
         self.controller = Controller(self.cfg)
@@ -105,6 +107,7 @@ class AndroidRuntime:
         self.pending = None
         self.game.reset()
         self.navigator.reset()
+        self.watch.reset()
         self.reason = reason
         self.emit("notice", reason)
 
@@ -215,13 +218,16 @@ class AndroidRuntime:
         point = self.scene.tap_point(decision.action, self.size)
         checked = False
 
+        def cancelled():
+            return not self.guard() or (decision.valid_until is not None and time.perf_counter() > decision.valid_until)
+
         def guard():
             nonlocal checked
-            checked = self.guard() and (decision.valid_until is None or time.perf_counter() <= decision.valid_until)
+            checked = not cancelled()
             return checked
 
         try:
-            sent = self.device.tap(point, lambda: self.cancel.is_set() or self.stop.is_set(), guard)
+            sent = self.device.tap(point, cancelled, guard)
         except OSError:
             # The tap may have reached the game even if ADB timed out.
             self.pending = None
@@ -244,6 +250,21 @@ class AndroidRuntime:
                                  "casts": self.controller.cast_count, "results": self.controller.result_count})
         return sent
 
+    def static_probe(self, detector, number):
+        # Only a native static page can replace the stream. Timing decisions need video timestamps.
+        if not self.device.foreground():
+            return None, None
+        started = time.perf_counter()
+        image = self.device.screenshot(self.size)
+        self.read_after = time.perf_counter()
+        if not self.device.foreground():
+            return None, None
+        scene = detector.detect(image)
+        frame = VideoFrame(image, started, number)
+        if scene.observation.state in {"IDLE", "RESULT"} and time.perf_counter() - started < .35:
+            return frame, scene
+        return frame, None
+
     def run(self):
         last_number = -1
         last_detect = last_ui = 0.0
@@ -261,6 +282,7 @@ class AndroidRuntime:
             self.reason = "已连接 · 仅预览；点开始后才会操作"
             self.emit("notice", self.reason)
             connected_at = time.perf_counter()
+            restarted = False
             while not self.stop.is_set():
                 now = time.perf_counter()
                 self._commands(now)
@@ -279,21 +301,31 @@ class AndroidRuntime:
                 if self.stream.error:
                     raise OSError(self.stream.error)
                 latest = self.stream.latest
-                if latest is None:
-                    if now-connected_at > 10:
-                        raise OSError("未收到模拟器画面，请关闭其他录屏后重新连接。")
-                    self.stop.wait(.01)
-                    continue
                 if self.active and not self.focus_ok(now):
                     self.pending = None
-                if now-latest.received_at > .35:
-                    if now < self.stream.renewing_until:
-                        self.pending = None
-                        self.stop.wait(.01)
-                        continue
+                    self.watch.reset()
+                last_frame_at = latest.received_at if latest is not None else connected_at
+                if latest is None or now - last_frame_at > .35:
                     self.pending = None
+                    if now - last_frame_at >= 10 and now >= self.stream.renewing_until:
+                        if restarted:
+                            raise OSError("重开视频后仍未收到新画面，请检查模拟器后重新连接。")
+                        self.emit("notice", "已连续 10 秒没有新画面，正在重开视频连接。")
+                        self.stream.close()
+                        if self.stop.is_set():
+                            break
+                        self.stream = VideoStream(self.device, self.size)
+                        self.stream.start()
+                        self.frame = self.scene = None
+                        self.controller.candidate_count = 0
+                        self.controller.pending_timing = None
+                        self.watch.reset()
+                        last_number = -1
+                        connected_at = self.read_after = time.perf_counter()
+                        restarted = True
                     self.stop.wait(.01)
                     continue
+                restarted = False
                 if self.pending is not None and self.active:
                     self.dispatch(self.pending)
                 if (latest.number != last_number and now-last_detect >= .075
@@ -304,13 +336,26 @@ class AndroidRuntime:
                     samples.append(now)
                     self.pending = None  # Unknown/changed states always invalidate an old plan.
                     frame_time = latest.received_at-self.video_delay
+                    native = None
                     if self.active and self.focus_ok(now):
                         if self.scene.observation.state != "UNKNOWN":
                             self.navigator.reset()
                         navigation = (self.navigator.step(latest.image, self.size, now, self.recovery_allowed)
                                       if self.scene.observation.state == "UNKNOWN" else None)
+                        issue = "钓鱼页面待识别" if self.scene.observation.state == "UNKNOWN" and not navigation else None
+                        if issue and self.watch.probe(now):
+                            try:
+                                native, static = self.static_probe(detector, latest.number)
+                            except OSError:
+                                native, static = None, None
+                            if static is not None:
+                                self.frame, self.scene = native, static
+                                frame_time = native.received_at
+                        hint = self.watch.observe(issue, now, native.image if native else None)
                         decision = (Decision(reason=navigation) if navigation else
                                     self.controller.step(self.scene.observation, frame_time, time.perf_counter()))
+                        if hint and self.scene.observation.state == "UNKNOWN" and not decision.pause:
+                            decision = Decision(reason=hint)
                     else:
                         decision = Decision(reason=(focus_reason or WAIT_FOR_GAME) if self.active else self.reason)
                     if decision.pause:
@@ -325,7 +370,7 @@ class AndroidRuntime:
                         self.dispatch(decision)
                     if now-last_ui >= .2:
                         fps = (len(samples)-1)/(samples[-1]-samples[0]) if len(samples)>1 else 0
-                        self.emit("frame", {"image": latest.image, "scene": self.scene,
+                        self.emit("frame", {"image": self.frame.image, "scene": self.scene,
                                   "state": LABELS[self.scene.observation.state], "active": self.active,
                                   "reason": decision.reason if self.active else self.reason,
                                   "fps": fps, "casts": self.controller.cast_count,

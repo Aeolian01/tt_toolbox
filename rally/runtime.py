@@ -10,6 +10,7 @@ import numpy as np
 from toolbox.android import AdbUnavailable, PACKAGE
 from toolbox.game import GameRecovery
 from toolbox.ocr import WindowsOcr
+from toolbox.recognition import RecognitionWait, RecognitionWatch
 from .diagnostics import RallyLog, no_log
 from .session import Session
 from .vision import Detector, SCREEN_SIZE, Scene, button_ink, crop
@@ -34,6 +35,8 @@ class Runtime:
         self.status = Status(None, "unknown", "正在连接模拟器…", self.session.count)
         self.thread = threading.Thread(target=self.run, name="rally-monitor", daemon=True)
         self.game = GameRecovery(device)
+        self.watch = RecognitionWatch()
+        self.native_frame = None
         self.diagnostics = RallyLog(log_path) if log_path is not None else None
         self.log = self.diagnostics.write if self.diagnostics else no_log
         self.screen_size = None
@@ -60,6 +63,7 @@ class Runtime:
         self.note_screen_size(actual)
         if actual != size:
             raise OSError("模拟器截图无效或尺寸已变化，正在重连。")
+        self.native_frame = image
         return cv2.resize(image, SCREEN_SIZE, interpolation=cv2.INTER_AREA)
 
     def note_screen_size(self, size):
@@ -168,14 +172,17 @@ class Runtime:
         return sent
 
     def monitor(self, detector, size):
+        self.watch.reset()
         previous = None
         while not self.stop.is_set():
             if self.recheck.is_set():
+                self.watch.reset()
                 self.recheck.clear()
                 previous = None
                 self.game.reset()
             self.note_mode()
             frame = self.capture(size)
+            native_frame = self.native_frame
             scene = self.read_scene(detector, frame)
             if not self.connected or self.last_error is not None:
                 event = "重连成功" if self.last_error is not None else "连接成功"
@@ -187,6 +194,7 @@ class Runtime:
                 and scene.confirms_result_at(previous.close))
             previous = scene
             message = "已连接，按 F8 开始。"
+            issue = None
             if self.live():
                 now = time.monotonic()
                 focus = self.device.focused_app()
@@ -204,12 +212,23 @@ class Runtime:
                         scene if stable else Scene("unknown"), now,
                         no_log if self.observe else self.log)
                     if action and not self.observe and not self.send(action, detector, size):
-                        message = "画面有变化，重新核对。"
+                        message = RecognitionWait("画面有变化，重新核对。")
+                    if not stable or scene.kind == "unknown":
+                        issue = "总攻页面或控件待确认"
+                    if not action and self.session.pending and now - self.session.sent_at >= 10:
+                        issue = message
+                    elif isinstance(message, RecognitionWait):
+                        issue = message
+                    hint = self.watch.observe(issue, now, native_frame)
+                    if hint:
+                        message = hint
                     if self.observe:
                         message = "仅观察 · " + message
             else:
                 self.game.reset()
                 self.game_focused = None
+            if not self.live() or not self.game_focused:
+                self.watch.reset()
             self.status = Status(frame, scene.kind, message, self.session.count)
             if stable:
                 self.note_scene(detector, frame, scene, time.monotonic())
@@ -236,7 +255,7 @@ class Runtime:
                     self.note_screen_size(size)
                     raise ValueError("请使用 9:20 竖屏分辨率，例如 1080×2400 或 720×1600。")
                 stage = "启动 OCR 或识别模板"
-                ocr = WindowsOcr()
+                ocr = WindowsOcr(retry_empty=self.watch.probe)
                 if detector is None:
                     detector = Detector(ocr)
                 else:

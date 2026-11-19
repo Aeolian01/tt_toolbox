@@ -7,6 +7,7 @@ from pathlib import Path
 from time import time
 
 from toolbox.local import write_json
+from toolbox.recognition import RecognitionWait
 from .coins import BALANCE_STEP
 
 
@@ -96,13 +97,23 @@ class Session:
     room_exit_reason: str | None = None
     last_exit_reason: str | None = None
     last_room_debit: int | None = None
+    lock_end_balance: int | None = None
+
+    @property
+    def auto_firing(self):
+        return self.auto_balance is not None and self.lock_end_balance is None
+
+    def final_debit_confirmed(self, scene):
+        return (self.lock_end_balance is not None and self.auto_balance < self.lock_end_balance
+                and (scene.screen, scene.multiplier) == ("arena", 200) and scene.lock_active is False
+                and self.balance_sample(scene) == self.auto_balance)
 
     def recent_shaman_reticle(self, now):
         return self.shaman_locked_at is not None and 0 <= now - self.shaman_locked_at <= RETICLE_SWITCH_WINDOW
 
     def observe_reticle(self, scene, now):
         point = scene.reticle_point
-        if (self.auto_balance is None or scene.lock_active is False or point is None
+        if (not self.auto_firing or scene.lock_active is False or point is None
                 or scene.shaman_outcome == "left"):
             self.reticle_candidate = None
             if scene.shaman_outcome == "left":
@@ -132,7 +143,7 @@ class Session:
         if scene.reticle_mode:
             self.observe_reticle(scene, now)
             return
-        if self.auto_balance is not None and scene.lock_active is True and scene.lock_on_shaman:
+        if self.auto_firing and scene.lock_active is True and scene.lock_on_shaman:
             self.shaman_locked_at = now
         score_jump = (self.shaman_seen and self.player_score is not None and scene.player_score is not None
                       and abs(scene.player_score - self.player_score - SHAMAN_SCORE) < 100)
@@ -142,7 +153,7 @@ class Session:
         edge_kill = (scene.shaman_score_edge and self.shaman_score_jump_at is not None
                      and 0 <= now - self.shaman_score_jump_at <= SCORE_POPUP_WINDOW)
         recent_lock = self.shaman_locked_at is not None and 0 <= now - self.shaman_locked_at <= SCORE_POPUP_WINDOW
-        own_kill = edge_kill or (score_jump and self.auto_balance is not None and recent_lock)
+        own_kill = edge_kill or (score_jump and self.auto_firing and recent_lock)
         if own_kill or (scene.shaman_outcome == "kill" and (self.shaman_seen or scene.shaman_kill_by)):
             self.rotate = True
             self.shaman_kill_by = "self" if own_kill else scene.shaman_kill_by
@@ -169,7 +180,7 @@ class Session:
         return lower
 
     def outstanding_timed_spend(self, scene, now):
-        if scene.auto_spend_rate is None or self.auto_started_at is None:
+        if not self.auto_firing or scene.auto_spend_rate is None or self.auto_started_at is None:
             return None
         elapsed = max(0, now - self.auto_started_at)
         measured = self.spent - self.auto_start_spent
@@ -187,6 +198,8 @@ class Session:
             self.spent += debit
             self.room_spent += debit
             self.auto_balance = None if scene.screen == "lobby" else observed
+            if scene.screen == "lobby":
+                self.lock_end_balance = None
 
     def reconcile(self, scene, now=None):
         """Accept only a game transition or a calibrated, exact coin deduction."""
@@ -245,11 +258,11 @@ class Session:
         if self.pending:
             return
         if self.auto_balance is not None:
-            if not (scene.screen == "arena" and scene.multiplier == 200
+            # The inactive icon may arrive before the final 200-coin debit.
+            if (self.lock_end_balance is None and scene.screen == "arena" and scene.multiplier == 200
                     and scene.lock_active is False and self.balance_sample(scene) == self.auto_balance):
-                return
-            # The lock effect has ended and the last visible debit was recorded.
-            self.auto_balance = None
+                self.lock_end_balance = self.auto_balance
+            return
         if scene.screen == "lobby":
             if self.room == 200 and not self.lobby_seen:
                 self.last_exit_reason = self.room_exit_reason or "回到大厅，退场原因未记录"
@@ -281,9 +294,9 @@ class Session:
             return None, "已识别围猎奖励页，等待手动关闭"
         no_shaman = scene.shaman is False and not scene.lock_on_shaman and scene.other_shaman is not True
         room_remaining = self.room_cap - self.room_spent
-        if self.auto_balance is not None:
-            if scene.screen == "lobby":
-                return None, "等待完整余额确认锁定的最后扣费"
+        if self.auto_balance is not None and scene.screen == "lobby":
+            return None, RecognitionWait("等待完整余额确认锁定的最后扣费")
+        if self.auto_firing:
             if (scene.screen == "arena" and scene.multiplier == self.room == 200
                     and (self.pending is None or self.pending.action == "lock")):
                 if self.rotate and no_shaman:
@@ -360,7 +373,7 @@ class Session:
                 return action, f"切换围猎大厅到 {self.target} 倍"
             return f"enter_{self.target}", f"进入 {self.target} 倍场"
         if scene.screen != "arena" or scene.multiplier not in {1, 200}:
-            return None, "等待确认围猎页面和倍率"
+            return None, RecognitionWait("等待确认围猎页面和倍率")
         if self.room != scene.multiplier:
             return None, "房间倍率变了，请先回围猎大厅核对房间"
         room_near_cap = (room_remaining < SHOT_200 or self.room_spent > 0
@@ -373,7 +386,7 @@ class Session:
         if self.room == 200 and self.spent >= self.budget:
             return None, "本轮总预算已用完"
         if scene.locks is None:
-            return None, "等待读取锁定库存"
+            return None, RecognitionWait("等待读取锁定库存")
         if self.room == 1:
             if scene.locks >= self.stock_goal:
                 self.target = 200
@@ -395,30 +408,38 @@ class Session:
                 self.target = 1
                 return "exit", "锁定已耗尽且效果结束，回 1 倍场补充"
             if not scene.shaman:
+                if scene.shaman is None:
+                    return None, RecognitionWait("等待识别萨满状态")
                 return None, "等待确认萨满出现"
             if scene.lock_active is not False:
-                return None, "等待核对现有锁定状态"
+                reason = "等待核对现有锁定状态"
+                return None, RecognitionWait(reason) if scene.lock_active is None else reason
             if now < self.lock_until:
                 return None, "等待 30 秒锁定效果结束"
             if not scene.lock_target_readable or not scene.shaman_lock_ready:
                 return None, "等待确认开启锁定会瞄准萨满"
+            if self.lock_end_balance is not None and self.balance_sample(scene) != self.auto_balance:
+                return "exit", "上次锁定的余额无法确认，回大厅结算"
             if reason := self.lock_block(scene):
                 return None, reason
+            if (self.lock_end_balance is not None and self.auto_balance == self.lock_end_balance
+                    and self.lock_block(scene, pending_debit=SHOT_200)):
+                return "exit", "上次锁定的末笔扣费会影响开锁预算，回大厅结算"
             return "lock", "开启锁定，由游戏自动开火"
 
-    def lock_block(self, scene):
+    def lock_block(self, scene, *, pending_debit=0):
         balance = scene.coins if scene.coins is not None else scene.coins_quantized
         if balance is None and scene.coins_abbreviated:
-            return f"金猎币显示为 {scene.coins_abbreviated}，无法确认自动开火扣费"
+            return RecognitionWait(f"金猎币显示为 {scene.coins_abbreviated}，无法确认自动开火扣费")
         if balance is None or scene.auto_stop_margin is None:
-            return "等待核验金猎币读数和自动开火退场余量"
+            return RecognitionWait("等待核验金猎币读数和自动开火退场余量")
         total_margin = scene.auto_total_margin or scene.auto_stop_margin
-        if self.budget - self.spent <= total_margin:
+        if self.budget - self.spent - pending_debit <= total_margin:
             return TOTAL_BUDGET_BLOCK
-        if self.room_cap - self.room_spent <= scene.auto_stop_margin:
+        if self.room_cap - self.room_spent - pending_debit <= scene.auto_stop_margin:
             return "本房预算不足以开启自动开火"
         lower = balance if scene.coins is not None else balance - (BALANCE_STEP - 1)
-        if lower <= total_margin:
+        if lower - pending_debit <= total_margin:
             return "金猎币余额不足以开启自动开火"
         return None
 
@@ -444,6 +465,7 @@ class Session:
     def reserve(self, action, scene, now=None):
         self.pending = Pending(action)
         if action == "lock":
+            self.lock_end_balance = None
             self.pending.opening_locks = scene.locks
             self.auto_balance_step = 1 if scene.coins is not None else BALANCE_STEP
             self.auto_balance = self.balance_sample(scene)
@@ -485,6 +507,10 @@ class Ledger:
                 or type(session.room_cap) is not int or session.room_cap < 200
                 or session.auto_balance is not None and
                 (type(session.auto_balance) is not int or session.auto_balance < 0 or session.room != 200)
+                or session.lock_end_balance is not None and
+                (type(session.lock_end_balance) is not int or session.auto_balance is None
+                 or session.lock_end_balance < session.auto_balance
+                 or (session.lock_end_balance - session.auto_balance) % SHOT_200 != 0)
                 or type(session.auto_balance_step) is not int or session.auto_balance_step not in {1, BALANCE_STEP}
                 or any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
                        for value in (session.rage_until, session.lock_until, session.last_sweep_at,

@@ -2,6 +2,7 @@
 """Track submitted applications separately from navigating between screens."""
 from dataclasses import dataclass, replace
 
+from toolbox.recognition import RecognitionWait
 from .diagnostics import no_log
 from .vision import DETAILS, RESULT_DIALOGS, Invite, Scene
 
@@ -38,7 +39,7 @@ class Action:
         return (scene.kind == self.source and (self.invite is None or self.invite in scene.invites)
                 and (self.viewport is None or self.viewport == scene.viewport)
                 and (self.list_buttons is None or self.list_buttons == (scene.invites, scene.uncertain))
-                and (not self.retry or self.detail_key is None or self.detail_key == scene.detail_key)
+                and (self.kind != "apply" or self.detail_key is not None and self.detail_key == scene.detail_key)
                 and (self.kind not in {"open_gold", "open_chat", "apply"} or self.point == scene.action_point)
                 and (self.kind != "switch_faction" or self.point == scene.faction_channel)
                 and (self.kind != "scroll_channels" or scene.faction_channel is None)
@@ -49,6 +50,7 @@ class Action:
 class Session:
     def __init__(self):
         self.target = None
+        self.target_detail_key = None
         self.pending = None
         self.sent_at = 0.0
         self.wait_logged = False
@@ -100,6 +102,7 @@ class Session:
         self.wait_logged = False
         if action.kind in ("inspect", "select"):
             self.target = action.invite.key
+            self.target_detail_key = None
             if action.kind == "inspect":
                 self.list_origin = self.target
                 self.reset_list_scan()
@@ -146,7 +149,7 @@ class Session:
                     return Action("dismiss_result", state, scene.close, retry=True), "重新核对并关闭总攻结果。"
             if self.result_sent_at is not None:
                 return None, "已点确定，等待总攻结果关闭。"
-            return None, "正在复核总攻结果和确定按钮。"
+            return None, RecognitionWait("正在复核总攻结果和确定按钮。")
         if self.result_since is not None:
             if state == "unknown":
                 return None, "等待总攻结果关闭后的画面。"
@@ -262,10 +265,10 @@ class Session:
                     self.list_recheck, self.list_reads = fingerprint, 0
                 if self.list_reads < LIST_RECHECKS:
                     self.list_reads += 1
-                    return None, "正在重新识别绿色参与按钮。"
+                    return None, RecognitionWait("正在重新识别绿色参与按钮。")
             if self.list_exhausted or self.empty_scrolls >= MAX_EMPTY_SCROLLS:
                 if scene.close is None:
-                    return None, "等待确认总攻列表的关闭按钮。"
+                    return None, RecognitionWait("等待确认总攻列表的关闭按钮。")
                 if self.list_origin is not None:
                     reason = "到达列表边界" if self.list_exhausted else "连续滑动未找到可参与场次"
                     log("跳过", 场次=self.list_origin, 页面=state, 原因=reason,
@@ -280,8 +283,13 @@ class Session:
         if state in DETAILS:
             if state == "eligible" and self.target is not None and self.target not in self.skipped:
                 if scene.action_point is None:
-                    return None, "等待确认参与按钮的位置。"
-                return Action("apply", state, scene.action_point, detail_key=scene.detail_key), "申请参与总攻。"
+                    return None, RecognitionWait("等待确认参与按钮的位置。")
+                if scene.detail_key is None:
+                    return None, RecognitionWait("等待确认当前总攻场次。")
+                if self.target_detail_key in (None, scene.detail_key):
+                    self.target_detail_key = scene.detail_key
+                    return Action("apply", state, scene.action_point, detail_key=scene.detail_key), "申请参与总攻。"
+                self.target = None
             if self.target is not None and self.target not in self.skipped:
                 if state == "detail" and now - self.sent_at < 7:
                     return None, "重新核对详情页的参与条件。"
@@ -291,5 +299,5 @@ class Session:
                 self.skipped[self.target] = now + (360 if state == "applied" else 15)
             if scene.close is not None:
                 return Action("back", state, scene.close), "返回，继续寻找总攻。"
-            return None, "等待确认返回按钮的位置。"
+            return None, RecognitionWait("等待确认返回按钮的位置。")
         return None, "重新识别画面。请保持在夺金地图或势力聊天。"

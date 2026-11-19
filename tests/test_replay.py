@@ -1,9 +1,13 @@
 from dataclasses import replace
+from datetime import datetime, timedelta
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, call, patch
+
+import cv2
+import numpy as np
 
 from hunt.diagnostics import HuntLog
 from hunt.runtime import Controller
@@ -654,13 +658,16 @@ class Replay(unittest.TestCase):
         log = self.path.parent / "hunt.jsonl"
         self.controller.diagnostics = HuntLog(log)
         self.addCleanup(self.controller.diagnostics.close)
-        self.controller.update(Reading(scene, {"exit": (30, 30)}, "arena", exit_from_video=True))
+        image = np.full((12, 8, 3), 29, np.uint8)
+        self.controller.update(Reading(scene, {"exit": (30, 30)}, "arena", exit_from_video=True, exit_image=image))
         refresh = Mock(side_effect=AssertionError("unexpected native capture"))
         with patch("hunt.runtime.time", return_value=103.5):
             self.controller.step(refresh, self.tap, lambda: True, refresh_exit=refresh)
         self.assertEqual(self.clicks, [(30, 30)])
         entry = json.loads(log.read_text(encoding="utf-8"))
         self.assertEqual(entry["复核画面"], "视频")
+        saved = cv2.imdecode(np.frombuffer((log.parent / entry["截图"]).read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        np.testing.assert_array_equal(saved, image)
 
     def test_timed_native_exit_can_recheck_without_another_balance_ocr(self):
         self.in_200(room_cap=3000, auto_balance=253100, auto_started_at=100, auto_balance_step=100)
@@ -968,6 +975,80 @@ class Replay(unittest.TestCase):
         self.assertEqual((self.session.spent, self.session.room_spent), (1600, 1400))
         self.assertEqual(self.clicks, [(20, 20)])
 
+    def test_last_shot_after_lock_ends_cannot_fund_another_lock(self):
+        self.in_200(budget=1100, auto_balance=90000)
+        inactive = replace(READY_200, coins=89400, locks=3)
+        self.feed(inactive, buttons={})
+        self.reload()
+        self.feed(inactive)
+        self.assertEqual(self.clicks, [(30, 30)])
+        for _ in range(2):
+            self.feed(replace(inactive, coins=89200), buttons={})
+        self.assertEqual((self.session.spent, self.session.room_spent), (800, 800))
+        self.reload()
+        self.feed(replace(LOBBY, coins=89200), buttons={})
+        self.assertEqual((self.session.spent, self.session.last_room_debit), (800, 800))
+        self.assertIsNone(self.session.auto_balance)
+
+    def test_unreadable_or_inconsistent_balance_cannot_replace_a_finished_lock_baseline(self):
+        for coins in (None, 89500, 89600):
+            with self.subTest(coins=coins):
+                self.clicks.clear()
+                self.in_200(auto_balance=90000)
+                inactive = replace(READY_200, coins=89400)
+                self.feed(inactive, buttons={})
+                self.feed(replace(inactive, coins=coins))
+                self.assertNotIn((20, 20), self.clicks)
+                self.feed(replace(LOBBY, coins=89000), buttons={})
+                self.assertEqual(self.session.last_room_debit, 1000)
+
+    def test_cancelled_second_lock_keeps_the_previous_locks_final_debit(self):
+        self.in_200(auto_balance=90000)
+        inactive = replace(READY_200, coins=89400)
+        self.feed(inactive, buttons={})
+        cancelled = Mock(return_value=False)
+        self.feed(inactive, tap=cancelled)
+        cancelled.assert_called_once()
+        self.reload()
+        self.feed(replace(LOBBY, coins=89200), buttons={})
+        self.assertEqual(self.session.last_room_debit, 800)
+
+    def test_new_round_in_same_room_after_the_final_debit_was_confirmed(self):
+        self.in_200(auto_balance=90000)
+        worker = Worker(Mock(), self.path.parent)
+        worker.controller = self.controller
+        inactive = replace(READY_200, coins=89400)
+
+        def reset(scene):
+            return worker.begin_session(object(), 5000, 5, True, self.session.device,
+                                        Reading(scene, {}, "arena"), activate=False)
+
+        self.feed(inactive, buttons={})
+        self.assertIn("待确认", reset(inactive))
+        final = replace(inactive, coins=89200)
+        self.feed(final, buttons={})
+        self.assertIsNone(reset(final))
+        self.reload()
+        self.assertEqual((self.session.spent, self.session.room_spent), (0, 800))
+
+    def test_native_inactive_lock_is_rechecked_while_exit_video_is_available(self):
+        self.in_200(auto_balance=90000, auto_started_at=100)
+        worker = Worker(Mock(), self.path.parent)
+        worker.controller = self.controller
+        worker.allowed = Mock(return_value=True)
+        active = Reading(replace(ROOM_200, reticle_mode=True), {}, "arena")
+        inactive = replace(active, scene=replace(active.scene, lock_active=False))
+        self.controller.update(active)
+        watch = worker.portrait_watch = Mock(error=None)
+        watch.video.error = None
+        watch.consume_exit.return_value = (10., 1, active)
+        watch.exit_prepared = (10., active, ())
+        self.assertEqual(worker.next_reading(worker.device), (active, True))
+        watch.exit_prepared = (11., inactive, ())
+        worker.reading = Mock(return_value=(inactive, True))
+        self.assertEqual(worker.next_reading(worker.device), (inactive, True))
+        worker.reading.assert_called_once_with(worker.device)
+
     def test_timed_out_lock_leaves_room_without_retrying_lock(self):
         self.in_200()
         with patch("hunt.runtime.time", return_value=100):
@@ -1103,6 +1184,49 @@ class Replay(unittest.TestCase):
         entry = json.loads(log_path.read_text(encoding="utf-8"))
         self.assertEqual((entry["总预算"], entry["累计已扣"], entry["总预算剩余"], entry["总预算退场预留"],
                           entry["锁定库存"]), (20000, 19200, 800, 2600, 12))
+
+    def test_exit_capture_rotation_keeps_save_order_across_clock_rollback_and_restart(self):
+        folder = self.path.parent / "hunt-exits"
+        folder.mkdir()
+        start = datetime(2026, 11, 19, 14)
+        legacy = []
+        for index in range(40):
+            stamp = (start + timedelta(seconds=index)).strftime("%Y%m%d-%H%M%S-%f")
+            path = folder / f"exit-{stamp}.png"
+            path.touch()
+            legacy.append(path)
+        log_path = self.path.parent / "hunt.jsonl"
+        reading = Reading(ROOM_200, {}, exit_image=np.zeros((2, 3, 3), np.uint8))
+        with patch("hunt.diagnostics.datetime") as clock:
+            for index in range(42):
+                clock.now.return_value = start - timedelta(hours=index // 2 + 1)
+                log = HuntLog(log_path)
+                try:
+                    log.record_exit(self.session, reading)
+                finally:
+                    log.close()
+                recent = [self.path.parent / json.loads(line)["截图"]
+                          for line in log_path.read_text(encoding="utf-8").splitlines()]
+                expected = (legacy + recent)[-40:]
+                self.assertEqual(set(folder.glob("*.png")), set(expected))
+                self.assertEqual(len(set(expected)), 40)
+
+    def test_failed_exit_capture_removes_its_temporary_file_and_can_retry(self):
+        log = HuntLog(self.path.parent / "hunt.jsonl")
+        self.addCleanup(log.close)
+        folder = self.path.parent / "hunt-exits"
+        reading = Reading(ROOM_200, {}, exit_image=np.zeros((2, 3, 3), np.uint8))
+        log.record_exit(self.session, reading)
+        original, = folder.iterdir()
+        content = original.read_bytes()
+        for operation in ("fsync", "replace"):
+            with self.subTest(operation=operation), patch("toolbox.local.os." + operation, side_effect=OSError):
+                log.record_exit(self.session, reading)
+                self.assertEqual(json.loads(log.path.read_text(encoding="utf-8").splitlines()[-1])["截图"], "保存失败")
+                self.assertEqual(list(folder.iterdir()), [original])
+                self.assertEqual(original.read_bytes(), content)
+        log.record_exit(self.session, reading)
+        self.assertEqual(len(list(folder.glob("*.png"))), 2)
 
     def test_transport_failure_does_not_resend_uncertain_lock(self):
         self.in_200()
