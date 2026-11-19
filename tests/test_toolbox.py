@@ -101,6 +101,14 @@ class HomeNavigationTests(unittest.TestCase):
         device.tap.assert_not_called()
 
 class Switching(unittest.TestCase):
+    def test_hunt_shows_applied_total_and_room_limits(self):
+        mode = ModeRuntime.__new__(ModeRuntime)
+        mode.mode = "hunt"
+        for budget, expected in ((None, "无上限"), (60000, "60,000")):
+            mode.runtime = Mock(status=HuntStatus("", spent=51000, room=200, room_spent=600,
+                                                  budget=budget, resumable=True))
+            self.assertEqual(mode.status().counts, f"累计 51,000 / {expected} · 本房 600 / 5,000")
+
     def test_hunt_shows_previous_exit_under_current_status_in_the_next_room(self):
         mode = ModeRuntime.__new__(ModeRuntime)
         mode.mode = "hunt"
@@ -296,6 +304,35 @@ class InputSafety(unittest.TestCase):
 
 
 class Migration(unittest.TestCase):
+    def test_hunt_unlimited_setting_round_trips_and_only_skips_total_input(self):
+        with TemporaryDirectory() as folder:
+            data = Path(folder)
+            app = App.__new__(App)
+            app.data, app.settings_ready = data, True
+            app.settings, _ = load_settings(data, data)
+            app.tabs = Mock()
+            app.tab_modes = {app.tabs.select.return_value: "hunt"}
+            fields = {key: Mock() for key in ("budget", "room_cap", "stock", "unlimited")}
+            app.inputs = {"hunt": fields}
+            fields["budget"].get.return_value = "25000"
+            fields["room_cap"].get.return_value = "3000"
+            fields["stock"].get.return_value = "5"
+            fields["unlimited"].get.return_value = False
+            self.assertEqual(app.settings["hunt"]["budget"], 20000)
+            self.assertEqual(app.values()["budget"], 25000)
+            fields["unlimited"].get.return_value = True
+            fields["budget"].get.return_value = ""
+            app.save()
+            saved, _ = load_settings(data, data)
+            self.assertEqual(saved["hunt"], {"budget": None, "room_cap": 3000, "stock": 5})
+            fields["room_cap"].get.return_value = "0"
+            with self.assertRaises(ValueError):
+                app.values()
+            fields["room_cap"].get.return_value = "3000"
+            fields["unlimited"].get.return_value = False
+            with self.assertRaisesRegex(ValueError, "总预算"):
+                app.values()
+
     def test_imports_settings_and_paid_reservation_once(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

@@ -27,9 +27,9 @@ class HuntLog(LocalLog):
             "倍率": scene.multiplier,
             "锁定库存": scene.locks,
             "游戏余额": scene.coins if scene.coins is not None else scene.coins_quantized,
-            "总预算": session.budget,
+            "总预算": session.budget if session.budget is not None else "无上限",
             "累计已扣": session.spent,
-            "总预算剩余": session.budget - session.spent,
+            "总预算剩余": session.remaining_budget,
             "单房额度": session.room_cap,
             "本房已扣": session.room_spent,
             "场上有萨满": scene.shaman,
@@ -37,13 +37,15 @@ class HuntLog(LocalLog):
         }
         if scene.auto_stop_margin is not None:
             fields["单房退场预留"] = scene.auto_stop_margin
-            fields["总预算退场预留"] = scene.auto_total_margin or scene.auto_stop_margin
+            if session.budget is not None:
+                fields["总预算退场预留"] = scene.auto_total_margin or scene.auto_stop_margin
         if session.auto_balance is not None:
             fields["最近确认余额"] = session.auto_balance
             estimate = session.outstanding_timed_spend(scene, time())
             if estimate is not None:
                 fields["预计未入账扣费"] = estimate
-                fields["扣除预估后总预算剩余"] = session.budget - session.spent - estimate
+                if session.budget is not None:
+                    fields["扣除预估后总预算剩余"] = session.remaining_budget - estimate
         fields.update(details)
         self.write(event, **{key: value for key, value in fields.items() if value is not None})
 

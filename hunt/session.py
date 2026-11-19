@@ -70,7 +70,7 @@ class Pending:
 @dataclass
 class Session:
     device: str
-    budget: int = DEFAULT_BUDGET
+    budget: int | None = DEFAULT_BUDGET
     stock_goal: int = DEFAULT_STOCK
     spent: int = 0
     room_spent: int = 0
@@ -98,6 +98,10 @@ class Session:
     last_exit_reason: str | None = None
     last_room_debit: int | None = None
     lock_end_balance: int | None = None
+
+    @property
+    def remaining_budget(self):
+        return None if self.budget is None else self.budget - self.spent
 
     @property
     def auto_firing(self):
@@ -294,6 +298,7 @@ class Session:
             return None, "已识别围猎奖励页，等待手动关闭"
         no_shaman = scene.shaman is False and not scene.lock_on_shaman and scene.other_shaman is not True
         room_remaining = self.room_cap - self.room_spent
+        budget_left = self.remaining_budget
         if self.auto_balance is not None and scene.screen == "lobby":
             return None, RecognitionWait("等待完整余额确认锁定的最后扣费")
         if self.auto_firing:
@@ -309,11 +314,11 @@ class Session:
                 total_margin = scene.auto_total_margin or scene.auto_stop_margin
                 if total_margin is None:
                     return "exit", "缺少自动开火的退场预留，保护退场"
-                budget_left = self.budget - self.spent
                 balance_left = self.auto_balance - (self.auto_balance_step - 1)
-                if min(budget_left, balance_left) - (outstanding or 0) <= total_margin:
-                    if budget_left <= balance_left:
-                        return "exit", "总预算剩余达到退场预留"
+                required = total_margin + (outstanding or 0)
+                if budget_left is not None and budget_left <= min(balance_left, required):
+                    return "exit", "总预算剩余达到退场预留"
+                if balance_left <= required:
                     return "exit", "游戏余额达到退场预留"
                 estimated_room_left = room_remaining - (outstanding or 0)
                 if estimated_room_left <= scene.auto_stop_margin:
@@ -364,7 +369,7 @@ class Session:
                 self.target = 1
             elif scene.locks is not None and scene.locks >= self.stock_goal:
                 self.target = 200
-            if self.target == 200 and self.spent >= self.budget:
+            if self.target == 200 and budget_left is not None and budget_left <= 0:
                 return None, "本轮总预算已用完"
             if self.target == 200 and scene.room_200_locked:
                 return None, "锁定库存已达目标，等待 200 倍场解锁"
@@ -383,7 +388,7 @@ class Session:
                 self.target = 1
             reason = self.shaman_exit_reason() if self.rotate else "本房消耗已到退场额度，场上无萨满"
             return "exit", reason
-        if self.room == 200 and self.spent >= self.budget:
+        if self.room == 200 and budget_left is not None and budget_left <= 0:
             return None, "本轮总预算已用完"
         if scene.locks is None:
             return None, RecognitionWait("等待读取锁定库存")
@@ -434,7 +439,8 @@ class Session:
         if balance is None or scene.auto_stop_margin is None:
             return RecognitionWait("等待核验金猎币读数和自动开火退场余量")
         total_margin = scene.auto_total_margin or scene.auto_stop_margin
-        if self.budget - self.spent - pending_debit <= total_margin:
+        budget_left = self.remaining_budget
+        if budget_left is not None and budget_left - pending_debit <= total_margin:
             return TOTAL_BUDGET_BLOCK
         if self.room_cap - self.room_spent - pending_debit <= scene.auto_stop_margin:
             return "本房预算不足以开启自动开火"
@@ -501,8 +507,9 @@ class Ledger:
             data["pending"] = Pending(**data["pending"])
         session = Session(**data)
         if (not isinstance(session.device, str) or not session.device
+                or session.budget is not None and (type(session.budget) is not int or session.budget < 0)
                 or any(type(value) is not int or value < 0 for value in
-                       (session.budget, session.stock_goal, session.spent, session.room_spent, session.auto_start_spent))
+                       (session.stock_goal, session.spent, session.room_spent, session.auto_start_spent))
                 or session.room not in {None, 1, 200} or session.target not in {1, 200}
                 or type(session.room_cap) is not int or session.room_cap < 200
                 or session.auto_balance is not None and

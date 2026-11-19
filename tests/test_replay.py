@@ -959,6 +959,56 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.clicks, [(20, 20), (30, 30)])
         self.assertEqual(self.session.spent, 600)
 
+    def test_unlimited_budget_enters_and_locks_after_passing_old_budget(self):
+        self.in_200(budget=None, spent=50000, room_cap=5000)
+        self.assertEqual(self.session.decision(replace(LOBBY, multiplier=200))[0], "enter_200")
+        self.feed(READY_200)
+        self.assertEqual(self.clicks, [(20, 20)])
+        self.reload()
+        self.assertIsNone(self.session.budget)
+        self.feed(replace(ROOM_200, coins=89400, locks=3))
+        self.assertEqual((self.session.spent, self.session.room_spent), (50600, 600))
+        self.assertEqual(self.clicks, [(20, 20)])
+        self.assertIn("本房预算", self.session.lock_block(READY_200, pending_debit=4000))
+        self.assertIn("余额不足", self.session.lock_block(replace(READY_200, coins=400)))
+
+    def test_unlimited_firing_exits_for_room_or_wallet_and_logs_actual_spend(self):
+        scene = replace(ROOM_200, other_shaman=True, reticle_mode=True,
+                        auto_spend_rate=600, auto_stop_margin=500, auto_total_margin=2600)
+        self.in_200(budget=None, spent=50000, auto_start_spent=50000, auto_started_at=100,
+                    auto_balance=90000, room_cap=5000)
+        self.assertEqual(self.session.decision(scene, 108.1), ("exit", "已到单房预算保护额度，退出 200 倍场"))
+        self.session.auto_balance = 3200
+        scene = replace(scene, coins=3200)
+        self.assertEqual(self.session.decision(scene, 101), ("exit", "游戏余额达到退场预留"))
+        self.assertIsNone(self.session.decision(scene, 100)[0])
+        log = HuntLog(self.path.parent / "hunt.jsonl")
+        self.addCleanup(log.close)
+        with patch("hunt.diagnostics.time", return_value=101):
+            log.record("退场指令已发送", self.session, scene)
+        event = json.loads(log.path.read_text(encoding="utf-8"))
+        self.assertEqual((event["总预算"], event["累计已扣"], event["预计未入账扣费"]), ("无上限", 50000, 600))
+        self.assertNotIn("总预算剩余", event)
+        self.assertNotIn("扣除预估后总预算剩余", event)
+
+    def test_resume_switches_budget_without_clearing_debits_or_reservations(self):
+        pending = Pending("shot", 90000, 200)
+        self.in_200(budget=20000, spent=18000, room_spent=800, pending=pending)
+        worker = Worker(Mock(), self.path.parent)
+        worker.controller = self.controller
+        reading = Reading(ROOM_200, {}, "arena")
+
+        def resume(budget):
+            return worker.begin_session(object(), budget, 5, False, self.session.device, reading)
+
+        self.assertIsNone(resume(None))
+        self.assertIsNone(Ledger(self.path).load().budget)
+        self.assertIn("已预留", resume(18199))
+        self.assertIsNone(self.session.budget)
+        self.assertIsNone(resume(18200))
+        saved = Ledger(self.path).load()
+        self.assertEqual((saved.budget, saved.spent, saved.room_spent, saved.pending), (18200, 18000, 800, pending))
+
     def test_disconnect_reopen_and_delayed_debit_count_exactly_once(self):
         self.in_200(room_spent=800, spent=1000)
         self.feed(READY_200)

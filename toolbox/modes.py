@@ -176,7 +176,10 @@ class ModeRuntime:
                           f"已确认申请 {status.count} 次", status.frame, runtime.enabled.is_set())
         scene = status.scene
         cap = f" / {status.room_cap:,}" if status.room == 200 else ""
-        counts = f"累计 {status.spent:,} · 本房 {status.room_spent:,}{cap}"
+        counts = f"累计 {status.spent:,}"
+        if status.resumable:
+            counts += " / 无上限" if status.budget is None else f" / {status.budget:,}"
+        counts += f" · 本房 {status.room_spent:,}{cap}"
         if status.reserved:
             counts += f" · 待确认 {status.reserved:,}"
         multiplier = f"{scene.multiplier} 倍" if scene.multiplier else "倍率待识别"

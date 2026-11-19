@@ -68,7 +68,7 @@ def setting_values(group, source):
         elif key == "continuous":
             if type(value) is bool:
                 result[key] = value
-        elif key == "budget" and group == "ruins" and value is None:
+        elif key == "budget" and value is None:
             result[key] = None
         elif type(value) in {str, int}:
             try:

@@ -136,7 +136,18 @@ class App:
             value = DEFAULTS[mode][key] if values[key] is None else values[key]
             inputs[key] = variable = tk.StringVar(value=str(value))
             ttk.Label(tab, text=label).grid(row=row, column=0, sticky="w", pady=3)
-            ttk.Entry(tab, textvariable=variable, width=12).grid(row=row, column=1, padx=10)
+            entry = ttk.Entry(tab, textvariable=variable, width=12)
+            entry.grid(row=row, column=1, padx=10)
+            if mode == "hunt" and key == "budget":
+                budget_entry = entry
+                inputs["unlimited"] = unlimited = tk.BooleanVar(value=values[key] is None)
+
+                def toggle_budget():
+                    budget_entry.state(["disabled"] if unlimited.get() else ["!disabled"])
+
+                ttk.Checkbutton(tab, text="总预算无上限", variable=unlimited, command=toggle_budget).grid(
+                    row=row, column=2, sticky="w")
+                toggle_budget()
         if mode == "fish":
             inputs["continuous"] = variable = tk.BooleanVar(value=values["continuous"])
             ttk.Checkbutton(tab, text="持续钓鱼", variable=variable).grid(
@@ -157,7 +168,7 @@ class App:
         widgets = self.inputs[mode]
         values = {}
         for key, label in FIELDS[mode]:
-            if key == "budget" and mode == "ruins" and widgets["unlimited"].get():
+            if key == "budget" and widgets["unlimited"].get():
                 values[key] = None
                 continue
             try:

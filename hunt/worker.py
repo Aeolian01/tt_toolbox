@@ -42,6 +42,7 @@ class Status:
     room_cap: int = ROOM_CAP
     last_exit_reason: str | None = None
     last_room_debit: int | None = None
+    budget: int | None = None
 
 
 class ScoreMonitor:
@@ -466,7 +467,7 @@ class Worker:
             if scene.screen == "arena" and scene.multiplier == 200 and scene.lock_active is True:
                 return "本轮累计尚未清零。游戏仍有开启的锁定效果，请先退场或等效果结束。"
         reserved = previous.pending.reserved if previous and previous.pending else 0
-        if previous and not new and budget < previous.spent + reserved:
+        if previous and not new and budget is not None and budget < previous.spent + reserved:
             return "总预算不能低于已扣费和已预留金额"
         if new:
             if same_device and scene.screen == "arena" and previous.room == scene.multiplier and not previous.lobby_seen:
@@ -695,10 +696,10 @@ class Worker:
         session = self.controller.session if self.controller else None
         if self.diagnostics and session:
             self.diagnostics.wait(session, scene, reason)
-        if session and reason == TOTAL_BUDGET_BLOCK:
+        if session and session.budget is not None and reason == TOTAL_BUDGET_BLOCK:
             margin = scene.auto_total_margin or scene.auto_stop_margin
             if margin is not None:
-                reason += f"（剩余 {session.budget - session.spent:,}，需高于退场预留 {margin:,} 金猎币）"
+                reason += f"（剩余 {session.remaining_budget:,}，需高于退场预留 {margin:,} 金猎币）"
         self.status = Status(
             reason, scene, self.image, self.allowed(), session is not None,
             session.spent if session else 0,
@@ -708,6 +709,7 @@ class Worker:
             session.room_cap if session else ROOM_CAP,
             session.last_exit_reason if session else None,
             session.last_room_debit if session else None,
+            session.budget if session else None,
         )
 
     def run(self):
