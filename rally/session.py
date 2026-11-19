@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 
 from toolbox.recognition import RecognitionWait
 from .diagnostics import no_log
-from .vision import DETAILS, RESULT_DIALOGS, Invite, Scene
+from .vision import DETAILS, RESULT_DIALOGS, DetailKey, Invite, Scene
 
 NAVIGATION_DESTINATIONS = {
     "open_gold": {"map", "chat", "chat_channels"}, "open_chat": {"chat", "chat_channels"},
@@ -27,8 +27,9 @@ class Action:
     swipe_to: tuple[int, int] | None = None
     viewport: tuple[tuple[str, int], ...] | None = None
     list_buttons: tuple[tuple[Invite, ...], frozenset[str]] | None = None
-    detail_key: str | None = None
+    detail_key: DetailKey | None = None
     retry: bool = False
+    invite_key: str | None = None
 
     @property
     def submits(self):
@@ -39,8 +40,9 @@ class Action:
         return (scene.kind == self.source and (self.invite is None or self.invite in scene.invites)
                 and (self.viewport is None or self.viewport == scene.viewport)
                 and (self.list_buttons is None or self.list_buttons == (scene.invites, scene.uncertain))
-                and (self.kind != "apply" or self.detail_key is not None and self.detail_key == scene.detail_key)
-                and (self.kind not in {"open_gold", "open_chat", "apply"} or self.point == scene.action_point)
+                and (self.kind != "apply" or scene.matches_detail(self.detail_key)
+                     and scene.confirms_participate_at(self.point))
+                and (self.kind not in {"open_gold", "open_chat"} or self.point == scene.action_point)
                 and (self.kind != "switch_faction" or self.point == scene.faction_channel)
                 and (self.kind != "scroll_channels" or scene.faction_channel is None)
                 and (self.kind not in {"back", "close_list", "uncover_result"} or self.point == scene.close)
@@ -120,10 +122,13 @@ class Session:
     def retry_submission(self, pending, scene):
         if pending.retry:
             return None
-        if pending.kind == "apply" and pending.detail_key and scene.action_point is not None:
-            retry = replace(pending, point=scene.action_point, retry=True)
-            if retry.valid_for(scene):
-                return retry
+        if pending.kind == "apply":
+            if pending.invite_key != self.target:
+                return None
+            if scene.action_point is not None:
+                retry = replace(pending, point=scene.action_point, retry=True)
+                if retry.valid_for(scene):
+                    return retry
         if scene.kind == "list" and self.target not in scene.applied and self.target not in scene.uncertain:
             for invite in scene.invites:
                 if invite.key == self.target and invite.can_submit:
@@ -284,11 +289,14 @@ class Session:
             if state == "eligible" and self.target is not None and self.target not in self.skipped:
                 if scene.action_point is None:
                     return None, RecognitionWait("等待确认参与按钮的位置。")
-                if scene.detail_key is None:
+                if (scene.detail_key is None or self.target_detail_key is not None
+                        and self.target_detail_key.level is not None and scene.detail_key.level is None):
                     return None, RecognitionWait("等待确认当前总攻场次。")
-                if self.target_detail_key in (None, scene.detail_key):
+                if self.target_detail_key is None:
                     self.target_detail_key = scene.detail_key
-                    return Action("apply", state, scene.action_point, detail_key=scene.detail_key), "申请参与总攻。"
+                if scene.matches_detail(self.target_detail_key):
+                    return Action("apply", state, scene.action_point, detail_key=self.target_detail_key,
+                                  invite_key=self.target), "申请参与总攻。"
                 self.target = None
             if self.target is not None and self.target not in self.skipped:
                 if state == "detail" and now - self.sent_at < 7:

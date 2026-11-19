@@ -21,6 +21,7 @@ FACTION_TITLE = re.compile(r"[红蓝黄绿紫橙青黑白粉灰棕]色方")
 CHANNEL_LIST = (16, 130, 78, 646)
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "rally"
 DETAILS = frozenset(("detail", "eligible", "applied"))
+MEMBER_LABEL_WIDTH = 80
 APPLIED_LABELS = frozenset(("申请中", "已申请", "已加入", "已参加", "已参与", "已确认"))
 LIST_APPLY_LABELS = frozenset(("参与", "申请", "申请参与"))
 LIST_LABELS = LIST_APPLY_LABELS | {"查看", "查看详情", "详情"}
@@ -58,6 +59,25 @@ class Invite:
 
 
 @dataclass(frozen=True)
+class DetailKey:
+    member_name: bytes
+    level: int | None = None
+
+    def matches(self, other):
+        if other is None:
+            return False
+        if self.level is not None and (other.level is None
+                or (self.level ^ other.level).bit_count() > .12 * (self.level | other.level).bit_count()):
+            return False
+        if self.member_name == other.member_name:
+            return True
+        expected = np.frombuffer(self.member_name, np.uint8).reshape(-1, MEMBER_LABEL_WIDTH)
+        current = np.frombuffer(other.member_name, np.uint8).reshape(-1, MEMBER_LABEL_WIDTH)
+        nearby = cv2.copyMakeBorder(current, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=0)
+        return cv2.matchTemplate(nearby, expected, cv2.TM_CCORR_NORMED).max() >= .94
+
+
+@dataclass(frozen=True)
 class Scene:
     kind: str
     invites: tuple[Invite, ...] = ()
@@ -70,8 +90,25 @@ class Scene:
     detail_reason: str = field(default="", compare=False)
     faction_channel: tuple[int, int] | None = None
     confirm_text: tuple[int, int, int, int] | None = field(default=None, compare=False)
-    detail_key: str | None = field(default=None, compare=False)
+    detail_key: DetailKey | None = field(default=None, compare=False)
     action_point: tuple[int, int] | None = None
+    participate_box: tuple[int, int, int, int] | None = field(default=None, compare=False)
+
+    def matches_detail(self, key):
+        return key is not None and key.matches(self.detail_key)
+
+    def confirms_participate_at(self, point):
+        return (self.kind == "eligible" and point is not None and self.participate_box is not None
+                and point_in_box(point, self.participate_box))
+
+    def stable_after(self, previous):
+        if previous is None:
+            return False
+        if self.kind == previous.kind == "eligible":
+            same = self.matches_detail(previous.detail_key) or (self.detail_key is None and previous.detail_key is None)
+            return same and self.confirms_participate_at(previous.action_point)
+        return self == previous or (previous.kind == self.kind and previous.close is not None
+                                    and self.confirms_result_at(previous.close))
 
     def confirms_result_at(self, point):
         return self.kind in RESULT_DIALOGS and (
@@ -206,8 +243,8 @@ class Detector:
         close = self.list_anchor(gray, "list-close")
         if close and (title := self.list_anchor(gray, "list-title")):
             return self.rally_list(frame, gray, title[1] + 16, close, pending_list_key)
-        if back := self.detail_back(gray):
-            return self.detail(frame, gray, back)
+        if anchors := self.detail_anchors(gray):
+            return self.detail(frame, gray, *anchors)
         if self.score(gray, "chat-emoji") >= .86:
             if self.is_faction_chat(frame, gray):
                 unavailable = []
@@ -222,10 +259,10 @@ class Detector:
             return Scene("home", action_point=gold)
         return Scene("unknown")
 
-    def detail_back(self, gray):
+    def detail_anchors(self, gray):
         back = self.anchor(gray, "detail-back", .86)
         if back and (roster := self.anchor(gray, "detail-roster", .86)) and 195 <= back[1] - roster[1] <= 425:
-            return back
+            return back, roster
         return None
 
     def is_faction_chat(self, frame, gray):
@@ -319,8 +356,8 @@ class Detector:
             return Scene("result_wait")
         confirm = self.result_confirmation_text(frame, title_x, rank_y)
         if confirm is None:
-            if back := self.detail_back(gray):
-                return Scene("result_covered", close=back)
+            if anchors := self.detail_anchors(gray):
+                return Scene("result_covered", close=anchors[0])
             return Scene("result_wait")
         return Scene("battle_result", close=self.center(confirm), confirm_text=confirm)
 
@@ -430,17 +467,36 @@ class Detector:
         return Scene("list", tuple(invites), frozenset(applied), close, tuple(viewport),
                      frozenset(uncertain), ignored=tuple(ignored))
 
-    def detail(self, frame, gray, back):
+    def detail_identity(self, frame, gray, roster):
+        # In the normalized squad panel the first member's name is below the
+        # roster heading. Exclude the map, countdown and other members' slots.
+        left = max(0, roster[0] - self.templates["detail-roster"].shape[1] // 2)
+        y = roster[1]
+        label = gray[y+95:y+117, left:left+MEMBER_LABEL_WIDTH]
+        ink = cv2.inRange(label, 0, 105)
+        if not .045 <= cv2.countNonZero(ink) / ink.size <= .62 or np.mean(label > 185) < .18:
+            return None
+        # The white level digits on the left badge are independent of the timer.
+        badge = button_ink(frame[y-49:y-20, left+4:left+56])
+        x, top, w, h = cv2.boundingRect(badge)
+        level = None
+        if 4 <= w <= 36 and 8 <= h <= 22:
+            digits = cv2.resize(badge[top:top+h, x:x+w], (24, 14), interpolation=cv2.INTER_AREA)
+            level = int.from_bytes(np.packbits(digits >= 100).tobytes(), "big")
+        return DetailKey(ink.tobytes(), level)
+
+    def detail(self, frame, gray, back, roster):
         left, top = max(66, back[0] + 25), back[1] - 34
         footer = (left, top, frame.shape[1], min(frame.shape[0], back[1] + 36))
         mask = green_mask(crop(frame, footer))
         _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
         green = [(x, y, w, h) for x, y, w, h, area in stats[1:]
                  if w >= 100 and h >= 18 and area >= .48 * w * h]
-        point = None
+        point = box = None
         if len(green) == 1:
             x, y, w, h = green[0]
             point = (left + x + w // 2, top + y + h // 2)
+            box = (left + x, top + y, left + x + w, top + y + h)
             button = crop(frame, (left, max(top, top + y - 6), footer[2], top + y + h + 6))
         else:
             if self.anchor(gray, "detail-applied", .85, footer):
@@ -452,11 +508,30 @@ class Detector:
                     and self.anchor(gray, "detail-participate", .67, footer) is not None
                     and self.matches_participate(button))
         status = button_status(texts, template)
+        if status == "detail" and box is not None:
+            # A stray mark outside the green button can look like a single digit.
+            # Re-read the entire button, including any fee suffix or currency text.
+            labels = set(button_labels(texts)) - {""}
+            if "参与" in labels and len(labels) == 2 and any(re.fullmatch(r"\d", label) for label in labels):
+                inner = crop(frame, box)
+                mask = green_mask(inner)
+                outlines, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                outline = max(outlines, key=cv2.contourArea)
+                inside = cv2.drawContours(np.zeros_like(mask), [outline], -1, 255, cv2.FILLED)
+                inner = cv2.bitwise_and(inner, inner, mask=inside)
+                if self.matches_participate(inner):
+                    texts = read_texts(self.ocr, button_ocr_crops(inner))
+                    status = button_status(texts, False)
         kind = status if status != "eligible" or point is not None else "detail"
-        header = button_ink(crop(frame, (8, 54, 424, 300)))
-        key = blake2s(header.tobytes(), digest_size=8).hexdigest() if cv2.countNonZero(header) else None
+        key = self.detail_identity(frame, gray, roster) if kind == "eligible" else None
+        if kind == "eligible":
+            # Stay inside the rounded button even if its edge shifts on the fresh frame.
+            left, top, right, bottom = box
+            inset = (bottom - top) // 4
+            box = left + inset, top + inset, right - inset, bottom - inset
         return Scene(kind, close=back, detail_reason=button_skip_reason(texts) if kind == "detail" else "",
-                     detail_key=key, action_point=point if kind == "eligible" else None)
+                     detail_key=key, action_point=point if kind == "eligible" else None,
+                     participate_box=box if kind == "eligible" else None)
 
     def chat_unavailable_reasons(self, frame, rows):
         buttons = [crop(frame, (150, y + 75, 373, y + 105)) for _, y in rows]

@@ -124,8 +124,7 @@ class Runtime:
         checked = False
         reason = "输入已取消"
         width, height = size
-        target = action.invite.key if action.invite is not None else (
-            self.session.target if action.submits else None)
+        target = action.invite.key if action.invite is not None else action.invite_key
 
         def scale(point):
             x, y = point
@@ -134,6 +133,9 @@ class Runtime:
         def guard():
             nonlocal checked, reason
             if self.live():
+                if action.kind == "apply" and (action.invite_key is None or action.invite_key != self.session.target):
+                    reason = "选中的总攻邀请已变化"
+                    return False
                 reason = "游戏不在前台"
                 if self.device.foreground():
                     reason = "点击前画面复核失败"
@@ -189,9 +191,7 @@ class Runtime:
                 self.log(event, 像素=self.screen_size, 页面=scene.kind)
                 self.last_error = None
                 self.connected = True
-            stable = scene == previous or (
-                previous is not None and previous.kind == scene.kind and previous.close is not None
-                and scene.confirms_result_at(previous.close))
+            stable = scene.stable_after(previous)
             previous = scene
             message = "已连接，按 F8 开始。"
             issue = None

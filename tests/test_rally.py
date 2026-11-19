@@ -7,7 +7,7 @@ import numpy as np
 
 from rally.runtime import Runtime
 from rally.session import Action, Session
-from rally.vision import ASSETS, FACTION_HEADER, Detector, Invite, Scene, button_status
+from rally.vision import ASSETS, FACTION_HEADER, DetailKey, Detector, Invite, Scene, button_status
 from toolbox.android import PACKAGE
 
 
@@ -17,7 +17,13 @@ APPLIED = Scene("applied", close=(33, 915))
 
 
 def eligible_detail(detail_key="selected"):
-    return Scene("eligible", close=(33, 915), action_point=(247, 913), detail_key=detail_key)
+    key = None
+    if detail_key is not None:
+        ink = np.zeros((22, 80), np.uint8)
+        cv2.putText(ink, detail_key, (3, 17), cv2.FONT_HERSHEY_SIMPLEX, .6, 255, 2)
+        key = DetailKey(ink.tobytes())
+    return Scene("eligible", close=(33, 915), action_point=(247, 913), detail_key=key,
+                 participate_box=(72, 894, 422, 933))
 
 
 class VisionTests(unittest.TestCase):
@@ -132,6 +138,100 @@ class VisionTests(unittest.TestCase):
         self.assertEqual((scene.kind, scene.action_point, scene.close),
                          ("eligible", (238, 841), (46, 842)))
         self.ocr.read.return_value = ["参与 50", "参与"]
+        self.assertEqual(self.detector.read(self.frame).kind, "detail")
+
+    def squad_frame(self, name="LUNA", level="11", button_x=85):
+        self.frame.fill(0)
+        self.place("detail-roster", 10, 545)
+        self.place("detail-back", 27, 822)
+        self.frame[650:678, 10:90] = 240
+        cv2.putText(self.frame, name, (15, 670), cv2.FONT_HERSHEY_SIMPLEX, .57, (20, 20, 20), 2)
+        cv2.putText(self.frame, level, (19, 531), cv2.FONT_HERSHEY_SIMPLEX, .55, (255, 255, 255), 2)
+        self.frame[819:865, button_x:button_x+160] = (35, 208, 142)
+        self.place_color("detail-participate", button_x+48, 825)
+
+    def test_selected_invite_survives_map_animation_and_button_jitter_but_not_a_different_squad(self):
+        self.ocr.read.return_value = ["参与", ""]
+        self.squad_frame()
+        original = self.detector.read(self.frame)
+        self.assertIsNotNone(original.detail_key.level)
+        session = Session()
+        open_card, _ = session.step(Scene("chat", (Invite("card", (270, 500)),)), 0)
+        session.record(open_card, 0)
+        apply, _ = session.step(original, 1)
+        device = Mock()
+        taps = []
+        def tap(point, cancelled, guard):
+            if cancelled() or not guard():
+                return False
+            taps.append(point)
+            return True
+
+        device.tap.side_effect = tap
+        device.foreground.return_value = True
+        runtime = Runtime(device, session=session)
+        runtime.enabled.set()
+        runtime.capture = Mock(return_value=self.frame)
+        for name, level, x in (("ORION", "11", 88), ("LUNA", "19", 88), ("LUNA", "11", 261)):
+            with self.subTest(name=name, level=level, x=x):
+                self.squad_frame(name, level, x)
+                changed = self.detector.read(self.frame)
+                self.assertEqual(changed.kind, "eligible")
+                self.assertFalse(changed.stable_after(original))
+                self.assertFalse(runtime.send(apply, self.detector, (432, 960)))
+                self.assertIsNone(session.pending)
+        self.squad_frame(button_x=88)
+        self.frame[60:300] = 215
+        self.frame[505:535, 165:265] = 250
+        self.frame[650:675, 120:390] = 37
+        label = self.frame[650:678, 10:90]
+        label[:] = np.roll(label, (1, 1), axis=(0, 1))
+        fresh = self.detector.read(self.frame)
+        self.assertNotEqual(original.action_point, fresh.action_point)
+        self.assertTrue(fresh.stable_after(original))
+        session.target = "another-card"
+        self.assertFalse(runtime.send(apply, self.detector, (432, 960)))
+        session.target = "card"
+        self.assertTrue(runtime.send(apply, self.detector, (432, 960)))
+        self.assertEqual(taps, [original.action_point])
+
+    def test_missing_member_evidence_cannot_authorize_apply(self):
+        self.ocr.read.return_value = ["参与", ""]
+        self.squad_frame()
+        original = self.detector.read(self.frame)
+        self.frame[650:678, 10:90] = 240
+        missing = self.detector.read(self.frame)
+        self.assertIsNone(missing.detail_key)
+        self.assertFalse(missing.stable_after(original))
+        self.assertFalse(Action("apply", "eligible", original.action_point, detail_key=original.detail_key)
+                         .valid_for(missing))
+
+    def test_temporarily_hidden_level_waits_and_recovers_for_the_same_invitation(self):
+        self.ocr.read.return_value = ["参与", ""]
+        self.squad_frame()
+        original = self.detector.read(self.frame)
+        session = Session()
+        opening, _ = session.step(Scene("chat", (Invite("card", (270, 500)),)), 0)
+        session.record(opening, 0)
+        apply, _ = session.step(original, 1)
+        self.squad_frame(level="")
+        missing = self.detector.read(self.frame)
+        self.assertIsNone(missing.detail_key.level)
+        self.assertFalse(apply.valid_for(missing))
+        self.assertIsNone(session.step(missing, 2)[0])
+        self.assertEqual(session.step(original, 3)[0], apply)
+
+    def test_detail_rereads_an_isolated_digit_only_inside_a_plain_participate_button(self):
+        for retry, expected in ((["参与", ""], "eligible"), (["参与", "7"], "detail"),
+                                (["参与", "消耗7"], "detail"), (["参与", "已满"], "detail"),
+                                (["已申请", ""], "applied")):
+            with self.subTest(retry=retry):
+                self.squad_frame()
+                self.ocr.read.side_effect = [["参与", "7"], retry]
+                self.assertEqual(self.detector.read(self.frame).kind, expected)
+        self.squad_frame()
+        cv2.putText(self.frame, "7", (208, 850), cv2.FONT_HERSHEY_SIMPLEX, .75, (255, 255, 255), 2)
+        self.ocr.read.side_effect = [["参与", "7"]]
         self.assertEqual(self.detector.read(self.frame).kind, "detail")
 
     def test_another_rally_title_uses_the_same_card_shape(self):
@@ -529,12 +629,12 @@ class SessionTests(unittest.TestCase):
     def test_submitted_detail_can_retry_only_when_identity_is_confirmed(self):
         opening, _ = self.run.step(self.chat, 0)
         self.run.record(opening, 0)
-        same = eligible_detail(detail_key="same")
+        same = eligible_detail()
         apply, _ = self.run.step(same, 1)
         self.run.record(apply, 1)
         retry, _ = self.run.step(same, 11)
         self.assertTrue(retry.retry)
-        self.assertFalse(retry.valid_for(eligible_detail(detail_key="other")))
+        self.assertFalse(retry.valid_for(eligible_detail("other")))
         self.run.record(retry, 11)
         self.assertEqual(self.run.step(APPLIED, 12)[0].kind, "back")
         self.assertEqual(self.run.count, 1)
@@ -542,9 +642,9 @@ class SessionTests(unittest.TestCase):
     def test_changed_detail_after_submit_timeout_returns_to_listener(self):
         opening, _ = self.run.step(self.chat, 0)
         self.run.record(opening, 0)
-        apply, _ = self.run.step(eligible_detail(detail_key="same"), 1)
+        apply, _ = self.run.step(eligible_detail(), 1)
         self.run.record(apply, 1)
-        back, _ = self.run.step(eligible_detail(detail_key="other"), 11)
+        back, _ = self.run.step(eligible_detail("other"), 11)
         self.assertEqual(back.kind, "back")
         self.assertEqual(self.run.count, 0)
 
@@ -657,10 +757,10 @@ class GuardTests(unittest.TestCase):
         opening, _ = runtime.session.step(chat, 0)
         runtime.session.record(opening, 0)
         self.assertIsNone(runtime.session.step(eligible_detail(detail_key=None), .5)[0])
-        selected = eligible_detail(detail_key="A")
+        selected = eligible_detail()
         apply, _ = runtime.session.step(selected, 1)
         detector = Mock()
-        for key in ("B", None):
+        for key in ("other", None):
             detector.read.return_value = eligible_detail(detail_key=key)
             self.assertFalse(runtime.send(apply, detector, (1080, 2400)))
             self.assertIsNone(runtime.session.pending)
@@ -673,9 +773,10 @@ class GuardTests(unittest.TestCase):
         chat = Scene("chat", (Invite("card", (270, 500)),))
         opening, _ = session.step(chat, 0)
         session.record(opening, 0)
-        apply, _ = session.step(eligible_detail("A"), 1)
-        self.assertEqual(apply.detail_key, "A")
-        changed = eligible_detail("B")
+        selected = eligible_detail()
+        apply, _ = session.step(selected, 1)
+        self.assertEqual(apply.detail_key, selected.detail_key)
+        changed = eligible_detail("other")
         self.assertFalse(apply.valid_for(changed))
         back, _ = session.step(changed, 2)
         self.assertEqual(back.kind, "back")
