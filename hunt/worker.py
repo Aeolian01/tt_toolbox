@@ -449,45 +449,27 @@ class Worker:
             return "仅观察 · 等待核验当前国服围猎画面和控件"
         return None
 
-    def begin_session(self, token, budget, stock, new, device_key, stable, room_cap=ROOM_CAP, *, activate=True):
+    def begin_session(self, token, budget, stock, new, device_key, room_cap=ROOM_CAP, *, activate=True):
         previous = self.controller.session
-        scene = stable.scene
-        if previous and not new and previous.device != device_key:
-            return "此记录属于另一台模拟器，请连接原模拟器继续"
-        same_device = previous is not None and previous.device == device_key
-        if new:
-            if same_device:
-                self.controller.reconcile(scene)
-                self.controller.ledger.save(previous)
-            if previous and (previous.pending or previous.auto_balance is not None
-                             and not (same_device and previous.final_debit_confirmed(scene))):
-                return "本轮累计尚未清零。上一轮还有待确认操作或扣费，请先完成结算。"
-            if scene.screen not in {"lobby", "arena"} or previous and not same_device and scene.screen != "lobby":
-                return "请在已识别的围猎大厅或原围猎房间开启新一轮。"
-            if scene.screen == "arena" and scene.multiplier == 200 and scene.lock_active is True:
-                return "本轮累计尚未清零。游戏仍有开启的锁定效果，请先退场或等效果结束。"
-        reserved = previous.pending.reserved if previous and previous.pending else 0
-        if previous and not new and budget is not None and budget < previous.spent + reserved:
-            return "总预算不能低于已扣费和已预留金额"
-        if new:
-            if same_device and scene.screen == "arena" and previous.room == scene.multiplier and not previous.lobby_seen:
-                updated = replace(previous, budget=budget, stock_goal=stock, room_cap=room_cap,
-                                  spent=0, auto_start_spent=0)
-            else:
-                updated = Session(device_key, budget, stock, room_cap=room_cap)
-                if same_device:
-                    updated.last_exit_reason = previous.last_exit_reason
-                    updated.last_room_debit = previous.last_room_debit
-        elif previous is None:
+        if new or previous is None:
             updated = Session(device_key, budget, stock, room_cap=room_cap)
         else:
+            if previous.device != device_key:
+                return "此记录属于另一台模拟器，请连接原模拟器继续"
+            reserved = previous.pending.reserved if previous.pending else 0
+            if budget is not None and budget < previous.spent + reserved:
+                return "总预算不能低于已扣费和已预留金额"
             updated = replace(previous, budget=budget, stock_goal=stock, room_cap=room_cap)
         self.controller.ledger.save(updated)
         self.controller.session = updated
         self.active = token if activate else None
+        if new:
+            self.controller.disconnected()
+            self.controller.latest_balance_at = None
+            self.farm_balance = None
         if new and self.diagnostics:
             self.diagnostics.last_wait = None
-            self.diagnostics.record("新一轮已清零", updated, scene, 上轮累计已扣=previous.spent if previous else 0)
+            self.diagnostics.record("新一轮已清零", updated, Scene(), 上轮累计已扣=previous.spent if previous else 0)
         return None
 
     def next_reading(self, device):
@@ -736,17 +718,29 @@ class Worker:
                         request = self.command.get_nowait()
                         if request[0] is self.request:
                             self.watch.reset()
-                            if not hold:
+                            if request[3] or not hold:
                                 start_request = request
                                 start_error = None
                                 self.controller.disconnected()
-                            elif not request[-1]:
-                                self.resetting = False
+                    if start_request and start_request[3]:
+                        token, budget, stock, new, room_cap, activate = start_request
+                        if token is self.request:
+                            if device_key is None:
+                                instance = self.device.instance or self.device.instance_name()
+                                device_key = f"{self.device.serial}/{instance}"
+                            self.begin_session(token, budget, stock, new, device_key, room_cap, activate=activate)
+                            ledger_hold = None
+                            hold = profile_hold
+                            self.resetting = False
+                            if not activate:
+                                start_error = "本轮记录已清零。按 F8 开始。"
+                                self.publish(start_error)
+                        start_request = None
                     if device is None:
                         device_key = f"{self.device.serial}/{self.device.instance_name()}"
                         device = self.device
                     native_probe = self.watch.probe(perf_counter())
-                    if native_probe:
+                    if native_probe or self.controller.balance_review is not None:
                         reading, foreground = self.reading(device)
                     else:
                         reading, foreground = self.next_reading(device)
@@ -771,7 +765,7 @@ class Worker:
                         navigation = self.navigator.step(self.image, self.profile.size, perf_counter(), can_navigate)
                     if (not self.allowed() and session and session.device == device_key
                             and (session.pending or session.auto_balance is not None)):
-                        self.controller.reconcile(stable.scene)
+                        self.controller.reconcile(stable)
                         self.controller.ledger.save(session)
                     if start_request is not None:
                         token, budget, stock, new, room_cap, activate = start_request
@@ -779,17 +773,8 @@ class Worker:
                             start_request = None
                         elif stable.scene.screen != "unknown":
                             start_request = None
-                            try:
-                                start_error = self.begin_session(token, budget, stock, new, device_key,
-                                                                 stable, room_cap, activate=activate)
-                                if not activate:
-                                    if start_error and self.diagnostics and self.controller.session:
-                                        self.diagnostics.record("新一轮未清零", self.controller.session,
-                                                                stable.scene, 原因=start_error)
-                                    start_error = start_error or "本轮累计已清零。按 F8 开始。"
-                            finally:
-                                if not activate:
-                                    self.resetting = False
+                            start_error = self.begin_session(token, budget, stock, new, device_key,
+                                                             room_cap, activate=activate)
                     session = self.controller.session
                     if foreground and not hold and not start_error and session and session.device == device_key:
                         self.update_sweep_video(device, stable)
@@ -811,7 +796,7 @@ class Worker:
                     elif self.size_mismatch:
                         reason = "原始截图分辨率与校准不符，等待恢复校准分辨率"
                     elif start_request is not None:
-                        reason = "正在核对并清零本轮累计" if self.resetting else "开始前正在重新核对围猎画面"
+                        reason = "开始前正在重新核对围猎画面"
                     elif not self.allowed():
                         session = self.controller.session
                         reason = "仅观察 · 已有本轮记录，F8 继续" if session else "仅观察 · F8 开始"

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import perf_counter
 import unittest
 from unittest.mock import Mock, call, patch
 
@@ -55,11 +56,15 @@ class Replay(unittest.TestCase):
             controls = {}
         if buttons is not None:
             controls = buttons
-        current = Reading(scene, controls, scene.screen)
-        refresh = current if fresh is None else Reading(fresh, controls, fresh.screen)
+        current = Reading(scene, controls, scene.screen, balance_captured_at=perf_counter())
+
+        def refresh():
+            frame = scene if fresh is None else fresh
+            return Reading(frame, controls, frame.screen, balance_captured_at=perf_counter())
+
         self.controller.update(current)
         self.controller.update(current)
-        return self.controller.step(lambda: refresh, tap or self.tap, lambda: allowed)
+        return self.controller.step(refresh, tap or self.tap, lambda: allowed)
 
     def tap(self, point):
         self.clicks.append(point)
@@ -827,13 +832,13 @@ class Replay(unittest.TestCase):
         self.controller.ledger.save(self.session)
         self.reload()
         self.feed(replace(LOBBY, multiplier=200, coins=7763), allowed=False)
-        self.controller.reconcile(self.controller.stable.scene, 111)
+        self.controller.reconcile(self.controller.stable, 111)
         self.assertIsNone(self.session.auto_balance)
         self.assertIsNone(self.session.pending)
         self.assertTrue(self.session.lobby_seen)
         self.assertEqual(self.session.last_room_debit, 3200)
         self.assertEqual(self.session.spent, 6600)
-        self.controller.reconcile(self.controller.stable.scene, 112)
+        self.controller.reconcile(self.controller.stable, 112)
         self.assertEqual(self.session.spent, 6600)
         self.assertEqual(self.clicks, [])
 
@@ -844,6 +849,87 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.session.spent, 2200)
         self.session.reconcile(replace(active, coins=9656))
         self.assertEqual(self.session.spent, 2400)
+
+    def test_bad_arena_balance_followed_by_20_33_wan_in_lobby_settles_after_restart(self):
+        self.in_200(budget=None, room_spent=800, spent=2400, auto_balance=203900, auto_balance_step=100,
+                    pending=Pending("exit"))
+        wrong = replace(ROOM_200, coins=None, coins_quantized=103300)
+        frame = Reading(wrong, {}, "arena", exit_from_video=True, balance_captured_at=50)
+        for _ in range(2):
+            self.controller.update(frame)
+            self.controller.step(lambda: frame, self.tap, lambda: True)
+        saved = Ledger(self.path).load()
+        self.assertEqual((saved.spent, saved.room_spent, saved.auto_balance), (2400, 800, 203900))
+        self.assertEqual(saved.pending.action, "exit")
+        self.reload()
+        lobby = replace(LOBBY, multiplier=200, coins_quantized=203300, coins_abbreviated="20.33万")
+        self.feed(lobby, buttons={})
+        self.feed(lobby, buttons={})
+        self.assertEqual((self.session.spent, self.session.last_room_debit), (3000, 1400))
+        self.assertIsNone(self.session.auto_balance)
+        self.assertIsNone(self.session.pending)
+        self.assertTrue(self.session.lobby_seen)
+        self.assertEqual(self.clicks, [])
+
+    def test_native_reread_after_a_bad_video_balance_avoids_a_spurious_exit(self):
+        self.in_200(auto_balance=203900, auto_balance_step=100)
+        wrong = replace(ROOM_200, coins=None, coins_quantized=103300)
+        video = Reading(wrong, {"exit": (30, 30)}, "arena", exit_from_video=True, balance_captured_at=50)
+        self.controller.update(video)
+        raw = replace(video, scene=replace(wrong, coins_quantized=203700), exit_from_video=False,
+                      balance_captured_at=51)
+        reread = Mock(return_value=raw)
+        self.controller.step(reread, self.tap, lambda: True)
+        reread.assert_called_once()
+        self.assertEqual(self.clicks, [])
+        self.assertEqual((self.session.spent, self.session.room_spent, self.session.auto_balance), (200, 200, 203700))
+
+    def test_large_lobby_debit_requires_two_distinct_captures_and_is_booked_once(self):
+        self.in_200(budget=None, room_cap=200000, spent=600, room_spent=400, auto_balance=303300,
+                    auto_balance_step=100, pending=Pending("exit", sent_at=100))
+        lobby = Reading(replace(LOBBY, multiplier=200, coins_quantized=203300), {}, "lobby",
+                        balance_captured_at=100)
+
+        def step(frame):
+            self.controller.update(frame)
+            self.controller.step(lambda: frame, self.tap, lambda: True)
+
+        self.controller.update(lobby)
+        step(lobby)
+        self.assertIsNotNone(self.controller.balance_review)
+        step(lobby)
+        step(replace(lobby, balance_captured_at=99))
+        self.assertEqual(Ledger(self.path).load().auto_balance, 303300)
+        self.reload()
+        self.controller.update(lobby)
+        step(lobby)
+        self.assertEqual((self.session.spent, self.session.pending.action), (600, "exit"))
+        step(replace(lobby, balance_captured_at=101))
+        step(replace(lobby, balance_captured_at=102))
+        saved = Ledger(self.path).load()
+        self.assertEqual((saved.spent, saved.room_spent, saved.last_room_debit), (100600, 100400, 100400))
+        self.assertIsNone(saved.auto_balance)
+        self.assertIsNone(saved.pending)
+        self.assertTrue(saved.lobby_seen)
+        self.assertEqual(self.clicks, [])
+
+    def test_room_allowance_triggers_recheck_and_an_unrelated_balance_cannot_confirm_it(self):
+        self.in_200(room_cap=1000, auto_balance=10000)
+
+        def read(coins, at):
+            frame = Reading(replace(ROOM_200, coins=coins), {}, "arena", balance_captured_at=at)
+            self.controller.reconcile(frame)
+
+        read(9200, 10)
+        self.assertEqual(self.session.room_spent, 800)
+        read(8200, 11)
+        read(8000, 12)
+        read(None, 13)
+        self.assertEqual((self.session.room_spent, self.session.auto_balance), (800, 9200))
+        read(8000, 14)
+        self.assertEqual(self.session.room_spent, 800)
+        read(8000, 15)
+        self.assertEqual((self.session.room_spent, self.session.auto_balance), (2000, 8000))
 
     def test_active_exit_uses_fast_fresh_read_and_waits_if_another_shaman_appears(self):
         self.in_200(spent=5000, room_spent=5000, auto_balance=90000)
@@ -996,10 +1082,9 @@ class Replay(unittest.TestCase):
         self.in_200(budget=20000, spent=18000, room_spent=800, pending=pending)
         worker = Worker(Mock(), self.path.parent)
         worker.controller = self.controller
-        reading = Reading(ROOM_200, {}, "arena")
 
         def resume(budget):
-            return worker.begin_session(object(), budget, 5, False, self.session.device, reading)
+            return worker.begin_session(object(), budget, 5, False, self.session.device)
 
         self.assertIsNone(resume(None))
         self.assertIsNone(Ledger(self.path).load().budget)
@@ -1063,23 +1148,16 @@ class Replay(unittest.TestCase):
         self.feed(replace(LOBBY, coins=89200), buttons={})
         self.assertEqual(self.session.last_room_debit, 800)
 
-    def test_new_round_in_same_room_after_the_final_debit_was_confirmed(self):
-        self.in_200(auto_balance=90000)
+    def test_new_round_discards_an_unconfirmed_final_debit_in_the_same_room(self):
+        self.in_200(auto_balance=90000, spent=1200, room_spent=800)
         worker = Worker(Mock(), self.path.parent)
         worker.controller = self.controller
         inactive = replace(READY_200, coins=89400)
-
-        def reset(scene):
-            return worker.begin_session(object(), 5000, 5, True, self.session.device,
-                                        Reading(scene, {}, "arena"), activate=False)
-
         self.feed(inactive, buttons={})
-        self.assertIn("待确认", reset(inactive))
-        final = replace(inactive, coins=89200)
-        self.feed(final, buttons={})
-        self.assertIsNone(reset(final))
+        self.assertIsNotNone(self.session.lock_end_balance)
+        self.assertIsNone(worker.begin_session(object(), 5000, 5, True, self.session.device, activate=False))
         self.reload()
-        self.assertEqual((self.session.spent, self.session.room_spent), (0, 800))
+        self.assertEqual(self.session, Session("local-pixel", 5000, 5))
 
     def test_native_inactive_lock_is_rechecked_while_exit_video_is_available(self):
         self.in_200(auto_balance=90000, auto_started_at=100)
@@ -1160,19 +1238,50 @@ class Replay(unittest.TestCase):
         device.tap.assert_not_called()
         device.swipe.assert_not_called()
 
-    def test_new_round_clears_total_in_place_and_remains_paused(self):
-        initial = Session("emulator-5554/Pixel", budget=40000, spent=23000, room_spent=800,
-                          room=200, target=200, last_exit_reason="测试退场原因", last_room_debit=3800)
+    def test_paused_worker_rechecks_a_large_final_debit_on_a_new_native_capture(self):
+        initial = Session("emulator-5554/Pixel", room=200, auto_balance=10900, auto_balance_step=100,
+                          pending=Pending("exit"))
         Ledger(self.path).save(initial)
         device = Mock(serial="emulator-5554")
+        device.instance_name.return_value = "Pixel"
+        worker = Worker(device, self.path.parent)
+        worker.load = Mock(return_value=None)
+        worker.profile = Mock(verified=True)
+        first = Reading(replace(LOBBY, multiplier=200, coins=903), {}, "lobby", balance_captured_at=20)
+        worker.next_reading = Mock(side_effect=[(first, True), (first, True)])
+
+        def reread(_):
+            saved = Ledger(self.path).load()
+            self.assertEqual((saved.spent, saved.auto_balance, saved.pending.action), (0, 10900, "exit"))
+            worker.stop.set()
+            return replace(first, balance_captured_at=21), True
+
+        worker.reading = Mock(side_effect=reread)
+        with patch.object(worker.stop, "wait"):
+            worker.run()
+        worker.reading.assert_called_once_with(device)
+        saved = Ledger(self.path).load()
+        self.assertEqual((saved.spent, saved.last_room_debit, saved.pending), (10000, 10000, None))
+        device.tap.assert_not_called()
+
+    def test_new_round_clears_all_records_before_recognition_and_remains_paused(self):
+        initial = Session("emulator-5554/Pixel", budget=40000, spent=23000, room_spent=800,
+                          room=200, target=200, last_exit_reason="测试退场原因", last_room_debit=3800,
+                          pending=Pending("exit", sent_at=100), auto_balance=90000)
+        Ledger(self.path).save(initial)
+        device = Mock(serial="emulator-5554", instance="Pixel")
         device.instance_name.return_value = "Pixel"
         log = self.path.parent / "hunt.jsonl"
         worker = Worker(device, self.path.parent, log_path=log)
         worker.load = Mock(return_value=None)
         worker.profile = Mock(verified=True)
-        scene = replace(READY_200, shaman=False)
-        worker.reading = Mock(return_value=(Reading(scene, {}, "arena"), True))
-        worker.reset_round(40000, 10, 5000)
+
+        def read(device):
+            self.assertEqual(Ledger(self.path).load(), Session(initial.device, None, 10, room_cap=3000))
+            return Reading(Scene(), {}), True
+
+        worker.reading = read
+        worker.reset_round(None, 10, 3000)
         reset_request = worker.request
         worker.begin(40000, 10, False)
         self.assertIs(worker.request, reset_request)
@@ -1184,21 +1293,26 @@ class Replay(unittest.TestCase):
         with patch.object(worker.stop, "wait", side_effect=wait):
             worker.run()
         session = Ledger(self.path).load()
-        self.assertEqual((session.spent, session.room_spent, session.last_room_debit), (0, 800, 3800))
+        self.assertEqual(session, Session(initial.device, None, 10, room_cap=3000))
         self.assertFalse(worker.status.running)
         self.assertIn("已清零", worker.status.reason)
         device.tap.assert_not_called()
         entry = json.loads(log.read_text(encoding="utf-8"))
         self.assertEqual((entry["事件"], entry["上轮累计已扣"], entry["累计已扣"]), ("新一轮已清零", 23000, 0))
 
-    def test_new_round_waits_for_unsettled_lock(self):
-        self.in_200(spent=23000, room_spent=3000, auto_balance=90000)
-        worker = Worker(Mock(), self.path.parent)
-        worker.controller = self.controller
-        reading = Reading(ROOM_200, {}, "arena")
-        reason = worker.begin_session(object(), 40000, 10, True, self.session.device, reading, activate=False)
-        self.assertIn("待确认操作或扣费", reason)
-        self.assertEqual((self.session.spent, self.session.room_spent), (23000, 3000))
+    def test_explicit_new_round_replaces_unreadable_ledger_even_without_calibration(self):
+        self.path.write_text("{", encoding="utf-8")
+        device = Mock(serial="emulator-5554", instance="Pixel")
+        device.instance_name.side_effect = OSError("offline")
+        worker = Worker(device, self.path.parent)
+        worker.load = Mock(return_value="等待校准")
+        worker.reset_round(10000, 7)
+        with patch.object(worker.stop, "wait", side_effect=lambda _: worker.stop.set()):
+            worker.run()
+        self.assertFalse(worker.resetting)
+        self.assertFalse(worker.allowed())
+        self.assertEqual(Ledger(self.path).load(), Session("emulator-5554/Pixel", 10000, 7))
+        device.tap.assert_not_called()
 
     def test_exit_reason_survives_restart_and_settlement_is_logged_once(self):
         self.in_200(budget=20000, spent=19200, room_spent=1800, auto_balance=90000)

@@ -190,7 +190,7 @@ class Session:
         measured = self.spent - self.auto_start_spent
         return max(0, math.ceil(elapsed * scene.auto_spend_rate) - measured)
 
-    def reconcile_auto_debit(self, scene):
+    def reconcile_auto_debit(self, scene, previous_balance=None):
         observed = self.balance_sample(scene)
         if self.auto_balance is None or observed is None:
             return
@@ -199,16 +199,19 @@ class Session:
         # The calibrated 100-coin bucket advances by exactly two units per 200-coin shot.
         debit = self.auto_balance - observed
         if debit >= 0 and debit % SHOT_200 == 0:
+            # A whole room's allowance in one sample needs a second capture.
+            if debit >= min(self.room_cap, ROOM_CAP) and observed != previous_balance:
+                return observed
             self.spent += debit
             self.room_spent += debit
             self.auto_balance = None if scene.screen == "lobby" else observed
             if scene.screen == "lobby":
                 self.lock_end_balance = None
 
-    def reconcile(self, scene, now=None):
-        """Accept only a game transition or a calibrated, exact coin deduction."""
+    def reconcile(self, scene, now=None, *, previous_balance=None):
+        """Reconcile game evidence and return any balance needing a new capture."""
         now = time() if now is None else now
-        self.reconcile_auto_debit(scene)
+        unconfirmed_balance = self.reconcile_auto_debit(scene, previous_balance)
         if (not self.lobby_seen and scene.screen in {"arena", "reward"}
                 and self.room == scene.multiplier == 200):
             self.observe_shaman(scene, now)
@@ -260,13 +263,13 @@ class Session:
                 if scene.screen in {"arena", "lobby", "reward"} and not same_reward:
                     self.pending = None
         if self.pending:
-            return
+            return unconfirmed_balance
         if self.auto_balance is not None:
             # The inactive icon may arrive before the final 200-coin debit.
             if (self.lock_end_balance is None and scene.screen == "arena" and scene.multiplier == 200
                     and scene.lock_active is False and self.balance_sample(scene) == self.auto_balance):
                 self.lock_end_balance = self.auto_balance
-            return
+            return unconfirmed_balance
         if scene.screen == "lobby":
             if self.room == 200 and not self.lobby_seen:
                 self.last_exit_reason = self.room_exit_reason or "回到大厅，退场原因未记录"

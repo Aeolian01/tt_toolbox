@@ -15,17 +15,20 @@ class Controller:
         self.previous = None
         self.stable = None
         self.latest_balance_at = None
+        self.balance_review = None
 
     def disconnected(self):
         self.previous = None
         self.stable = None
+        self.balance_review = None
 
     def update(self, reading):
         stable = reading.stable_with(self.previous)
         self.previous = reading
         scene = stable.scene
         sampled_at = stable.balance_captured_at
-        if (sampled_at is not None and scene.multiplier == 200 and scene.screen in {"arena", "reward"}
+        if (sampled_at is not None
+                and (scene.screen == "lobby" or scene.multiplier == 200 and scene.screen in {"arena", "reward"})
                 and (scene.coins is not None or scene.coins_quantized is not None)):
             if self.latest_balance_at is not None and sampled_at < self.latest_balance_at:
                 # The video can confirm the current target using an older screenshot's balance.
@@ -36,11 +39,19 @@ class Controller:
         self.stable = stable
         return stable
 
-    def reconcile(self, scene, now=None):
+    def reconcile(self, reading, now=None):
         session = self.session
+        scene = reading.scene
+        sampled_at = reading.balance_captured_at
+        previous_balance = None
+        if self.balance_review is not None:
+            previous_value, previous_at = self.balance_review
+            if previous_at is not None and sampled_at is not None and sampled_at > previous_at:
+                previous_balance = previous_value
         returning = scene.screen == "lobby" and session.room == 200 and not session.lobby_seen
         spent_before = session.spent
-        session.reconcile(scene, now)
+        unconfirmed = session.reconcile(scene, now, previous_balance=previous_balance)
+        self.balance_review = (unconfirmed, sampled_at) if unconfirmed is not None else None
         if returning and session.lobby_seen and self.diagnostics:
             self.ledger.save(session)
             self.diagnostics.record("回大厅结算", session, scene, 倍率=200, 原因=session.last_exit_reason,
@@ -53,10 +64,18 @@ class Controller:
         if not allowed():
             return "已暂停，等待开始或继续"
         now = time()
-        self.reconcile(stable.scene, now)
+        self.reconcile(stable, now)
+        if self.balance_review is not None and stable.scene.screen == "arena":
+            # Recheck the HUD before an isolated bad balance can trigger an exit.
+            stable = self.update(refresh())
+            now = time()
+            self.reconcile(stable, now)
+            portrait_prechecked = False
         action, reason = session.decision(stable.scene, now,
                                           rage_available={"rage", "sweep"} <= stable.controls.keys())
         self.ledger.save(session)
+        if self.balance_review is not None and stable.scene.screen == "lobby":
+            return RecognitionWait("大厅余额显示大额扣费，正在重新截图核对")
         original = session.pending
         if action is None and original:
             action = session.retry_action(stable.scene, now)
@@ -101,7 +120,7 @@ class Controller:
             return "画面已变化，正在重新识别"
         if auto_exit and not stable.exit_from_video:
             confirmed_at = time()
-            self.reconcile(confirmed.scene, confirmed_at)
+            self.reconcile(confirmed, confirmed_at)
             self.ledger.save(session)
             # A new Shaman can enter after the first decision to leave.
             confirmed_action, confirmed_reason = session.decision(confirmed.scene, confirmed_at)

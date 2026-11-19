@@ -269,7 +269,9 @@ class App:
         current = self.coordinator.current
         if not current or current.status().running or self.mode == "rally":
             return
-        if not messagebox.askyesno(TITLE, "开始新一轮并重置本功能的本轮计数？", parent=self.root):
+        prompt = ("清空围猎本轮全部记录，包括本房消耗、待确认扣费和上房记录？清空后保持暂停。"
+                  if self.mode == "hunt" else "开始新一轮并重置本功能的本轮计数？")
+        if not messagebox.askyesno(TITLE, prompt, parent=self.root):
             return
         try:
             values = self.values()
