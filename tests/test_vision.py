@@ -290,6 +290,50 @@ class Vision(unittest.TestCase):
         result = self.profile().read(self.image, ocr)
         self.assertEqual(result.scene.coins_quantized, 315400)
 
+    def arena_wallet(self, label, *, calibrated=True):
+        # The base crop covers the prefix. The anchored, wider view includes the entire label.
+        coins = {"anchor": "coin", "region": [30, 110, 25, 32]}
+        if calibrated:
+            coins["display_step"] = 100
+        self.profile_data["screens"]["arena_200"].update(fields={"coins": coins}, controls={"exit": "shot"})
+        self.image[110:142, 30:] = 0
+        cv2.putText(self.image, label, (33, 133), cv2.FONT_HERSHEY_SIMPLEX, .55, (255, 255, 255), 2)
+        return self.profile()
+
+    def test_arena_accepts_one_complete_integer_and_rejects_a_longer_phantom_read(self):
+        for label, reads in (("5421", ["54", "54 21", "54"]), ("54", ["5421", "54", "5421"]),
+                             ("0", ["", "0", ""]), ("221", ["22", "221", ""])):
+            with self.subTest(label=label):
+                profile = self.arena_wallet(label)
+                ocr = Mock()
+                ocr.read.return_value = reads
+                result = profile.read(self.image, ocr)
+                self.assertEqual(result.scene.coins, int(label))
+                ocr.read.assert_called_once()
+
+    def test_only_prefixes_stay_unknown_until_wider_native_crop_recovers_full_balance(self):
+        profile = self.arena_wallet("5421")
+        ocr = Mock()
+        ocr.read.side_effect = lambda crops: ["54"] * len(crops)
+        first = profile.read(self.image, ocr)
+        self.assertIsNone(first.scene.coins)
+        self.assertIsNone(first.scene.coins_quantized)
+        self.assertEqual(first.balance_texts, (("54",),) * 9)
+        np.testing.assert_array_equal(first.balance_crop, self.image[110:142, 30:87])
+        initial_width = ocr.read.call_args_list[0].args[0][0][1].shape[1]
+        ocr.read.side_effect = None
+        ocr.read.return_value = ["54", "", "5421"]
+        fresh = profile.read(self.image, ocr, recheck_balance=True)
+        self.assertEqual(fresh.scene.coins, 5421)
+        self.assertGreater(ocr.read.call_args.args[0][0][1].shape[1], initial_width)
+
+    def test_legacy_integer_crop_also_skips_a_prefix(self):
+        profile = self.arena_wallet("5421", calibrated=False)
+        ocr = Mock()
+        ocr.read.return_value = ["54", "5421"]
+        self.assertEqual(profile.read(self.image, ocr).scene.coins, 5421)
+        ocr.read.assert_called_once()
+
     def test_calibrated_lobby_reads_the_exact_balance_below_ten_thousand(self):
         spec = self.profile_data["screens"]["arena_200"]
         spec.update(screen="lobby", controls={"enter_200": "shot"}, signals={},

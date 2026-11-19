@@ -12,7 +12,8 @@ import cv2
 import numpy as np
 
 from toolbox.ocr import read_texts, text_options
-from .coins import BALANCE_STEP, balance_crops, enlarged_balance_crops, read_balance, read_lobby_balance
+from .coins import (BALANCE_STEP, balance_crops, enlarged_balance_crops, integer_digit_count,
+                    read_balance, read_lobby_balance)
 from .session import CAROUSEL_ACTIONS, LOBBY_MULTIPLIERS, SHOT_200, Scene
 from .density import SweepFloor
 from .score import ScoreBadge, read_player_score
@@ -46,6 +47,21 @@ def read_field(text, field):
         if re.fullmatch(r"[0-9]{1,4}(?:\s*[.·]\s*[0-9]{1,2})?\s*万", text):
             return "".join(text.split()).replace("·", ".")
     return read_number(text)
+
+
+def arena_coins(texts, digits, quantized):
+    if quantized:
+        return read_balance(texts, integer_digits=digits)
+    # Legacy profiles also support grouped integers and uncalibrated 万 labels.
+    for text in texts:
+        if digits and (complete := read_balance((text,), integer_digits=digits)):
+            return complete
+        value = read_field(text, "coins")
+        if isinstance(value, int) and (len(str(value)) == digits or not digits and value >= 10000):
+            return value, 1
+        if isinstance(value, str) and not digits:
+            return value, None
+    return None
 
 
 def stock_crops(image):
@@ -88,6 +104,8 @@ class Reading:
     exit_from_video: bool = False
     balance_captured_at: float | None = field(default=None, compare=False)
     exit_image: np.ndarray | None = field(default=None, compare=False, repr=False)
+    balance_crop: np.ndarray | None = field(default=None, compare=False, repr=False)
+    balance_texts: tuple = field(default=(), compare=False, repr=False)
 
     def stable_with(self, previous):
         if self.exit_from_video:
@@ -673,7 +691,8 @@ class Profile:
         return True, False
 
     def read(self, image, ocr, *, exit_only=False, seek_portrait=False, prepare_lock=False, prepare_exit=False,
-             recheck_exit=False, sweep_track=None, sweep_at=None, read_farm_coins=True, read_lobby_coins=True):
+             recheck_exit=False, sweep_track=None, sweep_at=None, read_farm_coins=True, read_lobby_coins=True,
+             recheck_balance=False):
         if image.shape[:2][::-1] != self.size:
             return Reading(Scene(), {})
         matches = {}
@@ -753,8 +772,10 @@ class Profile:
         )
         fields = {}
         crops = []
-        balance_digits = None
+        balance_crop = None
+        balance_texts = ()
         balance_region = None
+        high_room = (scene.screen, scene.multiplier) == ("arena", 200)
         for field, config in spec.get("fields", {}).items():
             if field == "coins" and (scene.screen == "lobby" and not read_lobby_coins
                                      or (scene.screen, scene.multiplier) == ("arena", 1) and not read_farm_coins):
@@ -767,19 +788,26 @@ class Profile:
             # The lobby and multiplier anchors already confirm a fixed balance crop.
             fixed_lobby_balance = quantized and scene.screen == "lobby" and "anchor_reference" not in config
             anchor = None if fixed_lobby_balance else match(config["anchor"])
-            if anchor is None and not fixed_lobby_balance:
-                continue
             x, y, w, h = config["region"]
+            if anchor is None and not fixed_lobby_balance:
+                if recheck_balance and high_room and field == "coins":
+                    # Keep the reference region for diagnostics if the icon itself is missing.
+                    balance_crop = image[y:y+h, x:x+w+h]
+                continue
             if "anchor_reference" in config:
                 ref_x, ref_y = config["anchor_reference"]
                 x, y = x + anchor[0] - ref_x, y + anchor[1] - ref_y
                 if x < 0 or y < 0 or x + w > self.size[0] or y + h > self.size[1]:
                     continue
             original = image[y:y+h, x:x+w]
+            if field == "coins" and high_room:
+                # Inspect past the calibrated right edge even on the first read.
+                balance_crop = image[y:y+h, x:x+w+h]
+                if recheck_balance:
+                    original = balance_crop
             with_stock_context = field == "locks" and config.get("prefixed_count") is True
             if quantized:
                 pair = balance_crops(original, self.size[0])
-                balance_digits = original
                 balance_region = x, y, w, h
             elif with_stock_context:
                 pair = stock_crops(original)
@@ -796,22 +824,34 @@ class Profile:
             texts = text_options(ocr, crops)
             for field, (expected, with_stock_context, quantized, start, count) in fields.items():
                 groups = texts[start:start + count]
-                if quantized:
+                if quantized or field == "coins" and high_room:
                     pair = list(chain.from_iterable(groups))
                     if scene.screen == "lobby":
                         balance = read_lobby_balance(image, balance_region, pair, ocr)
+                    elif high_room:
+                        digits = integer_digit_count(balance_crop)
+                        balance = arena_coins(pair, digits, quantized)
+                        if balance is None and (not portrait_only or prepare_lock or scene.shaman_lock_ready):
+                            extra = text_options(ocr, enlarged_balance_crops(balance_crop, self.size[0]))
+                            groups = [*groups, *extra]
+                            balance = arena_coins(chain.from_iterable(groups), digits, quantized)
+                        if balance is None:
+                            balance_texts = tuple(tuple(group) for group in groups)
                     else:
                         balance = read_balance(pair)
-                        if balance is None and (not portrait_only or prepare_lock or scene.shaman_lock_ready):
-                            enlarged = enlarged_balance_crops(balance_digits, self.size[0])
+                        if balance is None:
+                            x, y, w, h = balance_region
+                            enlarged = enlarged_balance_crops(image[y:y+h, x:x+w], self.size[0])
                             balance = read_balance([*pair, *read_texts(ocr, enlarged)])
                     if balance is not None:
                         amount, step = balance
                         if step == BALANCE_STEP:
                             values["coins_quantized"] = amount
                             values["coins_abbreviated"] = f"{amount / 10000:.2f}".rstrip("0").rstrip(".") + "万"
-                        else:
+                        elif step == 1:
                             values["coins"] = amount
+                        else:
+                            values["coins_abbreviated"] = amount
                     continue
                 if with_stock_context:
                     readings = (stock_read(text, context) for group, context in zip(groups, STOCK_CONTEXTS, strict=True)
@@ -825,7 +865,9 @@ class Profile:
                         break
         if "multiplier" in spec.get("fields", {}) and values.get("multiplier") != scene.multiplier:
             return Reading(Scene(), {})
-        return Reading(replace(scene, **values), controls, name)
+        missing_coins = not {"coins", "coins_quantized", "coins_abbreviated"} & values.keys()
+        return Reading(replace(scene, **values), controls, name, balance_texts=balance_texts,
+                       balance_crop=balance_crop.copy() if missing_coins and balance_crop is not None else None)
 
     def gray_edge_detector(self, name):
         if config := self.screens[name].get("gray_edge_kill"):

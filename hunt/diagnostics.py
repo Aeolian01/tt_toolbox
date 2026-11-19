@@ -8,7 +8,7 @@ import cv2
 
 from toolbox.diagnostics import LocalLog
 from toolbox.local import write_png
-from .session import TOTAL_BUDGET_BLOCK
+from .session import BALANCE_WAIT, LOW_BALANCE_BLOCK, TOTAL_BUDGET_BLOCK
 
 
 def capture_order(path):
@@ -69,8 +69,23 @@ class HuntLog(LocalLog):
                     准星=scene.reticle_point, 准星连续确认=scene.reticle_stable if scene.reticle_mode else None,
                     已确认锁中萨满=scene.lock_on_shaman)
 
+    def record_balance_failure(self, session, reading):
+        if self.last_wait == BALANCE_WAIT:
+            return
+        capture = None
+        if reading.balance_crop is not None:
+            capture = "recognition/hunt-balance.png"
+            try:
+                write_png(self.path.parent / capture, reading.balance_crop)
+            except (OSError, cv2.error):
+                capture = "保存失败"
+        self.record("开锁前余额复读失败", session, reading.scene, 余额裁图=capture, 各裁图读数=reading.balance_texts)
+        self.last_wait = BALANCE_WAIT
+
     def wait(self, session, scene, reason):
-        if reason == TOTAL_BUDGET_BLOCK or reason in {"本房预算不足以开启自动开火", "金猎币余额不足以开启自动开火"}:
+        if self.last_wait == BALANCE_WAIT and BALANCE_WAIT not in reason:
+            self.last_wait = None
+        if reason in {TOTAL_BUDGET_BLOCK, "本房预算不足以开启自动开火", LOW_BALANCE_BLOCK}:
             event = "开锁受限"
         elif "等待完整余额确认锁定的最后扣费" in reason:
             event = "等待大厅结算"

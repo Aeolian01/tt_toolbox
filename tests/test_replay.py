@@ -1024,6 +1024,75 @@ class Replay(unittest.TestCase):
                 self.assertIn(reason, self.feed(scene))
                 self.assertEqual(self.clicks, [])
 
+    def test_prelock_low_balance_uses_one_new_native_read_and_reserves_the_actual_amount(self):
+        # A previous farm balance and a prefix are both unsuitable as the lock's opening balance.
+        self.feed(replace(ROOM_1, coins=5448), buttons={})
+        self.in_200(budget=None)
+        prefix = Reading(replace(READY_200, coins=54), {"lock": (20, 20)}, "arena", balance_captured_at=10)
+        self.controller.update(prefix)
+        self.controller.update(prefix)
+        recovered = replace(prefix, scene=replace(READY_200, coins=5421), balance_captured_at=11)
+        refresh = Mock(side_effect=AssertionError("native precheck already verified the lock"))
+        reread = Mock(return_value=recovered)
+        self.controller.step(refresh, self.tap, lambda: True, refresh_balance=reread, portrait_prechecked=True)
+        reread.assert_called_once()
+        self.assertEqual(self.clicks, [(20, 20)])
+        saved = Ledger(self.path).load()
+        self.assertEqual((saved.auto_balance, saved.pending.opening_coins, saved.spent), (5421, 5421, 0))
+
+    def test_true_low_balance_is_rechecked_once_and_never_enables_lock(self):
+        self.in_200(budget=None)
+        low = Reading(replace(READY_200, coins=54), {"lock": (20, 20)}, "arena", balance_captured_at=10)
+        self.controller.update(low)
+        self.controller.update(low)
+        reread = Mock(return_value=replace(low, balance_captured_at=11))
+        for _ in range(2):
+            self.assertIn("余额不足", self.controller.step(Mock(), self.tap, lambda: True, refresh_balance=reread))
+        reread.assert_called_once()
+        self.assertEqual(self.clicks, [])
+        self.assertIsNone(self.session.auto_balance)
+
+    def test_incomplete_native_balance_saves_evidence_then_resumes_without_duplicate_lock(self):
+        self.in_200(budget=None)
+        log = HuntLog(self.path.parent / "hunt.jsonl")
+        self.addCleanup(log.close)
+        self.controller.diagnostics = log
+        crop = np.full((35, 120, 3), 47, np.uint8)
+        incomplete = Reading(replace(READY_200, coins=None), {"lock": (20, 20)}, "arena",
+                             balance_captured_at=10, balance_crop=crop, balance_texts=(("54",), ("",), ("54",)))
+        self.controller.update(incomplete)
+        self.controller.update(incomplete)
+        for at in (11, 12):
+            reread = Mock(return_value=replace(incomplete, balance_captured_at=at))
+            self.assertIn("余额待确认", self.controller.step(Mock(), self.tap, lambda: True, refresh_balance=reread))
+            reread.assert_called_once()
+            self.assertEqual(self.clicks, [])
+            self.assertIsNone(self.session.pending)
+            self.assertEqual(self.session.spent, 0)
+        event, = [json.loads(line) for line in log.path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(event["各裁图读数"], [["54"], [""], ["54"]])
+        saved_crop = np.frombuffer((log.path.parent / event["余额裁图"]).read_bytes(), np.uint8)
+        np.testing.assert_array_equal(cv2.imdecode(saved_crop, cv2.IMREAD_COLOR), crop)
+        fresh = replace(incomplete, scene=replace(READY_200, coins=5421), balance_captured_at=13,
+                        balance_crop=None, balance_texts=())
+        self.controller.step(Mock(), self.tap, lambda: True, refresh_balance=lambda: fresh)
+        self.feed(replace(ROOM_200, coins=5421))
+        self.assertEqual(self.clicks, [(20, 20)])
+        self.assertEqual(self.session.auto_balance, 5421)
+
+    def test_reused_prelock_frame_or_new_frame_without_target_cannot_authorize_a_lock(self):
+        self.in_200()
+        low = Reading(replace(READY_200, coins=54), {"lock": (20, 20)}, "arena", balance_captured_at=10)
+        high = replace(low, scene=replace(READY_200, coins=5421))
+        for frame in (high, replace(high, balance_captured_at=11, exit_from_video=True),
+                      replace(high, balance_captured_at=12, scene=replace(high.scene, shaman=False,
+                                                                         shaman_lock_ready=False))):
+            self.controller.update(low)
+            self.controller.update(low)
+            self.controller.step(Mock(), self.tap, lambda: True, refresh_balance=lambda: frame)
+            self.assertEqual(self.clicks, [])
+            self.assertIsNone(self.session.pending)
+
     def test_room_threshold_waits_for_shaman_and_blocks_starting_another_lock(self):
         self.in_200(room_cap=600)
         self.feed(READY_200)

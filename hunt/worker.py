@@ -539,7 +539,7 @@ class Worker:
                 return self.reading(device)
         return None, True
 
-    def reading(self, device, *, exit_only=False):
+    def reading(self, device, *, exit_only=False, recheck_balance=False):
         self.portrait_prechecked = False
         foreground = device.foreground()
         if not foreground:
@@ -578,7 +578,8 @@ class Worker:
         reading = self.profile.read(image, self.ocr, exit_only=exit_only, recheck_exit=recheck_exit,
                                     sweep_track=self.sweep_track, sweep_at=captured_at,
                                     read_farm_coins=read_farm_coins,
-                                    read_lobby_coins=session is not None and session.auto_balance is not None)
+                                    read_lobby_coins=session is not None and session.auto_balance is not None,
+                                    recheck_balance=recheck_balance)
         scene = reading.scene
         if (scene.screen, scene.multiplier) == ("arena", 1):
             coins, abbreviated = scene.coins, scene.coins_abbreviated
@@ -817,6 +818,7 @@ class Worker:
                             self.action_block,
                             holding_aim=self.touch.holding,
                             refresh_exit=lambda: self.reading(device, exit_only=True)[0],
+                            refresh_balance=lambda: self.reading(device, recheck_balance=True)[0],
                             portrait_prechecked=self.portrait_prechecked,
                         )
                     issue = None

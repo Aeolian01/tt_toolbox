@@ -41,6 +41,31 @@ def enlarged_balance_crops(image, frame_width):
     return crops
 
 
+def integer_digit_count(crop):
+    """Count complete white digits on the coin label, independent of the OCR text."""
+    height, width = crop.shape[:2]
+    mask = cv2.inRange(cv2.cvtColor(crop, cv2.COLOR_BGR2HSV), (0, 0, 180), (179, 70, 255))
+    stats = cv2.connectedComponentsWithStats(mask)[2][1:]
+    glyphs = sorted((x, y, w, h) for x, y, w, h, _ in stats.tolist() if h >= max(5, height * .28))
+    if not glyphs or len(glyphs) > 4:
+        return 0
+    first_x, top, _, size = glyphs[0]
+    if first_x > height * .65:
+        return 0
+    right = first_x
+    for x, y, w, h in glyphs:
+        # A clipped stroke, a wide 万 suffix, or a mark from another row
+        # cannot establish the length of an integer.
+        if (x <= 0 or x + w >= width or y <= 0 or y + h >= height or not .18 * h <= w <= .92 * h
+                or abs(y - top) > size * .23 or abs(y + h - top - size) > size * .23 or x - right > size * .5):
+            return 0
+        right = x + w
+    if any(first_x < x < right and .12 * size <= h <= .40 * size
+           and abs(y + h - top - size) <= .16 * size for x, y, _, h, _ in stats.tolist()):
+        return 0
+    return len(glyphs)
+
+
 def _decimal_layout(ink):
     """Locate the digits and decimal dot in the lobby's abbreviated label."""
     _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
@@ -106,7 +131,8 @@ def read_lobby_balance(image, region, texts, ocr):
     gray = cv2.cvtColor(expanded, cv2.COLOR_BGR2GRAY)
     layout = _decimal_layout(cv2.inRange(gray, 170, 255))
     shape = layout[0] if layout is not None else None
-    balance = read_balance(texts, decimal_shape=shape)
+    digits = None if shape else integer_digit_count(expanded) or None
+    balance = read_balance(texts, decimal_shape=shape, integer_digits=digits)
     if balance is not None:
         return balance
 
@@ -123,22 +149,28 @@ def read_lobby_balance(image, region, texts, ocr):
         padded = cv2.copyMakeBorder(255 - tight, 6, 6, 7, 7, cv2.BORDER_CONSTANT, value=255)
         crops.append(("zh-Hans-CN", padded))
     reframed = [*texts, *read_texts(ocr, crops)]
-    balance = read_balance(reframed, decimal_shape=shape)
+    balance = read_balance(reframed, decimal_shape=shape, integer_digits=digits)
     if balance is not None:
         return balance
     balance = read_balance([*reframed, *read_texts(ocr, enlarged_balance_crops(expanded, image.shape[1]))],
-                           decimal_shape=shape)
+                           decimal_shape=shape, integer_digits=digits)
     return balance if balance is not None else read_lobby_digits(gray)
 
 
-def read_balance(texts, *, decimal_shape=None):
+def read_balance(texts, *, decimal_shape=None, integer_digits=None):
     """Prefer a complete 万 label to digits that may have lost that suffix."""
-    integer = None
+    integers = []
     for text in texts:
         text = unicodedata.normalize("NFKC", text).strip()
+        if integer_digits:
+            # OCR sometimes splits a complete row of digits or includes the rim of the coin icon.
+            text = re.sub(r"^[)」》《}]+", "", text)
+            text = "".join(text.split())
         if re.fullmatch(r"[0-9]{1,4}", text):
-            if decimal_shape is None and integer is None:
-                integer = (int(text), 1)
+            if decimal_shape is None and (integer_digits is None or len(text) == integer_digits):
+                integers.append(text)
+            continue
+        if integer_digits:
             continue
         split = re.fullmatch(r"[)」》《]*(\d{1,3})\s+(\d{1,2})\s*万", text, re.ASCII)
         if split:
@@ -153,4 +185,6 @@ def read_balance(texts, *, decimal_shape=None):
             units = int(match[1]) * 10000
             fraction = int((match[2] or "").ljust(2, "0")) * BALANCE_STEP
             return units + fraction, BALANCE_STEP
-    return integer
+    if integers and all(len(text) == len(integers[0]) for text in integers):
+        return int(integers[0]), 1
+    return None

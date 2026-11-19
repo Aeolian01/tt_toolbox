@@ -15,6 +15,8 @@ ROOM_CAP = 5000
 DEFAULT_BUDGET = 20000
 DEFAULT_STOCK = 5
 TOTAL_BUDGET_BLOCK = "剩余总预算不足以开启自动开火"
+LOW_BALANCE_BLOCK = "金猎币余额不足以开启自动开火"
+BALANCE_WAIT = "金猎币余额待确认，正在重新截图"
 ACTION_TIMEOUT = 10
 LOBBY_MULTIPLIERS = (1, 2, 5, 10, 20, 50, 100, 200)
 CAROUSEL_ACTIONS = frozenset(("select_lower", "select_higher"))
@@ -449,7 +451,7 @@ class Session:
             return "本房预算不足以开启自动开火"
         lower = balance if scene.coins is not None else balance - (BALANCE_STEP - 1)
         if lower - pending_debit <= total_margin:
-            return "金猎币余额不足以开启自动开火"
+            return LOW_BALANCE_BLOCK
         return None
 
     def retry_action(self, scene, now):

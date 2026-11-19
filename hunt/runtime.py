@@ -4,7 +4,7 @@ from dataclasses import replace
 from time import time
 
 from toolbox.recognition import RecognitionWait
-from .session import ACTION_TIMEOUT, RAGE_INTERVAL
+from .session import ACTION_TIMEOUT, BALANCE_WAIT, LOW_BALANCE_BLOCK, RAGE_INTERVAL
 
 
 class Controller:
@@ -16,11 +16,13 @@ class Controller:
         self.stable = None
         self.latest_balance_at = None
         self.balance_review = None
+        self.checked_low_balance = None
 
     def disconnected(self):
         self.previous = None
         self.stable = None
         self.balance_review = None
+        self.checked_low_balance = None
 
     def update(self, reading):
         stable = reading.stable_with(self.previous)
@@ -37,6 +39,8 @@ class Controller:
             else:
                 self.latest_balance_at = sampled_at
         self.stable = stable
+        if stable.scene.screen != "arena" or stable.scene.coins != self.checked_low_balance:
+            self.checked_low_balance = None
         return stable
 
     def reconcile(self, reading, now=None):
@@ -58,7 +62,7 @@ class Controller:
                                     本房实扣=session.last_room_debit, 本次补记=session.spent - spent_before)
 
     def step(self, refresh, tap, allowed, action_block=None, *, holding_aim=False, refresh_exit=None,
-             portrait_prechecked=False):
+             portrait_prechecked=False, refresh_balance=None):
         stable = self.stable
         session = self.session
         if not allowed():
@@ -74,6 +78,31 @@ class Controller:
         action, reason = session.decision(stable.scene, now,
                                           rage_available={"rage", "sweep"} <= stable.controls.keys())
         self.ledger.save(session)
+        # A short reading can block the very first lock, before there is a debit baseline.
+        unclear = stable.balance_crop is not None and stable.scene.lock_active is False
+        low = (reason == LOW_BALANCE_BLOCK and stable.scene.coins is not None
+               and stable.scene.coins != self.checked_low_balance)
+        if (action is None and session.pending is None and session.auto_balance is None
+                and (stable.scene.screen, stable.scene.multiplier) == ("arena", 200) and (unclear or low)):
+            latest = (refresh_balance or refresh)()
+            if (latest.exit_from_video or stable.balance_captured_at is not None
+                    and (latest.balance_captured_at is None or latest.balance_captured_at <= stable.balance_captured_at)):
+                return RecognitionWait(BALANCE_WAIT)
+            stable = self.update(latest)
+            if (stable.scene.screen, stable.scene.multiplier) != ("arena", 200):
+                return "画面已变化，正在重新识别"
+            now = time()
+            self.reconcile(stable, now)
+            self.ledger.save(session)
+            if stable.scene.coins is None and stable.scene.coins_quantized is None:
+                if self.diagnostics:
+                    self.diagnostics.record_balance_failure(session, stable)
+                return RecognitionWait(BALANCE_WAIT)
+            action, reason = session.decision(stable.scene, now)
+            if reason == LOW_BALANCE_BLOCK:
+                self.checked_low_balance = stable.scene.coins
+            # This native frame also rechecked the lock button and target.
+            portrait_prechecked = True
         if self.balance_review is not None and stable.scene.screen == "lobby":
             return RecognitionWait("大厅余额显示大额扣费，正在重新截图核对")
         original = session.pending
