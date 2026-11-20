@@ -3,6 +3,7 @@
 from collections import deque
 import math
 from statistics import median
+from toolbox.recognition import RecognitionWait
 from .speed import SpeedCalibration, DEFAULT_SPEED
 
 MAX_CONTACT_WAIT = .035
@@ -233,11 +234,11 @@ class ContactModel:
         if obs.marker is None:
             self.motion.clear("missing_marker")
             self.candidate, self.target_count = None, 0
-            return dict(data, reason="浮标未确认，取消预测", motion_event=self.motion.event)
+            return dict(data, reason=RecognitionWait("浮标未确认，取消预测"), motion_event=self.motion.event)
         if obs.track_left is None or obs.track_right is None or obs.track_right<=obs.track_left:
             self.motion.clear("missing_track")
             self.candidate,self.target_count=None,0
-            return dict(data,reason="轨道宽度未确认，等待完整轨道",motion_event="missing_track")
+            return dict(data,reason=RecognitionWait("轨道宽度未确认，等待完整轨道"),motion_event="missing_track")
         self.motion.set_width(obs.track_right-obs.track_left)
         self.motion.add(frame_time, obs.marker)
         data["motion_event"] = self.motion.event
@@ -264,7 +265,8 @@ class ContactModel:
             self.speed.offer(self.motion.points,estimate[1],estimate[2],self.motion.track_width,
                              (self.calibration_segment,self.motion.segment),now,self.last_press)
         if self.target is None:
-            return dict(data, reason="等待确认完整黄条边界")
+            reason = "等待确认完整黄条边界"
+            return dict(data, reason=reason if self.candidate else RecognitionWait(reason))
         if self.locked:
             changed = self.shot_target and (
                 max(abs(a-b) for a,b in zip(self.shot_target, self.target)) >= 3 or
@@ -297,7 +299,7 @@ class ContactModel:
         x, v, error = estimate
         data.update(velocity=v, fit_error=error)
         if obs.marker_left is None or obs.marker_right is None:
-            return dict(data, reason="浮标宽度未确认")
+            return dict(data, reason=RecognitionWait("浮标宽度未确认"))
         if now-self.last_press < self.cfg["min_action_interval_s"]:
             return dict(data, reason="按键间隔保护")
         left, right = self.target

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """低频观测校正位置，连续相位负责折返和按键期限。时间均来自perf_counter。"""
 import math
+from toolbox.recognition import RecognitionWait
 
 # 相对于轨道可见外框的鱼漂中心行程；左右装饰与端帽不属于中心行程。
 LEFT_END = .083
@@ -115,7 +116,7 @@ class PhaseModel:
         if obs.track_left is not None and obs.track_right is not None and obs.track_right > obs.track_left:
             self.track = (float(obs.track_left), float(obs.track_right))
         if self.track is None:
-            return {"reason": "等待识别轨道边界"}
+            return {"reason": RecognitionWait("等待识别轨道边界")}
         old_target = self.target
         if obs.target is not None:
             visible = tuple(map(float, obs.target))
@@ -158,7 +159,7 @@ class PhaseModel:
                 observed = True
                 self.clock.change_rate(self.speed.value, frame_time)
         if self.target is None or self.clock.anchor_time is None:
-            return {"reason": "等待识别鱼漂和黄色目标"}
+            return {"reason": RecognitionWait("等待识别鱼漂和黄色目标")}
 
         if self.locked and now-self.last_press >= max(.35,self.cfg["min_action_interval_s"]):
             outside = observed and not self.target[0]-2 <= obs.marker <= self.target[1]+2
@@ -178,7 +179,7 @@ class PhaseModel:
             return {"reason": "等待黄色目标"}
         left, right = self._target_limits()
         if left > right:
-            return {"reason": "黄色目标位于轨道外"}
+            return {"reason": RecognitionWait("黄色目标位于轨道外")}
         # 中部留出两侧时间余量，窄条也不因安全边距大于条宽而被禁用。
         center = (left+right)/2
         effective_now = now+self.latency.seconds

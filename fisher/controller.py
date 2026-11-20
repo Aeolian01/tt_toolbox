@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import math
 import random
 import numpy as np
+from toolbox.recognition import RecognitionWait
 from .config import capture_interval
 from .contact import ContactModel, DeliveryLatency
 from .speed import SpeedCalibration, DEFAULT_SPEED
@@ -200,7 +201,7 @@ class Controller:
                 if not self.ack_recheck:
                     self.candidate_count = 0
                     self.ack_recheck = True
-                    return Decision(reason="点击超时，正在用新画面核对")
+                    return Decision(reason=RecognitionWait("点击超时，正在用新画面核对"))
                 action = "CAST" if self.pending_ack[0] == "IDLE" else "HOOK"
                 return Decision(action, "原按钮仍可用，重新核对后重试")
             return Decision(reason="已按键，等待阶段变化")
@@ -235,7 +236,7 @@ class Controller:
             self.candidate_count = 0
             self.motion.clear()
             self.contact.motion.clear("timeout")
-            return Decision(reason="判定识别超时，正在重新寻找有效时机")
+            return Decision(reason=RecognitionWait("判定识别超时，正在重新寻找有效时机"))
         if self.cfg.get("timing_mode") == "phase":
             result = Decision(**self.phase.step(obs,t,now))
             self.target, self.shot_locked = self.phase.target, self.phase.locked
@@ -248,7 +249,7 @@ class Controller:
         if obs.marker is None or obs.target is None:
             self.motion.clear()
             # 没找到黄色区域不等于新一轮，不能因此解锁连按。
-            return Decision(reason="判定条或浮标暂未识别")
+            return Decision(reason=RecognitionWait("判定条或浮标暂未识别"))
         self.motion.add(t, obs.marker)
         reset = self.motion.reset_detected
         changed = False

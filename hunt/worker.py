@@ -146,7 +146,7 @@ class PortraitWatch:
                                              prepare_lock=not firing, prepare_exit=firing,
                                              read_lobby_coins=firing)
                            if foreground else Reading(Scene(), {}))
-                reading = replace(reading, balance_captured_at=captured_at)
+                reading = replace(reading, balance_captured_at=captured_at, image=image)
                 stable = reading.stable_with(previous)
                 previous = reading
                 self.prepared = None
@@ -219,7 +219,7 @@ class PortraitWatch:
                     point = next((p for template, regions in self.searches for region in regions
                                   if (p := template.position(image, region=region)) is not None), None)
                     if point is not None and not any(template.match(image) for template in self.blockers):
-                        self.sighting = frame.received_at, frame.number, reading, point
+                        self.sighting = frame.received_at, frame.number, replace(reading, image=frame.image), point
                         self.ready.set()
             self.stop.wait(.025)
 
@@ -281,7 +281,8 @@ class PortraitWatch:
                         reticle_stable=reticle_stable,
                         lock_active=True if locked or scene.lock_active is True else None, other_shaman=other)
         self.exit_sighting = (frame.received_at, frame.number,
-                              replace(reading, scene=scene, exit_from_video=True, exit_image=frame.image))
+                              replace(reading, scene=scene, exit_from_video=True, exit_image=frame.image,
+                                      image=frame.image))
         self.ready.set()
 
     def follow_opening_reticle(self, image, point, observed_at, *, portrait=None):
@@ -568,7 +569,7 @@ class Worker:
             self.close_sweep_video()
             self.close_scores()
             self.close_portraits()
-            return Reading(Scene(), {}), foreground
+            return Reading(Scene(), {}, image=image), foreground
         if self.ocr is None:
             self.ocr = WindowsOcr(retry_empty=self.watch.probe)
         recheck_exit = exit_only and hunt_200 and previous.scene.auto_spend_rate is not None
@@ -596,7 +597,7 @@ class Worker:
             self.farm_balance = None
         exit_image = (image if "exit" in reading.controls
                       and (reading.scene.screen, reading.scene.multiplier) == ("arena", 200) else None)
-        reading = replace(reading, balance_captured_at=captured_at, exit_image=exit_image)
+        reading = replace(reading, balance_captured_at=captured_at, exit_image=exit_image, image=image)
         if self.portrait_watch and (not self.allowed() or scene.screen in {"lobby", "reward"}):
             self.close_portraits()
         if self.allowed() and not scene.reticle_mode and (scene.screen, scene.multiplier) == ("arena", 200):
@@ -747,7 +748,6 @@ class Worker:
                         reading, foreground = self.next_reading(device)
                     if reading is None:
                         continue
-                    probe_image = self.image if native_probe and foreground else None
                     stable = self.controller.update(reading)
                     session = self.controller.session
 
@@ -822,12 +822,20 @@ class Worker:
                             portrait_prechecked=self.portrait_prechecked,
                         )
                     issue = None
-                    if foreground and can_navigate() and not navigation and not self.size_mismatch:
-                        if isinstance(reason, RecognitionWait):
+                    confirming = False
+                    evidence = self.controller.previous or reading
+                    if foreground and can_navigate() and (not navigation or isinstance(navigation, RecognitionWait)):
+                        if self.size_mismatch or isinstance(navigation, RecognitionWait):
                             issue = reason
-                        elif stable.scene.screen == "unknown":
+                        elif (evidence.scene.screen != "unknown" and self.controller.stable is not None
+                              and self.controller.stable.scene.screen == "unknown"):
+                            issue, confirming = "正在核对围猎画面", True
+                        elif isinstance(reason, RecognitionWait):
+                            issue = reason
+                        elif (evidence.scene.screen == "unknown" and not (session and session.pending)
+                              and perf_counter() >= self.navigator.opening_until):
                             issue = "围猎页面待识别"
-                    hint = self.watch.observe(issue, perf_counter(), probe_image)
+                    hint = self.watch.observe(issue, perf_counter(), evidence.image, confirming=confirming)
                     self.publish(hint or reason, stable.scene)
                     delay = .35
                     if self.allowed() and reading.scene.screen == "arena":

@@ -6,6 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .recognition import RecognitionWait
 
 SIZE = (432, 960)
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
@@ -49,6 +50,7 @@ class HomeNavigator:
         self.previous = None
         self.sent = None
         self.retry_at = 0.
+        self.opening_until = 0.
 
     def find(self, image):
         height, width = image.shape[:2]
@@ -107,7 +109,7 @@ class HomeNavigator:
         action, point = current
         label = "糖果机" if action == "candy" else EVENTS[self.mode]
         if point is None:
-            return f"等待识别{label}活动入口。"
+            return RecognitionWait(f"等待识别{label}活动入口。")
         if not allowed():
             return f"已识别{label}入口，按 F8 开始。"
         if self.sent is not None and self.same(self.sent, current) and now < self.retry_at:
@@ -115,16 +117,28 @@ class HomeNavigator:
         if not self.same(current, previous):
             return f"正在核对{label}入口。"
 
+        changed = None
+
         def guard():
-            return (allowed() and self.device.foreground()
-                    and self.same(current, self.find(self.device.screenshot(size))) and self.device.foreground())
+            nonlocal changed
+            if not allowed() or not self.device.foreground():
+                return False
+            frame = self.device.screenshot(size)
+            destination = self.find(frame)
+            if not self.same(current, destination):
+                if (destination is None or destination[1] is None) and self.device.foreground():
+                    changed = frame
+                return False
+            return self.device.foreground()
 
         width, height = size
         native = round(point[0] * width / SIZE[0]), round(point[1] * height / SIZE[1])
         self.sent, self.retry_at = current, now + 3
         try:
             if self.device.tap(native, lambda: not allowed(), guard):
+                self.opening_until = self.retry_at
                 return f"已打开入口，等待确认{label}画面。"
         except OSError:
             return f"入口操作未确认，正在重新核对{label}。"
-        return f"入口画面变化，正在重新核对{label}。"
+        reason = f"入口画面变化，正在重新核对{label}。"
+        return RecognitionWait(reason, frame=changed) if changed is not None else reason

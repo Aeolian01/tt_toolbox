@@ -106,6 +106,7 @@ class Reading:
     exit_image: np.ndarray | None = field(default=None, compare=False, repr=False)
     balance_crop: np.ndarray | None = field(default=None, compare=False, repr=False)
     balance_texts: tuple = field(default=(), compare=False, repr=False)
+    image: np.ndarray | None = field(default=None, compare=False, repr=False)
 
     def stable_with(self, previous):
         if self.exit_from_video:

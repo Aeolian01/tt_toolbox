@@ -385,7 +385,7 @@ class Session:
         if scene.screen != "arena" or scene.multiplier not in {1, 200}:
             return None, RecognitionWait("等待确认围猎页面和倍率")
         if self.room != scene.multiplier:
-            return None, "房间倍率变了，请先回围猎大厅核对房间"
+            return None, RecognitionWait("房间倍率变了，请先回围猎大厅核对房间")
         room_near_cap = (room_remaining < SHOT_200 or self.room_spent > 0
                          and room_remaining <= (scene.auto_stop_margin or 0))
         if self.room == 200 and no_shaman and (self.rotate or room_near_cap):

@@ -157,7 +157,7 @@ class RuinsRuntime:
         retrying_advance = move.action == "advance" and pending is not None
         scene_matches = scene.rechecks(current) if retrying_advance else scene.same_action(current)
         if not scene_matches:
-            self.reason = RecognitionWait("点击前画面或读数变化，正在重新识别。")
+            self.reason = RecognitionWait("点击前画面或读数变化，正在重新识别。", frame=frame.image)
             return
         if retrying_advance and not pending.same_advance(current):
             updated, reason = self.expedition.step(current, time.perf_counter())
@@ -174,19 +174,21 @@ class RuinsRuntime:
         else:
             target = dict(current.action_points).get(move.action)
         if target is None:
-            self.reason = RecognitionWait("未确认按钮位置，正在重新识别。")
+            self.reason = RecognitionWait("未确认按钮位置，正在重新识别。", frame=frame.image)
             return
         x, y = target
         width, height = self.size
         point = (round(x * width / SCREEN_SIZE[0]), round(y * height / SCREEN_SIZE[1]))
         checked = False
+        guard_frame = frame.image
 
         def guard():
-            nonlocal checked
+            nonlocal checked, guard_frame
             newest = self.stream.latest
             if not self.fresh(frame):
                 return False
             if self.fresh(newest) and newest.received_at >= frame.received_at:
+                guard_frame = newest.image
                 canvas = detector.canvas(newest.image)
                 if current.reward_button is not None:
                     # Recheck the exact label without another OCR pass on the video stream.
@@ -216,9 +218,9 @@ class RuinsRuntime:
             self.last_action = f"{label} · 我方胜率 {scene.chance}%" if scene.chance is not None else label
             self.reason = "等待画面确认上次点击。"
         elif self._live():
-            self.reason = RecognitionWait("点击条件暂未满足，正在重新核对画面。")
+            self.reason = RecognitionWait("点击条件暂未满足，正在重新核对画面。", frame=guard_frame)
 
-    def _progress(self, stable, now, detector):
+    def _progress(self, stable, now, detector, image=None):
         scene = stable or Scene("unknown")
         expedition = deepcopy(self.expedition) if self.observe else self.expedition
         move, reason = expedition.step(scene, now)
@@ -228,6 +230,8 @@ class RuinsRuntime:
             elif self.expedition.pending or not scene.ready:
                 self.reason = reason
             else:
+                if isinstance(reason, RecognitionWait):
+                    reason = self.watch.observe(reason, now, image) or reason
                 self.pause(reason)
         elif move and self.observe:
             self.reason = f"仅观察 · 建议{ACTION_LABELS[move.action]}"
@@ -272,21 +276,28 @@ class RuinsRuntime:
                     stable = scene if scene.state == "torch_empty" else scene.stable_with(previous)
                     previous = scene
                     if self._live():
-                        self._progress(stable, last_sample, detector)
+                        self._progress(stable, last_sample, detector, frame.image)
                     elif stable and not self.observe:
                         self.expedition.acknowledge(stable, last_sample)
-                issue = None
+                issue = navigation if self._live() and isinstance(navigation, RecognitionWait) else None
+                confirming = False
                 if foreground and self._live() and not navigation:
                     pending = self.expedition.pending
-                    if pending and last_sample - pending.sent_at >= pending.timeout:
-                        issue = f"上次「{ACTION_LABELS[pending.move.action]}」的结果待确认"
-                    elif isinstance(self.reason, RecognitionWait):
+                    if isinstance(self.reason, RecognitionWait):
                         issue = self.reason
+                    elif pending:
+                        if last_sample - pending.sent_at >= pending.timeout:
+                            issue = f"上次「{ACTION_LABELS[pending.move.action]}」的结果待确认"
                     elif scene.state == "unknown":
-                        issue = "遗迹页面待识别"
-                    elif scene.state not in {"wait", "torch_empty"} and (not scene.ready or stable is None):
-                        issue = self.reason if stable else "遗迹页面或关键读数不稳定"
-                hint = self.watch.observe(issue, last_sample, frame.image)
+                        if last_sample >= max(self.navigator.opening_until, self.expedition.ready_at):
+                            issue = "遗迹页面待识别"
+                    elif scene.state not in {"wait", "torch_empty"} and not scene.ready:
+                        missing = {"encounter": "胜率", "entrance": "倍率", "advance": "倍率",
+                                   "reward_gacha": "奖励按钮"}
+                        issue = self.reason if stable else f"遗迹{missing.get(scene.state, '关键读数')}待识别"
+                    elif scene.ready and stable is None:
+                        issue, confirming = "遗迹页面或关键读数不稳定", True
+                hint = self.watch.observe(issue, last_sample, frame.image, confirming=confirming)
                 if hint:
                     self.reason = hint
             latest = self.stream.latest

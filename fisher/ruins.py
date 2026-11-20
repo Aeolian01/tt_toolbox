@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from toolbox.ocr import line_options, read_texts, text_options
+from toolbox.recognition import RecognitionWait
 from .ruins_odds import GLYPH_ASSET, SYMBOLS, OddsGlyphs, color_ink
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -675,7 +676,7 @@ class Expedition:
             if not scene.ready:
                 return None, "无法确认倍率，正在重新识别。"
             if scene.state == "advance" and self.entered_multiplier not in (None, scene.multiplier):
-                return None, "当前倍率与入场时不同，已暂停。"
+                return None, RecognitionWait("当前倍率与入场时不同，已暂停。")
             if self.budget is not None and scene.multiplier > self.budget - self.spent:
                 return None, "下一步会超出本次火把预算，已暂停。"
             if scene.state == "entrance":

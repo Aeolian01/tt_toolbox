@@ -87,7 +87,7 @@ class Controller:
             latest = (refresh_balance or refresh)()
             if (latest.exit_from_video or stable.balance_captured_at is not None
                     and (latest.balance_captured_at is None or latest.balance_captured_at <= stable.balance_captured_at)):
-                return RecognitionWait(BALANCE_WAIT)
+                return RecognitionWait(BALANCE_WAIT, frame=latest.image)
             stable = self.update(latest)
             if (stable.scene.screen, stable.scene.multiplier) != ("arena", 200):
                 return "画面已变化，正在重新识别"
@@ -146,7 +146,10 @@ class Controller:
             if action == "sweep":
                 point = confirmed.controls[action]
         if not same_scene or confirmed.controls.get(action) != point:
-            return "画面已变化，正在重新识别"
+            reason = "画面已变化，正在重新识别"
+            if latest.scene.screen == stable.scene.screen and action not in latest.controls:
+                return RecognitionWait(reason + "，未找到当前按钮", frame=latest.image)
+            return reason
         if auto_exit and not stable.exit_from_video:
             confirmed_at = time()
             self.reconcile(confirmed, confirmed_at)

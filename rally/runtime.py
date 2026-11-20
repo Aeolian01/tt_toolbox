@@ -12,7 +12,7 @@ from toolbox.game import GameRecovery
 from toolbox.ocr import WindowsOcr
 from toolbox.recognition import RecognitionWait, RecognitionWatch
 from .diagnostics import RallyLog, no_log
-from .session import Session
+from .session import RESULT_RETRY_DELAY, Session
 from .vision import Detector, SCREEN_SIZE, Scene, button_ink, crop
 
 
@@ -212,14 +212,25 @@ class Runtime:
                         scene if stable else Scene("unknown"), now,
                         no_log if self.observe else self.log)
                     if action and not self.observe and not self.send(action, detector, size):
-                        message = RecognitionWait("画面有变化，重新核对。")
-                    if not stable or scene.kind == "unknown":
+                        message = "画面有变化，重新核对。"
+                        if self.native_frame is not native_frame:
+                            message = RecognitionWait(message, frame=self.native_frame)
+                    confirming = False
+                    if scene.kind == "unknown":
+                        if self.session.pending is None and not (
+                                self.session.result_sent_at is not None
+                                and now - self.session.result_sent_at < RESULT_RETRY_DELAY):
+                            issue = "总攻页面或控件待确认"
+                    elif not stable:
                         issue = "总攻页面或控件待确认"
+                        confirming = True
                     if not action and self.session.pending and now - self.session.sent_at >= 10:
                         issue = message
+                        confirming = False
                     elif isinstance(message, RecognitionWait):
                         issue = message
-                    hint = self.watch.observe(issue, now, native_frame)
+                        confirming = False
+                    hint = self.watch.observe(issue if self.live() else None, now, native_frame, confirming=confirming)
                     if hint:
                         message = hint
                     if self.observe:

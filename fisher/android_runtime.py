@@ -9,7 +9,7 @@ import time
 from toolbox.android import AdbUnavailable, PACKAGE
 from toolbox.game import GameRecovery, WAIT_FOR_GAME
 from toolbox.navigation import HomeNavigator
-from toolbox.recognition import RecognitionWatch
+from toolbox.recognition import RecognitionWait, RecognitionWatch
 from toolbox.video import VideoFrame, VideoStream
 from .android import AndroidDetector
 from .config import ROOT, DEFAULTS, validate_config
@@ -92,7 +92,7 @@ class AndroidRuntime:
                 pass
         self.messages.put_nowait((kind, value))
 
-    def pause(self, reason):
+    def pause(self, reason, *, reset_watch=True):
         if self.active_since is not None:
             if not self.cfg["dry_run"]:
                 self.progress.casts = self.controller.cast_count
@@ -107,7 +107,8 @@ class AndroidRuntime:
         self.pending = None
         self.game.reset()
         self.navigator.reset()
-        self.watch.reset()
+        if reset_watch:
+            self.watch.reset()
         self.reason = reason
         self.emit("notice", reason)
 
@@ -155,12 +156,23 @@ class AndroidRuntime:
             elif name == "start" and not self.stop.is_set():
                 if not self.focus_ok(now):
                     self.pause("请在模拟器中打开塔塔冒险队，再点开始。")
-                elif self.frame is None or now-self.frame.received_at > .35:
+                    continue
+                if self.frame is None or now-self.frame.received_at > .35:
                     self.pause("画面尚未就绪，请稍后再试。")
-                elif ((self.scene is None or self.scene.observation.state == "UNKNOWN")
-                      and (self.frame.image is None or self.navigator.find(self.frame.image) is None)):
-                    self.pause("请打开游戏主页或钓鱼界面，再点开始。")
-                elif not self.active:
+                    continue
+                navigation = None
+                if self.scene is None or self.scene.observation.state == "UNKNOWN":
+                    if self.frame.image is not None:
+                        navigation = self.navigator.step(self.frame.image, self.size, now, lambda: False)
+                    if navigation is None:
+                        reason = "请打开游戏主页或钓鱼界面，再点开始。"
+                        hint = self.watch.observe(reason, now, self.frame.image)
+                        self.pause(hint or reason, reset_watch=False)
+                        continue
+                if not self.active:
+                    self.navigator.reset()
+                    issue = navigation if isinstance(navigation, RecognitionWait) else None
+                    hint = self.watch.observe(issue, now, self.frame.image)
                     previous = self.controller
                     last_press, pending_ack = previous.last_press, previous.pending_ack
                     shot_target = previous.shot_target if previous.state == "TIMING" and previous.shot_locked else None
@@ -190,7 +202,7 @@ class AndroidRuntime:
                     self.read_after = now
                     self.cancel.clear()
                     self.active = True
-                    self.reason = "仅观察，不点击" if self.cfg["dry_run"] else "自动钓鱼运行中"
+                    self.reason = hint or ("仅观察，不点击" if self.cfg["dry_run"] else "自动钓鱼运行中")
                     self.emit("notice", self.reason)
 
     def guard(self):
@@ -336,14 +348,13 @@ class AndroidRuntime:
                     samples.append(now)
                     self.pending = None  # Unknown/changed states always invalidate an old plan.
                     frame_time = latest.received_at-self.video_delay
-                    native = None
-                    if self.active and self.focus_ok(now):
+                    if self.active and not self.cancel.is_set() and self.focus_ok(now):
                         if self.scene.observation.state != "UNKNOWN":
                             self.navigator.reset()
                         navigation = (self.navigator.step(latest.image, self.size, now, self.recovery_allowed)
                                       if self.scene.observation.state == "UNKNOWN" else None)
-                        issue = "钓鱼页面待识别" if self.scene.observation.state == "UNKNOWN" and not navigation else None
-                        if issue and self.watch.probe(now):
+                        unknown = self.scene.observation.state == "UNKNOWN" and not navigation
+                        if unknown and self.watch.probe(now):
                             try:
                                 native, static = self.static_probe(detector, latest.number)
                             except OSError:
@@ -351,12 +362,20 @@ class AndroidRuntime:
                             if static is not None:
                                 self.frame, self.scene = native, static
                                 frame_time = native.received_at
-                        hint = self.watch.observe(issue, now, native.image if native else None)
                         decision = (Decision(reason=navigation) if navigation else
                                     self.controller.step(self.scene.observation, frame_time, time.perf_counter()))
-                        if hint and self.scene.observation.state == "UNKNOWN" and not decision.pause:
-                            decision = Decision(reason=hint)
+                        issue = decision.reason if isinstance(decision.reason, RecognitionWait) else None
+                        if unknown and self.scene.observation.state == "UNKNOWN":
+                            ack = self.controller.pending_ack
+                            if (now >= self.navigator.opening_until
+                                    and (not ack or now - ack[1] >= self.cfg["action_ack_timeout_s"])):
+                                issue = "钓鱼页面待识别"
+                        hint = self.watch.observe(None if self.cancel.is_set() else issue, now, self.frame.image)
+                        if hint and not decision.pause:
+                            decision.reason = hint
                     else:
+                        if not self.active and self.scene.observation.state != "UNKNOWN":
+                            self.watch.reset()
                         decision = Decision(reason=(focus_reason or WAIT_FOR_GAME) if self.active else self.reason)
                     if decision.pause:
                         reason = decision.reason.replace("空格映射", "触摸位置和延迟设置").replace("按键", "点击")

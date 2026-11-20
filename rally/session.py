@@ -244,7 +244,7 @@ class Session:
                 if self.channel_retry_at is None:
                     self.channel_retry_at = now + 12
                 if now < self.channel_retry_at:
-                    return None, "左侧未找到势力频道，稍后重试。"
+                    return None, RecognitionWait("左侧未找到势力频道，稍后重试。")
                 self.reset_channel_scan()
             upper, lower = (47, 206), (47, 565)
             start, end = (upper, lower) if self.channel_toward_top else (lower, upper)
