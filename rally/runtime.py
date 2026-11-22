@@ -139,8 +139,16 @@ class Runtime:
                 reason = "游戏不在前台"
                 if self.device.foreground():
                     reason = "点击前画面复核失败"
-                    if action.valid_for(self.read_scene(detector, self.capture(size))) and self.device.foreground():
-                        checked = self.live()
+                    current = self.read_scene(detector, self.capture(size))
+                    if not self.device.foreground() or not self.live():
+                        return False
+                    if action.kind == "apply":
+                        self.session.observe_detail(current, self.log)
+                        if action.invite_key != self.session.target:
+                            reason = "小队信息已变化，返回重新匹配邀请"
+                            return False
+                    checked = action.valid_for(current)
+                    if checked:
                         reason = "输入已取消"
             return checked
 
@@ -208,9 +216,11 @@ class Runtime:
                     previous = None
                     message = recovery
                 else:
-                    action, message = self.session.step(
-                        scene if stable else Scene("unknown"), now,
-                        no_log if self.observe else self.log)
+                    log = no_log if self.observe else self.log
+                    if not stable:
+                        # A first frame can identify the squad, but cannot authorize a click.
+                        self.session.observe_detail(scene, log)
+                    action, message = self.session.step(scene if stable else Scene("unknown"), now, log)
                     if action and not self.observe and not self.send(action, detector, size):
                         message = "画面有变化，重新核对。"
                         if self.native_frame is not native_frame:

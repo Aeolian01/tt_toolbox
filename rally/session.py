@@ -40,7 +40,7 @@ class Action:
         return (scene.kind == self.source and (self.invite is None or self.invite in scene.invites)
                 and (self.viewport is None or self.viewport == scene.viewport)
                 and (self.list_buttons is None or self.list_buttons == (scene.invites, scene.uncertain))
-                and (self.kind != "apply" or scene.matches_detail(self.detail_key)
+                and (self.kind != "apply" or scene.allows_detail(self.detail_key, retry=self.retry)
                      and scene.confirms_participate_at(self.point))
                 and (self.kind not in {"open_gold", "open_chat"} or self.point == scene.action_point)
                 and (self.kind != "switch_faction" or self.point == scene.faction_channel)
@@ -85,6 +85,7 @@ class Session:
             self.skipped[self.target] = now + 360
         self.pending = None
         self.target = None
+        self.target_detail_key = None
         self.list_origin = None
         self.result_since = None
         self.result_sent_at = None
@@ -135,7 +136,25 @@ class Session:
                     return Action("select", "list", invite.point, invite, retry=True)
         return None
 
+    def observe_detail(self, scene, log=no_log):
+        current = scene.detail_key
+        if self.target is None or current is None:
+            return
+        previous = self.target_detail_key
+        if previous is None:
+            self.target_detail_key = current
+        elif previous.conflicts_with(current):
+            log("场次变化", 场次=self.target, 原因="小队信息已变化，返回重新匹配邀请")
+            self.target = None
+            self.target_detail_key = None
+            self.pending = None
+        elif previous.member_name is None or previous.level is None:
+            # Keep the first readable value even when a later frame hides it.
+            self.target_detail_key = DetailKey(previous.member_name or current.member_name,
+                                               current.level if previous.level is None else previous.level)
+
     def step(self, scene, now, log=no_log):
+        self.observe_detail(scene, log)
         state = scene.kind
         if state in RESULT_DIALOGS or state in {"result_wait", "result_covered", "rally_failure_wait"}:
             if self.result_since is None:
@@ -289,15 +308,10 @@ class Session:
             if state == "eligible" and self.target is not None and self.target not in self.skipped:
                 if scene.action_point is None:
                     return None, RecognitionWait("等待确认参与按钮的位置。")
-                if (scene.detail_key is None or self.target_detail_key is not None
-                        and self.target_detail_key.level is not None and scene.detail_key.level is None):
+                if not scene.allows_detail(self.target_detail_key):
                     return None, RecognitionWait("等待确认当前总攻场次。")
-                if self.target_detail_key is None:
-                    self.target_detail_key = scene.detail_key
-                if scene.matches_detail(self.target_detail_key):
-                    return Action("apply", state, scene.action_point, detail_key=self.target_detail_key,
-                                  invite_key=self.target), "申请参与总攻。"
-                self.target = None
+                return Action("apply", state, scene.action_point, detail_key=self.target_detail_key,
+                              invite_key=self.target), "申请参与总攻。"
             if self.target is not None and self.target not in self.skipped:
                 if state == "detail" and now - self.sent_at < 7:
                     return None, "重新核对详情页的参与条件。"

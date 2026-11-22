@@ -60,21 +60,19 @@ class Invite:
 
 @dataclass(frozen=True)
 class DetailKey:
-    member_name: bytes
+    member_name: bytes | None
     level: int | None = None
 
-    def matches(self, other):
-        if other is None:
-            return False
-        if self.level is not None and (other.level is None
-                or (self.level ^ other.level).bit_count() > .12 * (self.level | other.level).bit_count()):
-            return False
-        if self.member_name == other.member_name:
+    def conflicts_with(self, other):
+        if (self.level is not None and other.level is not None
+                and (self.level ^ other.level).bit_count() > .12 * (self.level | other.level).bit_count()):
             return True
+        if self.member_name is None or other.member_name is None or self.member_name == other.member_name:
+            return False
         expected = np.frombuffer(self.member_name, np.uint8).reshape(-1, MEMBER_LABEL_WIDTH)
         current = np.frombuffer(other.member_name, np.uint8).reshape(-1, MEMBER_LABEL_WIDTH)
         nearby = cv2.copyMakeBorder(current, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=0)
-        return cv2.matchTemplate(nearby, expected, cv2.TM_CCORR_NORMED).max() >= .94
+        return cv2.matchTemplate(nearby, expected, cv2.TM_CCORR_NORMED).max() < .94
 
 
 @dataclass(frozen=True)
@@ -94,8 +92,15 @@ class Scene:
     action_point: tuple[int, int] | None = None
     participate_box: tuple[int, int, int, int] | None = field(default=None, compare=False)
 
-    def matches_detail(self, key):
-        return key is not None and key.matches(self.detail_key)
+    def allows_detail(self, key, *, retry=False):
+        current = self.detail_key
+        if retry and (key is None or key.member_name is None or current is None or current.member_name is None):
+            return False
+        if key is None:
+            return True
+        if key.level is not None and (current is None or current.level is None):
+            return False
+        return current is None or not key.conflicts_with(current)
 
     def confirms_participate_at(self, point):
         return (self.kind == "eligible" and point is not None and self.participate_box is not None
@@ -105,8 +110,7 @@ class Scene:
         if previous is None:
             return False
         if self.kind == previous.kind == "eligible":
-            same = self.matches_detail(previous.detail_key) or (self.detail_key is None and previous.detail_key is None)
-            return same and self.confirms_participate_at(previous.action_point)
+            return self.allows_detail(previous.detail_key) and self.confirms_participate_at(previous.action_point)
         return self == previous or (previous.kind == self.kind and previous.close is not None
                                     and self.confirms_result_at(previous.close))
 
@@ -474,8 +478,8 @@ class Detector:
         y = roster[1]
         label = gray[y+95:y+117, left:left+MEMBER_LABEL_WIDTH]
         ink = cv2.inRange(label, 0, 105)
-        if not .045 <= cv2.countNonZero(ink) / ink.size <= .62 or np.mean(label > 185) < .18:
-            return None
+        readable = .045 <= cv2.countNonZero(ink) / ink.size <= .62 and np.mean(label > 185) >= .18
+        name = ink.tobytes() if readable else None
         # The white level digits on the left badge are independent of the timer.
         badge = button_ink(frame[y-49:y-20, left+4:left+56])
         x, top, w, h = cv2.boundingRect(badge)
@@ -483,7 +487,7 @@ class Detector:
         if 4 <= w <= 36 and 8 <= h <= 22:
             digits = cv2.resize(badge[top:top+h, x:x+w], (24, 14), interpolation=cv2.INTER_AREA)
             level = int.from_bytes(np.packbits(digits >= 100).tobytes(), "big")
-        return DetailKey(ink.tobytes(), level)
+        return DetailKey(name, level) if name is not None or level is not None else None
 
     def detail(self, frame, gray, back, roster):
         left, top = max(66, back[0] + 25), back[1] - 34
@@ -500,7 +504,7 @@ class Detector:
             button = crop(frame, (left, max(top, top + y - 6), footer[2], top + y + h + 6))
         else:
             if self.anchor(gray, "detail-applied", .85, footer):
-                return Scene("applied", close=back)
+                return Scene("applied", close=back, detail_key=self.detail_identity(frame, gray, roster))
             button = crop(frame, footer)
         texts = read_texts(self.ocr, button_ocr_crops(button))
         # The small detail anchor locates the label. Verify the entire span before using it on its own.
@@ -523,7 +527,7 @@ class Detector:
                     texts = read_texts(self.ocr, button_ocr_crops(inner))
                     status = button_status(texts, False)
         kind = status if status != "eligible" or point is not None else "detail"
-        key = self.detail_identity(frame, gray, roster) if kind == "eligible" else None
+        key = self.detail_identity(frame, gray, roster)
         if kind == "eligible":
             # Stay inside the rounded button even if its edge shifts on the fresh frame.
             left, top, right, bottom = box
