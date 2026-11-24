@@ -17,6 +17,7 @@ DEFAULTS = {
     "timing_mode": "phase", "adaptive_latency": True, "show_preview": False,
     "calibrate_speed": False, "speed_fraction_per_s": DEFAULT_SPEED, "contact_overlap_ratio": .60,
     "dry_run": False, "continuous_fishing": True, "auto_bait": False, "bait_below": 8,
+    "require_cast_luck": False, "min_cast_luck": 8,
     "capture_every_n_frames": 6, "emulator_type": "ldplayer",
     "toggle_hotkey": "F8", "pause_hotkey": "F9", "snapshot_hotkey": "F10",
     "input_latency_ms": 40, "latency_uncertainty_ms": 12, "key_hold_ms": 35,
@@ -43,7 +44,7 @@ def validate_config(data):
     cfg.update(data)
     if not isinstance(cfg["emulator_type"], str) or cfg["emulator_type"] not in EMULATORS:
         raise ValueError("请选择雷电模拟器或MuMu模拟器")
-    for key in ("dry_run", "continuous_fishing", "auto_bait", "adaptive_latency", "show_preview", "calibrate_speed"):
+    for key in ("dry_run", "continuous_fishing", "auto_bait", "require_cast_luck", "adaptive_latency", "show_preview", "calibrate_speed"):
         if not isinstance(cfg[key], bool):
             raise ValueError(f"{key} 必须为 true 或 false")
     if cfg["timing_mode"] not in ("phase", "contact", "center"):
@@ -56,7 +57,7 @@ def validate_config(data):
         "result_retry_jitter_ms": (0, 100), "unknown_timeout_s": (0, 3600),
         "timing_timeout_s": (0, 3600),
         "wait_timeout_s": (10, 600), "action_ack_timeout_s": (2, 20),
-        "max_casts": (1, 10000), "bait_below": (1, 99), "max_session_minutes": (1, 1440),
+        "max_casts": (1, 10000), "bait_below": (1, 99), "min_cast_luck": (1, 99), "max_session_minutes": (1, 1440),
         "template_threshold": (0.5, 0.99),
         "speed_fraction_per_s": (.1, 5), "contact_overlap_ratio": (.05, 1),
     }
@@ -64,7 +65,7 @@ def validate_config(data):
         x = cfg[key]
         if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or not lo <= x <= hi:
             raise ValueError(f"配置 {key} 应为 {lo}～{hi} 的有限数值，实际为 {x!r}")
-    for key in ("max_casts", "bait_below", "capture_every_n_frames"):
+    for key in ("max_casts", "bait_below", "min_cast_luck", "capture_every_n_frames"):
         if int(cfg[key]) != cfg[key]:
             raise ValueError(f"配置 {key} 必须为整数")
         cfg[key] = int(cfg[key])

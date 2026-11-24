@@ -30,6 +30,52 @@ class BaitVisionTests(unittest.TestCase):
         cls.reader = BaitReader()
         cls.addClassCleanup(cls.reader.close)
 
+    def test_untimed_level_waits_for_upgrade_tip_to_clear_before_opening_bag(self):
+        hud = read_image(ROOT/"tests/assets/fish-bait-upgrade-hud.png")
+        original = np.full((993, 447, 3), (222, 207, 135), np.uint8)
+        original[-len(hud):] = hud
+        # Replay the same scene after the tip clears, using the uncovered control from the menu fixture.
+        clear = cv2.resize(original, (560, 1244))
+        reference = cv2.resize(self.frame, (560, 1244))[-540:]
+        clear[-540:][260:360, 247:553] = reference[259:359, 243:549]
+        detector = AndroidDetector(ROOT/"assets/templates")
+        for size in ((447, 993), (432, 960), (1080, 2400)):
+            with self.subTest(size=size):
+                frame = cv2.resize(original, size)
+                r = AndroidRuntime(Mock(), android_config(auto_bait=True))
+                r.size = size
+                r.scene = detector.detect(frame)
+                self.assertEqual(r.scene.observation.state, "IDLE")
+                r.bait_reader = self.reader
+                r.controller.cast_count = 1
+                r.active = True
+                r.cancel.clear()
+                r.focus = True, 100.
+                for n, t in enumerate((90., 90.1, 90.5, 90.7, 99.9)):
+                    r.frame = VideoFrame(frame, t, n)
+                    decision = r.fishing_step(t, t)
+                    self.assertIsNone(decision.action)
+                self.assertIn("等待提示气泡消失", decision.reason)
+                self.assertEqual((r.bait_view.level, r.bait_view.stock, r.bait_view.empty_slot), (3, None, False))
+                self.assertIsNone(r.bait_view.point("BAIT_OPEN"))
+                r.device.tap.assert_not_called()
+                frame = cv2.resize(clear, size)
+                r.scene = detector.detect(frame)
+                r.frame = VideoFrame(frame, 100., 5)
+                decision = r.fishing_step(100., 100.)
+                self.assertEqual((r.bait_view.level, r.bait_view.stock, r.bait_view.bag_covered), (3, 13, False))
+                self.assertEqual(decision.action, "BAIT_OPEN")
+                with patch("fisher.android_runtime.time.perf_counter", return_value=100.):
+                    self.assertTrue(r.dispatch(decision))
+                x, y = r.device.tap.call_args.args[0]
+                self.assertAlmostEqual(x * 447 / size[0], 402, delta=1)
+                self.assertAlmostEqual(y * 993 / size[1], 798, delta=1)
+
+    def test_menu_stock_and_level_follow_the_icons_when_shifted(self):
+        shifted = cv2.warpAffine(self.frame, np.float32([[1, 0, 3], [0, 1, 1]]), self.frame.shape[1::-1])
+        view = self.reader.read(shifted)
+        self.assertEqual((view.level, view.stock, view.menu), (8, 13, True))
+
     def test_real_menu_and_limit_at_video_and_native_sizes(self):
         for w, h in ((432, 960), (1080, 2400)):
             frame = cv2.resize(self.frame, (w, h))
@@ -83,6 +129,29 @@ class BaitVisionTests(unittest.TestCase):
 
 
 class BaitFlowTests(unittest.TestCase):
+    def test_tip_returning_after_opening_bag_blocks_use_until_clear(self):
+        s = BaitSession()
+        self.assertEqual(s.step(FIELD, 8, 0., before_first_cast=True).action, "BAIT_OPEN")
+        s.commit("BAIT_OPEN", FIELD, 0.)
+        covered = replace(MENU, bag_covered=True)
+        for t in (.5, 10.):
+            self.assertIsNone(covered.point("BAIT_USE"))
+            self.assertIsNone(s.step(covered, 8, t).action)
+        self.assertIsNone(s.step(replace(MENU, stock=None), 8, 10.1).action)
+        self.assertEqual(s.step(MENU, 8, 10.2).action, "BAIT_USE")
+
+    def test_luck_drops_after_reaching_limit_below_threshold(self):
+        s = BaitSession()
+        s.step(MENU, 8, 0., before_first_cast=True)
+        s.commit("BAIT_USE", MENU, 0.)
+        s.step(replace(MENU, capped=True), 8, .5)
+        s.step(FIELD, 8, .8)
+        low = replace(FIELD, level=3)
+        for view, t in ((FIELD, 4.), (low, 4.1), (FIELD, 4.2), (low, 4.3)):
+            decision = s.step(view, 8, t)
+            self.assertFalse(decision and decision.action)
+        self.assertEqual(s.step(low, 8, 4.4).action, "BAIT_OPEN")
+
     def test_first_cast_requires_bait_even_with_high_or_unreadable_luck(self):
         for level in (8, 12, None):
             with self.subTest(level=level):
@@ -333,13 +402,66 @@ class BaitFlowTests(unittest.TestCase):
             write_json(data/"settings.json", {"fish": {"continuous": True}})
             cfg, _ = load_settings(data)
             self.assertEqual((cfg["fish"]["auto_bait"], cfg["fish"]["bait_below"]), (False, 8))
-            cfg["fish"].update(auto_bait=True, bait_below=12)
+            self.assertEqual((cfg["fish"]["require_cast_luck"], cfg["fish"]["min_cast_luck"]), (False, 8))
+            cfg["fish"].update(auto_bait=True, bait_below=12, require_cast_luck=True, min_cast_luck=6)
             write_json(data/"settings.json", cfg)
             saved, _ = load_settings(data)
             runtime = fishing_config(saved["fish"], False)
             self.assertTrue(runtime["auto_bait"])
             self.assertEqual(runtime["bait_below"], 12)
+            self.assertEqual((runtime["require_cast_luck"], runtime["min_cast_luck"]), (True, 6))
         for invalid in (0, 100, 1.5, True):
             with self.assertRaises(ValueError):
                 android_config(bait_below=invalid)
             self.assertEqual(setting_values("fish", {"bait_below": invalid})["bait_below"], 8)
+            with self.assertRaises(ValueError):
+                android_config(min_cast_luck=invalid)
+            self.assertEqual(setting_values("fish", {"min_cast_luck": invalid})["min_cast_luck"], 8)
+
+
+class CastLuckTests(unittest.TestCase):
+    def setUp(self):
+        self.runtime = AndroidRuntime(Mock(), android_config(require_cast_luck=True, min_cast_luck=8))
+        self.frame = read_image(ROOT/"tests/assets/fish-bait-menu.png")
+        self.runtime.scene = AndroidDetector(ROOT/"assets/templates").detect(self.frame)
+        self.runtime.size = self.frame.shape[1::-1]
+        self.runtime.active = True
+        self.runtime.cancel.clear()
+        self.runtime.focus = True, 100.
+        self.runtime.bait_reader = Mock()
+
+    def check(self, view, now=100.):
+        self.runtime.bait_reader.read.return_value = view
+        self.runtime.frame = VideoFrame(self.frame, now, 1)
+        return self.runtime.before_cast(Decision("CAST"), now)
+
+    def test_limit_alone_checks_each_cast_including_retries(self):
+        r = self.runtime
+        r.controller.pending_ack = ("IDLE", 90.)
+        with patch("fisher.android_runtime.time.perf_counter", return_value=100.):
+            for level in (0, 7, None):
+                decision = self.check(replace(FIELD, level=level))
+                self.assertIsNone(decision.action)
+                self.assertFalse(r.dispatch(Decision("CAST")))
+            r.device.tap.assert_not_called()
+            self.assertEqual(self.check(replace(FIELD, level=9)).action, "CAST")
+            r.frame = VideoFrame(self.frame, 100., 2)
+            self.assertFalse(r.dispatch(Decision("CAST")))
+            self.assertTrue(r.dispatch(self.check(replace(FIELD, level=8))))
+            r.device.tap.assert_called_once()
+        for action, state in (("HOOK", "BITE"), ("HIT", "TIMING"), ("CLOSE", "RESULT")):
+            r.scene.observation.state = state
+            self.assertEqual(r.before_cast(Decision(action), 101.).action, action)
+
+    def test_bait_has_priority_then_cap_or_empty_still_requires_luck(self):
+        for ending in (replace(FIELD, capped=True), replace(FIELD, stock=0)):
+            with self.subTest(ending=ending):
+                r = self.runtime
+                r.cfg.update(auto_bait=True, bait_below=5)
+                r.bait = BaitSession()
+                self.assertEqual(self.check(FIELD).action, "BAIT_OPEN")
+                self.assertIsNone(self.check(ending, 101.).action)
+                wait = self.check(replace(FIELD, stock=0), 102.)
+                self.assertIsNone(wait.action)
+                self.assertIn("等待达到 8 级", wait.reason)
+                self.assertEqual(self.check(replace(FIELD, level=8, stock=0), 103.).action, "CAST")

@@ -235,29 +235,43 @@ class AndroidRuntime:
 
     def before_cast(self, decision, now):
         self.bait_frame = None
-        if not self.cfg["auto_bait"] or decision.pause:
+        check_luck = decision.action == "CAST" and self.cfg["require_cast_luck"]
+        if decision.pause or not (self.cfg["auto_bait"] or check_luck):
             return decision
         state = self.scene.observation.state
-        if state != "IDLE" and self.bait.phase == "idle":
+        bait_active = self.cfg["auto_bait"] and self.bait.phase != "idle"
+        if state != "IDLE" and not bait_active:
             self.bait.reset_readings()
             return decision
-        if self.bait.phase == "idle" and (self.controller.pending_ack or decision.action != "CAST"):
+        start_bait = self.cfg["auto_bait"] and decision.action == "CAST" and not self.controller.pending_ack
+        if not (bait_active or start_bait or check_luck):
             return decision
         if self.bait_reader is None:
             self.bait_reader = BaitReader()
         self.bait_view = self.bait_reader.read(self.frame.image, feedback=self.bait.phase not in ("idle", "closing"), now=now)
         self.bait_frame = self.frame
-        old_phase = self.bait.phase
-        result = self.bait.step(self.bait_view, self.cfg["bait_below"], now,
-                                observe=self.cfg["dry_run"], idle_screen=state == "IDLE",
-                                before_first_cast=self.controller.cast_count == 0)
-        if result is not None:
-            if self.bait.reason and result.reason == self.bait.reason and old_phase != "closing":
-                self.bait_notice_until = now + 2.
-            return result
+        if bait_active or start_bait:
+            old_phase = self.bait.phase
+            result = self.bait.step(self.bait_view, self.cfg["bait_below"], now,
+                                    observe=self.cfg["dry_run"], idle_screen=state == "IDLE",
+                                    before_first_cast=self.controller.cast_count == 0)
+            if result is not None:
+                if self.bait.reason and result.reason == self.bait.reason and old_phase != "closing":
+                    self.bait_notice_until = now + 2.
+                return result
+        if check_luck and (reason := self.cast_luck_wait()):
+            return Decision(reason=reason)
         if now < self.bait_notice_until:
             decision.reason = self.bait.reason
         return decision
+
+    def cast_luck_wait(self):
+        if self.bait_frame is not self.frame or self.bait_view is None or self.bait_view.level is None:
+            return RecognitionWait("抛竿前等待确认幸运等级")
+        minimum = self.cfg["min_cast_luck"]
+        if self.bait_view.level < minimum:
+            return f"幸运 {self.bait_view.level} 级，等待达到 {minimum} 级再抛竿"
+        return None
 
     def commit_input(self, action, now):
         if action in BAIT_ACTIONS:
@@ -295,6 +309,8 @@ class AndroidRuntime:
             point = round(target[0]*width/560), height - round((540-target[1])*width/560)
         elif self.cfg["auto_bait"] and (self.bait.phase != "idle" or
                 (decision.action == "CAST" and self.controller.cast_count == 0 and not self.bait.initial_done)):
+            return False
+        elif decision.action == "CAST" and self.cfg["require_cast_luck"] and self.cast_luck_wait():
             return False
         elif self.scene.observation.state == expected.get(decision.action):
             point = self.scene.tap_point(decision.action, self.size)

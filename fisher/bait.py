@@ -23,12 +23,13 @@ class BaitView:
     capped: bool
     success: bool | None = False
     empty_slot: bool = False
+    bag_covered: bool = False
 
     def point(self, action):
         # Coordinates are in the bottom 540 rows of a 560-wide game image.
         if action == "BAIT_DISMISS" and self.menu:
             return (278, 165)  # Open water beside the panel.
-        if self.stock is None or self.stock <= 0 or self.capped:
+        if self.bag_covered or self.stock is None or self.stock <= 0 or self.capped:
             return None
         if action == "BAIT_OPEN" and not self.menu:
             return self.bag
@@ -41,7 +42,8 @@ class BaitReader:
     def __init__(self):
         folder = ROOT / "assets/fish"
         self.templates = {}
-        for name in ("bait-bag", "bait-use", "bait-notify", "bait-clock", "fish-guide", "fish-reward"):
+        for name in ("bait-bag", "bait-use", "bait-notify", "bait-clock", "bait-clover",
+                     "fish-guide", "fish-reward"):
             content = (folder / f"{name}.png").read_bytes()
             self.templates[name] = cv2.imdecode(np.frombuffer(content, np.uint8), cv2.IMREAD_GRAYSCALE)
         limit = cv2.imdecode(np.frombuffer((folder/"bait-limit.png").read_bytes(), np.uint8), cv2.IMREAD_UNCHANGED)
@@ -73,8 +75,16 @@ class BaitReader:
         return int(digits)
 
     def level(self, hsv, gray):
-        if locate(gray, self.templates["bait-clock"], (24, 317, 58, 346)):
-            ink = cv2.inRange(hsv[278:317, 36:81], (20, 55, 185), (42, 148, 255))
+        clover = locate(gray, self.templates["bait-clover"], (17, 255, 103, 289))
+        if clover:
+            x, y = clover
+            digits = (x-21, y+7)
+        else:
+            clock = locate(gray, self.templates["bait-clock"], (24, 317, 60, 346))
+            digits = (clock[0]-5, clock[1]-52) if clock else None
+        if digits:
+            x, y = digits
+            ink = cv2.inRange(hsv[y:y+39, x:x+45], (20, 55, 185), (42, 148, 255))
             return self.number(ink, (21, 31), 2, .70)
         # The bare slot shows water above the shoreline. The guide below fixes its location.
         area = hsv[267:319, 25:92]
@@ -86,8 +96,9 @@ class BaitReader:
             return 0
         return None
 
-    def stock(self, hsv):
-        crop = hsv[320:343, 472:528]
+    def stock(self, hsv, bag):
+        x, y = bag
+        crop = hsv[y+25:y+48, x-28:x+28]
         readings = set()
         for cut in (140, 160, 185):
             ink = cv2.inRange(crop, (0, 0, cut), (179, 75, 255))
@@ -112,9 +123,12 @@ class BaitReader:
         hud = full[-540:]
         gray = cv2.cvtColor(hud, cv2.COLOR_BGR2GRAY)
         hsv = cv2.cvtColor(hud, cv2.COLOR_BGR2HSV)
-        bag = locate(gray, self.templates["bait-bag"], (464, 266, 538, 324), .80)
-        stock = self.stock(hsv) if bag else None
-        empty_slot = bag is None and self.empty_bag_slot(hsv, gray)
+        # A reward tooltip spans the water to the left of the bag and the bag itself.
+        paper = cv2.inRange(hsv[253:349, 412:524], (0, 0, 216), (179, 45, 255))
+        bag_covered = np.count_nonzero(np.mean(paper > 0, axis=1) > .85) >= 10
+        bag = None if bag_covered else locate(gray, self.templates["bait-bag"], (464, 266, 538, 324), .80)
+        stock = self.stock(hsv, bag) if bag else None
+        empty_slot = not bag_covered and bag is None and self.empty_bag_slot(hsv, gray)
         use = locate(gray, self.templates["bait-use"], (400, 111, 484, 169), .83)
         notify = locate(gray, self.templates["bait-notify"], (379, 177, 501, 229), .82)
         panel = hsv[28:110, 347:539]
@@ -144,7 +158,7 @@ class BaitReader:
                         success = True
                 except OSError:
                     self.next_ocr = now + 5.
-        return BaitView(self.level(hsv, gray), stock, bag, use, menu, capped, success, empty_slot)
+        return BaitView(self.level(hsv, gray), stock, bag, use, menu, capped, success, empty_slot, bag_covered)
 
     def close(self):
         if self.ocr is not None:
@@ -154,6 +168,7 @@ class BaitReader:
 BAIT_ACTIONS = {"BAIT_OPEN", "BAIT_USE", "BAIT_DISMISS"}
 BAIT_ANIMATION_SECONDS = 3.
 BAIT_RECHECK_SECONDS = 8.
+BAIT_COVERED_REASON = "等待提示气泡消失后打窝"
 
 
 class BaitSession:
@@ -161,16 +176,18 @@ class BaitSession:
         self.blocked = blocked
         self.initial_done = False
         self.phase = "idle"
-        self.previous_low = None
+        self.previous_level = None
+        self.capped_level = None
         self.previous_empty = False
         self.before = self.ack_stock = None
+        self.level_at_use = None
         self.deadline = self.last_input = self.animation_until = float("-inf")
         self.reason = ""
         self.dismissals = 0
         self.success_seen = False
 
     def reset_readings(self):
-        self.previous_low = self.ack_stock = None
+        self.previous_level = self.ack_stock = None
         self.previous_empty = False
 
     def interrupt(self):
@@ -179,9 +196,10 @@ class BaitSession:
         self.success_seen = False
 
     def step(self, view, threshold, now, *, observe=False, idle_screen=True, before_first_cast=False):
-        low = None if view.level is None or not idle_screen else view.level < threshold
-        confirmed = low is not None and low == self.previous_low
-        self.previous_low = low
+        previous = self.previous_level
+        level = self.previous_level = view.level if idle_screen else None
+        low = None if level is None else level < threshold
+        confirmed = low is not None and previous is not None and low == (previous < threshold)
         if confirmed and (low is False or self.phase != "idle"):
             self.blocked = low
         empty = idle_screen and now >= self.animation_until and view.empty_slot
@@ -189,6 +207,11 @@ class BaitSession:
         self.previous_empty = empty
         if self.phase == "idle" and not exhausted:
             initial = before_first_cast and not self.initial_done
+            # A team's capped level may itself be below the configured threshold.
+            if self.blocked and low and self.capped_level is not None and level < self.capped_level:
+                if previous != level:
+                    return Decision(reason="正在复核幸运等级")
+                self.blocked = False
             if not initial and (low is None or low == self.blocked):
                 return None
             if empty:
@@ -199,7 +222,11 @@ class BaitSession:
                 if initial:
                     return Decision(reason="仅观察 · 首次抛竿前先打窝")
                 return Decision(reason=f"仅观察 · 幸运等级 {view.level}，已满足打窝条件")
+            if view.bag_covered:
+                return Decision(reason=BAIT_COVERED_REASON)
             self.blocked = low is not False
+            self.capped_level = None
+            self.level_at_use = None
             self.success_seen = False
             self.phase = "ready"
             self.deadline = now + BAIT_RECHECK_SECONDS
@@ -218,14 +245,18 @@ class BaitSession:
             return Decision(action, self.reason)
 
         if view.capped or exhausted:
+            if view.capped:
+                self.capped_level = level if level is not None else self.level_at_use
+                if self.capped_level is not None:
+                    self.blocked = self.capped_level < threshold
             if before_first_cast and not observe:
                 self.initial_done = True
             if self.phase == "idle" and (not view.menu or observe):
                 return None
             self.phase = "closing" if view.menu else "idle"
-            self.reason = "已达使用上限，恢复钓鱼" if view.capped else "打窝道具已用完，恢复钓鱼"
+            self.reason = "已达使用上限，结束本次打窝" if view.capped else "打窝道具已用完"
             self.dismissals = 0
-            self.previous_low = None
+            self.previous_level = None
             return Decision(reason=self.reason)
         new_success = view.success and not self.success_seen
         if view.success is not None:
@@ -246,6 +277,8 @@ class BaitSession:
             return Decision(reason="等待打窝动画")
         if not idle_screen:
             return Decision(reason="等待打窝画面恢复")
+        if view.bag_covered:
+            return Decision(reason=BAIT_COVERED_REASON)
         if self.phase == "opening" and not view.menu and now < self.deadline:
             return Decision(reason="等待打窝菜单")
         if now - self.last_input < .25:
@@ -268,4 +301,5 @@ class BaitSession:
             self.animation_until = now + BAIT_ANIMATION_SECONDS
             self.phase = "feedback"
             self.before = view.stock
+            self.level_at_use = view.level
             self.ack_stock = None

@@ -22,7 +22,8 @@ from toolbox.windows import enable_dpi_awareness
 TITLE = "塔塔冒险队工具箱"
 FIELDS = {
     "fish": (("max_casts", "最多抛竿次数"), ("latency", "点击延迟（毫秒）"),
-             ("video_delay", "画面延迟（毫秒）"), ("bait_below", "幸运等级低于（1～99）")),
+             ("video_delay", "画面延迟（毫秒）"), ("bait_below", "打窝等级低于（1～99）"),
+             ("min_cast_luck", "抛竿最低幸运等级（1～99）")),
     "ruins": (("budget", "火把预算"), ("retreat_below", "撤退胜率（%）")),
     "hunt": (("budget", "200 倍总预算（金猎币）"), ("room_cap", "200 倍单房换房额度"),
              ("stock", "目标锁定库存")),
@@ -138,6 +139,10 @@ class App:
             ttk.Label(tab, text=label).grid(row=row, column=0, sticky="w", pady=3)
             entry = ttk.Entry(tab, textvariable=variable, width=12)
             entry.grid(row=row, column=1, padx=10)
+            if key in ("bait_below", "min_cast_luck"):
+                flag, text = ("auto_bait", "自动打窝") if key == "bait_below" else ("require_cast_luck", "低于此等级不抛竿")
+                inputs[flag] = tk.BooleanVar(value=values[flag])
+                ttk.Checkbutton(tab, text=text, variable=inputs[flag]).grid(row=row, column=2, sticky="w")
             if mode == "hunt" and key == "budget":
                 budget_entry = entry
                 inputs["unlimited"] = unlimited = tk.BooleanVar(value=values[key] is None)
@@ -149,9 +154,6 @@ class App:
                     row=row, column=2, sticky="w")
                 toggle_budget()
         if mode == "fish":
-            inputs["auto_bait"] = bait = tk.BooleanVar(value=values["auto_bait"])
-            ttk.Checkbutton(tab, text="自动打窝", variable=bait).grid(
-                row=len(options)-1, column=2, sticky="w")
             inputs["continuous"] = variable = tk.BooleanVar(value=values["continuous"])
             ttk.Checkbutton(tab, text="持续钓鱼", variable=variable).grid(
                 row=len(options), column=0, columnspan=2, sticky="w", pady=3)
@@ -181,8 +183,9 @@ class App:
         if mode == "fish":
             values["continuous"] = widgets["continuous"].get()
             values["auto_bait"] = widgets["auto_bait"].get()
-            if not 1 <= values["bait_below"] <= 99:
-                raise ValueError("幸运等级阈值须为 1～99 的整数。")
+            values["require_cast_luck"] = widgets["require_cast_luck"].get()
+            if not 1 <= values["bait_below"] <= 99 or not 1 <= values["min_cast_luck"] <= 99:
+                raise ValueError("打窝和抛竿的幸运等级须为 1～99 的整数。")
         if values != setting_values(mode, values):
             raise ValueError("设置超出范围，请核对预算、次数和延迟。")
         return values

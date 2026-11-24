@@ -60,6 +60,8 @@ class Status:
 def fishing_config(values, observe):
     return android_config(dry_run=observe, continuous_fishing=values["continuous"],
                           auto_bait=values.get("auto_bait", False), bait_below=values.get("bait_below", 8),
+                          require_cast_luck=values.get("require_cast_luck", False),
+                          min_cast_luck=values.get("min_cast_luck", 8),
                           max_casts=values["max_casts"], input_latency_ms=values["latency"])
 
 
