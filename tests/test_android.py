@@ -32,6 +32,30 @@ class AndroidLayoutTests(unittest.TestCase):
                 self.assertEqual(scene.offset, 149)
                 self.assertEqual(scene.tap_point("CAST", (1080, 2400)), (534, 2053))
 
+    def test_rod_upgrade_tip_leaves_enough_of_the_cast_button_visible(self):
+        from fisher.vision import read_image
+        frame = np.zeros((598, 336, 3), np.uint8)
+        frame[454:528, 127:205] = read_image(ROOT/"tests/assets/fish-idle-rod-tip.png")
+        observation = self.detector.detect(frame).observation
+        self.assertEqual(observation.state, "IDLE")
+        self.assertLess(observation.scores["idle"], .68)
+        self.assertGreaterEqual(observation.scores["idle_lower"], .85)
+        self.assertEqual(observation.confidence, observation.scores["idle_lower"])
+
+        strict = AndroidDetector(ROOT/"assets/templates", threshold=.99)
+        self.assertEqual(strict.detect(frame).observation.state, "UNKNOWN")
+
+    def test_full_cast_button_matches_first_and_green_alone_is_insufficient(self):
+        frame = make_frame("IDLE")
+        observation = self.detector.detect(frame).observation
+        self.assertEqual(observation.state, "IDLE")
+        self.assertNotIn("idle_lower", observation.scores)
+
+        frame[454:528, 127:205] = (50, 210, 50)
+        observation = self.detector.detect(frame).observation
+        self.assertEqual(observation.state, "UNKNOWN")
+        self.assertLess(observation.scores["idle_lower"], .85)
+
     def test_centered_claim_dialog_uses_its_own_touch_coordinates(self):
         padding = np.zeros((74, 336, 3), np.uint8)
         scene = self.detector.detect(np.concatenate((padding, make_frame("CLAIM"), padding)))

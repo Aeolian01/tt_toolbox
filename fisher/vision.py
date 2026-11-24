@@ -54,6 +54,9 @@ class Detector:
             if template.shape[:2] != (y2-y1, x2-x1):
                 raise ValueError(f"识别模板尺寸错误：{name}")
             self.templates[name] = (template, box, pad)
+        # 鱼竿升级提示会挡住下钩按钮上部，底部 25 行仍能看到鱼竿图案。
+        idle, (x1, _, x2, y2), pad = self.templates["idle"]
+        self.templates["idle_lower"] = (idle[-25:], (x1, y2-25, x2, y2), pad)
         self.threshold = threshold
 
     def match(self, img, name):
@@ -167,8 +170,11 @@ class Detector:
                 tl,tr=self.track_bounds(hsv)
                 return Observation("TIMING", cap_score, marker, target, y, clear, scores,
                                    marker_left=ml, marker_right=mr,track_left=tl,track_right=tr), img
-        if green > 0.20 and score("idle") >= self.threshold:
-            return Observation("IDLE", score("idle"), scores=scores), img
+        if green > 0.20:
+            if score("idle") >= self.threshold:
+                return Observation("IDLE", score("idle"), scores=scores), img
+            if score("idle_lower") >= max(.85, self.threshold):
+                return Observation("IDLE", score("idle_lower"), scores=scores), img
         if float(np.mean(btn[:, :, 1])) < 55 and score("wait") >= self.threshold:
             return Observation("WAIT", score("wait"), scores=scores), img
         return Observation(scores=scores), img
