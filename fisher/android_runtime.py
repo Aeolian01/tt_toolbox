@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Cancellable fishing loop; input stays bound to one emulator and the game."""
 from collections import deque
+from copy import copy
 from dataclasses import dataclass
 import queue
 import threading
@@ -12,6 +13,7 @@ from toolbox.navigation import HomeNavigator
 from toolbox.recognition import RecognitionWait, RecognitionWatch
 from toolbox.video import VideoFrame, VideoStream
 from .android import AndroidDetector
+from .bait import BAIT_ACTIONS, BaitReader, BaitSession
 from .config import ROOT, DEFAULTS, validate_config
 from .controller import Controller, Decision
 from .vision import LABELS
@@ -32,11 +34,13 @@ class FishingProgress:
     elapsed: float = 0.0
     result_open: bool = False
     open_round: bool = False
+    bait: BaitSession | None = None
 
     def clear(self):
         self.casts = self.results = self.rounds = 0
         self.elapsed = 0.0
         self.result_open = self.open_round = False
+        self.bait = None
 
 
 class AndroidRuntime:
@@ -68,6 +72,9 @@ class AndroidRuntime:
         self.controller = Controller(self.cfg)
         self.size = None
         self.progress = progress if progress is not None else FishingProgress()
+        self.bait = copy(self.progress.bait) if self.progress.bait else BaitSession()
+        self.bait_reader = self.bait_frame = self.bait_view = None
+        self.bait_notice_until = 0.
         self.active_since = None
         self.restore_counters()
         self.completed_rounds = self.progress.rounds
@@ -93,6 +100,7 @@ class AndroidRuntime:
         self.messages.put_nowait((kind, value))
 
     def pause(self, reason, *, reset_watch=True):
+        self.bait.reset_readings()
         if self.active_since is not None:
             if not self.cfg["dry_run"]:
                 self.progress.casts = self.controller.cast_count
@@ -101,10 +109,12 @@ class AndroidRuntime:
                 self.progress.elapsed += time.perf_counter() - self.active_since
                 self.progress.result_open = self.controller.state == "RESULT"
                 self.progress.open_round = self.open_round
+                self.progress.bait = copy(self.bait)
             self.active_since = None
         self.active = False
         self.cancel.set()
         self.pending = None
+        self.bait_frame = None
         self.game.reset()
         self.navigator.reset()
         if reset_watch:
@@ -139,6 +149,8 @@ class AndroidRuntime:
         self.controller.cast_count, self.controller.result_count = casts, results
         self.open_round = False
         self.pending = None
+        self.bait.reset_readings()
+        self.bait_frame = None
         self.read_after = now
         self.navigator.reset()
 
@@ -149,6 +161,7 @@ class AndroidRuntime:
                 self.pause("已暂停")
             elif name == "new" and not self.active and not self.stop.is_set():
                 self.progress.clear()
+                self.bait = BaitSession()
                 self.restore_counters()
                 self.completed_rounds = 0
                 self.open_round = False
@@ -180,6 +193,8 @@ class AndroidRuntime:
                         self.cfg, delay_ms = value
                         self.video_delay = delay_ms / 1000
                         self.controller = Controller(self.cfg)
+                    if not self.cfg["auto_bait"]:
+                        self.bait.interrupt()
                     self.controller.reset(now - self.progress.elapsed)
                     self.controller.entered = now
                     self.controller.last_press = last_press
@@ -212,6 +227,50 @@ class AndroidRuntime:
                 and self.scene.observation.state != "UNKNOWN"
                 and self.frame is not None and 0 <= now-self.frame.received_at < .35)
 
+    def fishing_step(self, frame_time, now):
+        if self.cfg["auto_bait"] and self.bait.phase != "idle" and not self.controller.duration_limit_reached(now):
+            # An animation can resemble another fishing state. Only the bait session owns input here.
+            return self.before_cast(Decision(), now)
+        return self.before_cast(self.controller.step(self.scene.observation, frame_time, now), now)
+
+    def before_cast(self, decision, now):
+        self.bait_frame = None
+        if not self.cfg["auto_bait"] or decision.pause:
+            return decision
+        state = self.scene.observation.state
+        if state != "IDLE" and self.bait.phase == "idle":
+            self.bait.reset_readings()
+            return decision
+        if self.bait.phase == "idle" and (self.controller.pending_ack or decision.action != "CAST"):
+            return decision
+        if self.bait_reader is None:
+            self.bait_reader = BaitReader()
+        self.bait_view = self.bait_reader.read(self.frame.image, feedback=self.bait.phase not in ("idle", "closing"), now=now)
+        self.bait_frame = self.frame
+        old_phase = self.bait.phase
+        result = self.bait.step(self.bait_view, self.cfg["bait_below"], now,
+                                observe=self.cfg["dry_run"], idle_screen=state == "IDLE",
+                                before_first_cast=self.controller.cast_count == 0)
+        if result is not None:
+            if self.bait.reason and result.reason == self.bait.reason and old_phase != "closing":
+                self.bait_notice_until = now + 2.
+            return result
+        if now < self.bait_notice_until:
+            decision.reason = self.bait.reason
+        return decision
+
+    def commit_input(self, action, now):
+        if action in BAIT_ACTIONS:
+            completed = time.perf_counter()
+            self.bait.commit(action, self.bait_view, completed)
+            self.bait_frame = None
+            # Drop frames that were already in flight when the tap was sent.
+            self.read_after = completed if action == "BAIT_USE" else completed + self.video_delay
+        else:
+            self.controller.commit(action, now)
+            if action == "CAST":
+                self.open_round = True
+
     def dispatch(self, decision):
         if self.cfg["dry_run"] or not self.guard():
             self.pending = None
@@ -224,10 +283,23 @@ class AndroidRuntime:
             self.pending = None  # A new frame must confirm the next opportunity.
             return False
         expected = {"CAST": "IDLE", "HOOK": "BITE", "HIT": "TIMING", "CLOSE": "RESULT"}
-        if self.scene.observation.state != expected.get(decision.action):
-            self.pending = None
+        self.pending = None
+        if decision.action in BAIT_ACTIONS:
+            if (not self.cfg["auto_bait"] or self.scene.observation.state != "IDLE"
+                    or self.bait_frame is not self.frame or self.bait_view is None):
+                return False
+            target = self.bait_view.point(decision.action)
+            if target is None:
+                return False
+            width, height = self.size
+            point = round(target[0]*width/560), height - round((540-target[1])*width/560)
+        elif self.cfg["auto_bait"] and (self.bait.phase != "idle" or
+                (decision.action == "CAST" and self.controller.cast_count == 0 and not self.bait.initial_done)):
             return False
-        point = self.scene.tap_point(decision.action, self.size)
+        elif self.scene.observation.state == expected.get(decision.action):
+            point = self.scene.tap_point(decision.action, self.size)
+        else:
+            return False
         checked = False
 
         def cancelled():
@@ -244,18 +316,14 @@ class AndroidRuntime:
             # The tap may have reached the game even if ADB timed out.
             self.pending = None
             if checked:
-                self.controller.commit(decision.action, now)
-                if decision.action == "CAST":
-                    self.open_round = True
+                self.commit_input(decision.action, now)
             self.reason = "模拟器操作超时，正在重新核对钓鱼画面"
             self.emit("notice", self.reason)
             return False
         self.pending = None
         if sent:
             # Commit from request time: the configured input latency covers ADB transport.
-            self.controller.commit(decision.action, now)
-            if decision.action == "CAST":
-                self.open_round = True
+            self.commit_input(decision.action, now)
             elapsed = (time.perf_counter()-now)*1000
             self.actions.append((decision.action, round(elapsed, 1)))
             self.emit("action", {"action": decision.action, "ms": elapsed,
@@ -315,10 +383,13 @@ class AndroidRuntime:
                 latest = self.stream.latest
                 if self.active and not self.focus_ok(now):
                     self.pending = None
+                    self.bait.reset_readings()
+                    self.bait_frame = None
                     self.watch.reset()
                 last_frame_at = latest.received_at if latest is not None else connected_at
                 if latest is None or now - last_frame_at > .35:
                     self.pending = None
+                    self.bait.reset_readings()
                     if now - last_frame_at >= 10 and now >= self.stream.renewing_until:
                         if restarted:
                             raise OSError("重开视频后仍未收到新画面，请检查模拟器后重新连接。")
@@ -354,7 +425,8 @@ class AndroidRuntime:
                         navigation = (self.navigator.step(latest.image, self.size, now, self.recovery_allowed)
                                       if self.scene.observation.state == "UNKNOWN" else None)
                         unknown = self.scene.observation.state == "UNKNOWN" and not navigation
-                        if unknown and self.watch.probe(now):
+                        bait_active = self.cfg["auto_bait"] and self.bait.phase != "idle"
+                        if unknown and not bait_active and self.watch.probe(now):
                             try:
                                 native, static = self.static_probe(detector, latest.number)
                             except OSError:
@@ -362,10 +434,12 @@ class AndroidRuntime:
                             if static is not None:
                                 self.frame, self.scene = native, static
                                 frame_time = native.received_at
-                        decision = (Decision(reason=navigation) if navigation else
-                                    self.controller.step(self.scene.observation, frame_time, time.perf_counter()))
+                        if navigation:
+                            decision = Decision(reason=navigation)
+                        else:
+                            decision = self.fishing_step(frame_time, time.perf_counter())
                         issue = decision.reason if isinstance(decision.reason, RecognitionWait) else None
-                        if unknown and self.scene.observation.state == "UNKNOWN":
+                        if unknown and not bait_active and self.scene.observation.state == "UNKNOWN":
                             ack = self.controller.pending_ack
                             if (now >= self.navigator.opening_until
                                     and (not ack or now - ack[1] >= self.cfg["action_ack_timeout_s"])):
@@ -406,6 +480,8 @@ class AndroidRuntime:
             self.stop.set()
             if self.stream:
                 self.stream.close()
+            if self.bait_reader:
+                self.bait_reader.close()
             if self.focus_thread:
                 self.focus_thread.join(timeout=4)
             self.emit("finished", self.reason)

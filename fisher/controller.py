@@ -160,9 +160,12 @@ class Controller:
             self.next_result_press_at = now + self.cfg["result_retry_s"] + self.rng.uniform(-jitter, jitter)
         self.ack_recheck = False
 
+    def duration_limit_reached(self, now):
+        return not self.cfg["continuous_fishing"] and now-self.started >= self.cfg["max_session_minutes"]*60
+
     def step(self, obs, frame_time, now=None):
         now = frame_time if now is None else now
-        if not self.cfg["continuous_fishing"] and now-self.started >= self.cfg["max_session_minutes"]*60:
+        if self.duration_limit_reached(now):
             return Decision(reason="达到本次运行时长上限", pause=True, pause_code="duration_limit")
         if obs.state == "UNKNOWN":
             self.contact.motion.clear("unknown")

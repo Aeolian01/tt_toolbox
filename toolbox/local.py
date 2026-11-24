@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "TataToolbox"
 DEFAULTS = {
     "device": {"adb": "", "serial": ""},
-    "fish": {"continuous": False, "max_casts": 20, "latency": 60, "video_delay": 60},
+    "fish": {"continuous": False, "auto_bait": False, "bait_below": 8,
+             "max_casts": 20, "latency": 60, "video_delay": 60},
     "ruins": {"budget": 20, "retreat_below": 30},
     "hunt": {"budget": 20000, "stock": 5, "room_cap": 5000},
 }
@@ -56,7 +57,7 @@ def read_json(path):
 def setting_values(group, source):
     result = deepcopy(DEFAULTS[group])
     ranges = {
-        "max_casts": (1, 10000), "latency": (0, 250), "video_delay": (0, 250),
+        "max_casts": (1, 10000), "bait_below": (1, 99), "latency": (0, 250), "video_delay": (0, 250),
         "budget": (1, 999999999 if group == "hunt" else 99999999),
         "retreat_below": (0, 100), "stock": (1, 999), "room_cap": (200, 999999999),
     }
@@ -65,7 +66,7 @@ def setting_values(group, source):
         if group == "device":
             if isinstance(value, str):
                 result[key] = value.strip()
-        elif key == "continuous":
+        elif key in ("continuous", "auto_bait"):
             if type(value) is bool:
                 result[key] = value
         elif key == "budget" and value is None:

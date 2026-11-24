@@ -22,7 +22,7 @@ from toolbox.windows import enable_dpi_awareness
 TITLE = "塔塔冒险队工具箱"
 FIELDS = {
     "fish": (("max_casts", "最多抛竿次数"), ("latency", "点击延迟（毫秒）"),
-             ("video_delay", "画面延迟（毫秒）")),
+             ("video_delay", "画面延迟（毫秒）"), ("bait_below", "幸运等级低于（1～99）")),
     "ruins": (("budget", "火把预算"), ("retreat_below", "撤退胜率（%）")),
     "hunt": (("budget", "200 倍总预算（金猎币）"), ("room_cap", "200 倍单房换房额度"),
              ("stock", "目标锁定库存")),
@@ -149,6 +149,9 @@ class App:
                     row=row, column=2, sticky="w")
                 toggle_budget()
         if mode == "fish":
+            inputs["auto_bait"] = bait = tk.BooleanVar(value=values["auto_bait"])
+            ttk.Checkbutton(tab, text="自动打窝", variable=bait).grid(
+                row=len(options)-1, column=2, sticky="w")
             inputs["continuous"] = variable = tk.BooleanVar(value=values["continuous"])
             ttk.Checkbutton(tab, text="持续钓鱼", variable=variable).grid(
                 row=len(options), column=0, columnspan=2, sticky="w", pady=3)
@@ -177,6 +180,9 @@ class App:
                 raise ValueError(f"「{label}」须填写整数。") from None
         if mode == "fish":
             values["continuous"] = widgets["continuous"].get()
+            values["auto_bait"] = widgets["auto_bait"].get()
+            if not 1 <= values["bait_below"] <= 99:
+                raise ValueError("幸运等级阈值须为 1～99 的整数。")
         if values != setting_values(mode, values):
             raise ValueError("设置超出范围，请核对预算、次数和延迟。")
         return values
