@@ -75,7 +75,9 @@ class VisionTests(unittest.TestCase):
         self.place("chat-rally", 227, 555)
         self.frame[634:667, 154:370] = (35, 208, 142)
         self.frame[147:164, 88:143] = 242
-        for title in ("红 色 方", "蓝色方", "黄色方", "绿色方", "紫色方"):
+        for title in ("红 色 方", "蓝色方", "黄色方", "绿色方", "紫色方",
+                      "困困水母盟", "电嘟狗盟", "小海兔盟", "猫冰盟", "火果蛙盟",
+                      "电 音 蝠 盟", "小火柴盟", "卡橘巴拉盟"):
             with self.subTest(title=title):
                 self.ocr.read.return_value = [title, "", ""]
                 scene = self.detector.read(self.frame)
@@ -106,7 +108,8 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(self.detector.read(self.frame).kind, "unknown")
         self.ocr.read.assert_not_called()
         self.place("chat-emoji", 296, 750)
-        for readings in (["世界", "世界", ""], ["私聊", "", ""], ["欢迎蓝色方", "", ""], ["", "", ""]):
+        for readings in (["世界", "世界", ""], ["私聊", "", ""], ["欢迎蓝色方", "", ""],
+                         ["欢迎电音蝠盟", "自建盟", ""], ["", "", ""]):
             with self.subTest(readings=readings):
                 self.ocr.read.return_value = readings
                 self.assertEqual(self.detector.read(self.frame).kind, "unknown")
@@ -126,6 +129,10 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(scene.faction_channel, (47, 334))
         self.ocr.read.return_value = ["世界", "世界", "欢迎蓝色方", "蓝色方"]
         self.assertEqual(self.detector.read(self.frame).faction_channel, (47, 334))
+        self.ocr.read.return_value = ["自建盟", "自建盟", "卡 橘 巴 拉 盟", "卡橘巴拉盟"]
+        self.assertEqual(self.detector.read(self.frame).faction_channel, (47, 334))
+        self.ocr.read.return_value = ["困困水母盟", "困困水母盟", "卡橘巴拉盟", "卡橘巴拉盟"]
+        self.assertIsNone(self.detector.read(self.frame).faction_channel)
 
     def test_detail_requires_both_a_green_button_and_participation_text(self):
         self.place("detail-roster", 28, 545)
@@ -480,6 +487,10 @@ class VisionTests(unittest.TestCase):
         self.place("home-play", 120, 854)
         scene = self.detector.read(self.frame)
         self.assertEqual(scene, Scene("home", action_point=(229, 864)))
+
+        self.frame[850:860, 207:252] = 0
+        scene = self.detector.read(self.frame)
+        self.assertEqual(scene, Scene("home", action_point=(229, 869)))
         action, _ = Session().step(scene, 0)
         self.assertEqual((action.kind, action.point), ("open_gold", scene.action_point))
 

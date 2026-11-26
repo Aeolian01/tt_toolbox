@@ -30,10 +30,14 @@ def locate(gray, template, bounds, threshold=.86, *, lit=False):
 def home_gold(gray, play, gold):
     row = (16, 804, 416, 960)
     play_point = locate(gray, play, row, lit=True)
-    gold_point = locate(gray, gold, row, lit=True)
-    if (play_point and gold_point and 40 <= gold_point[0] - play_point[0] <= 150
-            and abs(play_point[1] - gold_point[1]) <= 20):
-        return gold_point
+    if play_point is None:
+        return None
+    # The top ten rows of the full template include part of the seasonal icon.
+    for template in (gold, gold[10:]):
+        gold_point = locate(gray, template, row, lit=True)
+        if (gold_point and 40 <= gold_point[0] - play_point[0] <= 150
+                and abs(play_point[1] - gold_point[1]) <= 20):
+            return gold_point
     return None
 
 

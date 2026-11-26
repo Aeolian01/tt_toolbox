@@ -17,7 +17,10 @@ from toolbox.ocr import line_options, read_texts, text_options
 SCREEN_SIZE = (432, 960)
 CHAT_LIST_TOP = 222
 FACTION_HEADER = (72, 133, 209, 179)
-FACTION_TITLE = re.compile(r"[红蓝黄绿紫橙青黑白粉灰棕]色方")
+FACTION_TITLE = re.compile(
+    r"[红蓝黄绿紫橙青黑白粉灰棕]色方"
+    r"|困困水母盟|电嘟狗盟|小海兔盟|猫冰盟|火果蛙盟|电音蝠盟|小火柴盟|卡橘巴拉盟"
+)
 CHANNEL_LIST = (16, 130, 78, 646)
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "rally"
 DETAILS = frozenset(("detail", "eligible", "applied"))
