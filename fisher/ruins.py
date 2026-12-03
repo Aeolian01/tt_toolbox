@@ -48,19 +48,20 @@ BALANCE_ROWS = {"entrance": (29, 67, 130, 93), "advance": (166, 871, 274, 894)}
 TORCH_NOTICE = re.compile(r"火把(?:数量|余额|道具)?(?:不足|不够)|(?:缺少|没有足够的)火把")
 TORCH_STOP_REASON = "游戏提示火把不足，已暂停。"
 RETRYABLE_CLICKS = frozenset(("enter", "advance", "battle", "retreat", "dismiss", "collect", "open_all",
-                              "open_bag", "close_bag"))
-REWARD_STATES = frozenset(("reward", "reward_accept", "reward_popup", "reward_lobby", "reward_gacha", "reward_confirm"))
+                              "open_bag", "close_bag", "open_group"))
+REWARD_STATES = frozenset(("reward", "reward_accept", "reward_popup", "reward_lobby", "reward_gacha",
+                           "reward_group", "reward_confirm"))
 LABELS = {
     "unknown": "未识别画面", "entrance": "遗迹入口", "advance": "可以前进",
     "encounter": "遇到臭臭", "reward": "探险奖励", "reward_accept": "可领取奖励",
     "reward_popup": "恭喜获得", "reward_lobby": "恭喜获得", "reward_gacha": "扭蛋奖励",
-    "reward_confirm": "确认扭蛋结果",
+    "reward_confirm": "确认扭蛋结果", "reward_group": "逐组开启扭蛋",
     "backpack": "核对探险背包",
     "settlement": "探险结束", "wait": "等待画面", "torch_empty": "火把不足",
 }
 ACTION_LABELS = {
     "enter": "入场", "advance": "前进", "battle": "战斗", "retreat": "撤退",
-    "dismiss": "领取奖励", "collect": "收下结算", "open_all": "开启全部扭蛋",
+    "dismiss": "领取奖励", "collect": "收下结算", "open_all": "开启全部扭蛋", "open_group": "再开一组",
     "open_bag": "打开探险背包", "close_bag": "收起探险背包",
 }
 
@@ -169,6 +170,7 @@ class Scene:
     action_points: tuple[tuple[str, tuple[int, int]], ...] = ()
     s_treasure: bool = False
     inventory_s: bool | None = None
+    group_progress: tuple[int, int] | None = None
 
     @property
     def chance(self):
@@ -182,11 +184,15 @@ class Scene:
             return self.chance is not None
         if self.state == "backpack":
             return self.inventory_s is not None
+        if self.state == "reward_group":
+            return self.reward_button is not None and self.group_progress is not None
         if self.state in ("reward_gacha", "reward_confirm"):
             return self.reward_button is not None
         return self.state in REWARD_STATES or self.state == "settlement"
 
     def same_action(self, other):
+        if self.group_progress != other.group_progress:
+            return False
         if ((self.state, self.multiplier, self.base_chance, self.bonus, self.reward_at_entrance, self.inventory_s)
                 != (other.state, other.multiplier, other.base_chance, other.bonus, other.reward_at_entrance,
                     other.inventory_s)):
@@ -422,10 +428,23 @@ class RuinsDetector:
         if len(green_buttons) == 1:
             box, = green_buttons
             color, contrast = line_options(self.ocr, self.reward_button_crops(row, hsv, box))
-            if any(normalized(text) == "再开一组" for text, _ in chain.from_iterable((*color, *contrast))):
-                return Scene("wait")
             mask = crop(green, box)
             offset = (left + box[0], top + box[1])
+            if any(normalized(text) == "再开一组" for text, _ in chain.from_iterable((*color, *contrast))):
+                if (mask.shape[1] < .7 * row.shape[1] or not self.has_gacha_results(frame)
+                        or not self.reward_label_point(color, contrast, "再开一组", mask, offset)):
+                    return Scene("wait")
+                x = (box[0] + box[2]) // 2
+                y = box[1]
+                badge_crops, _ = balance_crops(row, (x-44, max(0, y-23), x+44, y+12))
+                for text in (read_texts(self.ocr, badge_crops) if badge_crops else ()):
+                    match = re.fullmatch(r"(\d+)/(\d+)", normalized(text))
+                    if match:
+                        opened, total = map(int, match.groups())
+                        if 0 < opened < total:
+                            return Scene("reward_group", reward_button=(left+x, top+(y+box[3])//2),
+                                         reward_at_entrance=at_entrance, group_progress=(opened, total))
+                return Scene("wait")
             claim = self.reward_label_point(color, contrast, "开心收下", mask, offset)
             if claim:
                 return Scene("reward_accept", reward_button=claim, reward_at_entrance=at_entrance)
@@ -686,6 +705,9 @@ class Pending:
             return True
         if action == "collect":
             return False
+        if action == "open_group" and state == "reward_group":
+            previous, current = self.source.group_progress, scene.group_progress
+            return bool(previous and current and current[1] == previous[1] and current[0] > previous[0])
         if action == "open_bag":
             return state == "backpack"
         if action == "close_bag":
@@ -770,7 +792,7 @@ class Expedition:
             self.entered_multiplier = scene.multiplier
         self.pending = Pending(move, scene, now)
         # A reward can leave its button visible during dismissal. Wait for the new screen to settle.
-        self.ready_at = now + (1.35 if move.action in ("dismiss", "open_all") else .8)
+        self.ready_at = now + (1.35 if move.action in ("dismiss", "open_all", "open_group") else .8)
 
     def acknowledge(self, scene, now):
         if self.pending and self.pending.move.action == "advance":
@@ -825,7 +847,8 @@ class Expedition:
                 return Move("enter"), ""
             return Move("advance", scene.multiplier), ""
         if scene.state in REWARD_STATES and scene.ready:
-            return Move("open_all" if scene.state == "reward_gacha" else "dismiss"), ""
+            action = {"reward_gacha": "open_all", "reward_group": "open_group"}.get(scene.state, "dismiss")
+            return Move(action), ""
         if scene.state == "settlement":
             return Move("collect"), ""
         return None, ""

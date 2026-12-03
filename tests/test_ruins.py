@@ -724,6 +724,39 @@ class RecognitionTests(unittest.TestCase):
         ocr.read_lines.return_value[0] = [("再开一组", (11, 7, 84, 31))]
         self.assertEqual(detector.read(frame, "unknown"), Scene("wait"))
 
+    def test_single_gacha_group_advances_only_after_the_progress_changes(self):
+        ocr = Mock()
+        detector = RuinsDetector(ocr)
+        frame = np.zeros((960, 432, 3), np.uint8)
+        x, y, r, b = TEMPLATE_REGIONS["entrance"]
+        frame[y:b, x:r] = detector.blurred_entrance[:, :, None]
+        path = Path(__file__).parent / "assets" / "ruins-gacha-group-buttons.png"
+        buttons = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), 1)
+        for center in ((216, 200), (90, 355), (340, 355), (115, 550), (315, 550)):
+            cv2.circle(frame, center, 48, (230, 190, 175), -1)
+        ocr.read_lines.return_value = [[("再 开 一 组", (146, 11, 245, 37))], []]
+        run = Expedition(20)
+        run.record(Move("collect"), Scene("settlement"), 1)
+        previous = None
+        for index, (tick, count) in enumerate(((4, 5), (8, 10))):
+            frame[820:910] = buttons[index*90:(index+1)*90]
+            ocr.read.return_value = [f"{count}/15"]
+            scene = detector.read(frame, "unknown")
+            self.assertEqual(scene, Scene("reward_group", reward_button=(216, 876-index),
+                                         reward_at_entrance=True, group_progress=(count, 15)))
+            self.assertIsNone(scene.stable_with(previous))
+            self.assertEqual(run.step(scene, tick), (Move("open_group"), ""))
+            run.record(Move("open_group"), scene, tick)
+            self.assertIsNone(run.step(scene, tick+2)[0])
+            previous = scene
+        self.assertEqual((run.rounds, run.spent), (1, 0))
+        for badge in ("", "15/15", "15/5", "购买5/15"):
+            ocr.read.return_value = [badge]
+            self.assertEqual(detector.read(frame, "unknown"), Scene("wait"))
+        frame[120:700] = 0
+        ocr.read.return_value = ["5/15"]
+        self.assertEqual(detector.read(frame, "unknown"), Scene("wait"))
+
     def test_grouped_capsule_labels_are_read_without_the_count_badge(self):
         ocr = Mock()
         detector = RuinsDetector(ocr)
@@ -886,6 +919,27 @@ class RuntimeTests(unittest.TestCase):
         self.detector.identify.return_value = "encounter"
         self.detector.torch_shortage.return_value = False
 
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_close_bag_reads_grades_at_the_button_in_the_latest_frame(self, _):
+        detector = RuinsDetector(None)
+        path = Path(__file__).parent / "assets/ruins-backpack-d.png"
+        preview = np.full((960, 432, 3), 185, np.uint8)
+        preview[428:604, 6:93] = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), 1)
+        capture = np.roll(preview, 5, axis=1)
+        source = detector.read(capture, "backpack")
+        self.assertIs(source.inventory_s, False)
+        self.runtime._read_scene = Mock(return_value=source)
+        self.runtime.stream.latest = VideoFrame(preview, 100, 12)
+        self.device.tap.side_effect = lambda point, cancelled, guard: not cancelled() and guard()
+        self.runtime._send(Move("close_bag"), source, detector)
+        self.assertIsNotNone(self.runtime.expedition.pending)
+        self.assertEqual(self.runtime.expedition.pending.move, Move("close_bag"))
+        # The position still agrees, but covering the grade must block the next click.
+        self.runtime.expedition.reset(10)
+        preview[444:462, 24:40] = 90
+        self.runtime._send(Move("close_bag"), source, detector)
+        self.assertIsNone(self.runtime.expedition.pending)
+
     def test_game_exit_preserves_torch_budget_and_clears_the_old_input(self):
         expedition = self.runtime.expedition
         expedition.record(Move("advance", 1), advance(), 99)
@@ -909,6 +963,22 @@ class RuntimeTests(unittest.TestCase):
         self.runtime.observe = True
         self.runtime._send(Move("battle"), encounter(30), self.detector)
         self.device.tap.assert_not_called()
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_group_button_requires_the_same_progress_at_dispatch(self, _):
+        source = Scene("reward_group", reward_button=(216, 876), group_progress=(5, 15))
+        self.runtime._read_scene = Mock(return_value=source)
+        self.runtime.stream.latest = VideoFrame(None, 100, 12)
+        self.device.tap.side_effect = lambda point, cancelled, guard: not cancelled() and guard()
+        self.detector.read_reward_buttons.return_value = Scene("reward_group", reward_button=(216, 876),
+                                                              group_progress=(10, 15))
+        move = Move("open_group")
+        self.runtime._send(move, source, self.detector)
+        self.assertIsNone(self.runtime.expedition.pending)
+        self.detector.read_reward_buttons.return_value = source
+        self.runtime._send(move, source, self.detector)
+        self.assertEqual(self.runtime.expedition.pending.move, move)
+        self.assertEqual(self.runtime.expedition.spent, 0)
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
     def test_changed_bonus_rechecks_before_touch(self, _):

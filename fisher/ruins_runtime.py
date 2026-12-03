@@ -172,7 +172,7 @@ class RuinsRuntime:
                 else:
                     self.reason = reason or "点击前画面变化，正在重新识别。"
                 return
-        if move.action in ("dismiss", "open_all", "collect"):
+        if move.action in ("dismiss", "open_all", "open_group", "collect"):
             target = current.reward_button
             if target is None and move.action == "dismiss" and current.state in ("reward", "reward_popup", "reward_lobby"):
                 target = ANYWHERE_REWARD_POINT
@@ -197,8 +197,12 @@ class RuinsRuntime:
             if self.fresh(newest) and newest.received_at >= frame.received_at:
                 guard_frame = newest.image
                 canvas = detector.canvas(newest.image)
-                if current.reward_button is not None:
-                    # Recheck the exact label without another OCR pass on the video stream.
+                if current.state == "reward_group":
+                    # Consecutive groups have the same button. Verify the count at dispatch.
+                    latest_group = detector.read_reward_buttons(canvas)
+                    if latest_group is None or not current.same_action(latest_group):
+                        return False
+                elif current.reward_button is not None:
                     if current.state == "reward_confirm" and not detector.has_gacha_results(canvas):
                         return False
                     if not detector.reward_button_unchanged(detector.canvas(frame.image), canvas,
@@ -206,12 +210,14 @@ class RuinsRuntime:
                         return False
                 elif current.action_points:
                     gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
-                    if not current.controls_match(detector.action_points(gray, current.state), tolerance=5):
+                    latest_points = detector.action_points(gray, current.state)
+                    if not current.controls_match(latest_points, tolerance=5):
                         return False
-                    bag = dict(current.action_points).get("open_bag")
+                    buttons = dict(latest_points)
+                    bag = buttons.get("open_bag")
                     if bag and detector.backpack_open(gray, bag):
                         return False
-                    if move.action == "close_bag" and read_backpack(canvas, target) != current.inventory_s:
+                    if move.action == "close_bag" and read_backpack(canvas, buttons["close_bag"]) != current.inventory_s:
                         return False
                     if (current.state == "encounter" and move.action in ("battle", "retreat")
                             and not detector.encounter_odds_unchanged(detector.canvas(frame.image), canvas,
