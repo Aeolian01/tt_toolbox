@@ -209,6 +209,7 @@ class RuinsDetector:
                 raise ValueError(f"遗迹识别资源无法读取：{name}")
             self.templates[name] = template
         self.blurred_entrance = cv2.GaussianBlur(self.templates["entrance"], (17, 17), 0)
+        self.blurred_advance = cv2.GaussianBlur(self.templates["advance"], (3, 3), 0)
         self.odds_glyphs = OddsGlyphs(template_dir / GLYPH_ASSET)
 
     def canvas(self, raw):
@@ -237,6 +238,10 @@ class RuinsDetector:
                 return (("enter", self.center("enter", enter)),)
         if state == "advance":
             label = self.locate(gray, "advance", CONTROL_REGION, .76)
+            if label is None:
+                # Video resampling can shift the thin strokes of the advance label by a pixel.
+                smooth = cv2.GaussianBlur(gray, (3, 3), 0)
+                label = self.locate(smooth, "advance", CONTROL_REGION, .78, template=self.blurred_advance)
             if label is not None:
                 dx, dy = anchor_offset("advance", label)
                 ring = self.locate(gray, "advance_ring", shifted((141, 765, 192, 848), (dx, dy)), .92)

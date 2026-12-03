@@ -289,6 +289,21 @@ class RecognitionTests(unittest.TestCase):
                     frame[top:bottom, left:right, :] = detector.templates[name][:, :, None]
                 self.assertEqual(detector.identify(frame), state)
 
+    def test_advance_in_compressed_preview_requires_both_label_and_ring(self):
+        detector = RuinsDetector(None)
+        path = Path(__file__).parent / "assets/ruins-advance-preview.png"
+        button = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_GRAYSCALE)
+        gray = np.zeros((960, 432), np.uint8)
+        gray[768:871, 144:241] = button
+        self.assertEqual(detector.action_points(gray, "advance"), (("advance", (216, 813)),))
+
+        for missing in ("advance", "advance_ring"):
+            with self.subTest(missing=missing):
+                masked = gray.copy()
+                left, top, right, bottom = TEMPLATE_REGIONS[missing]
+                masked[top:bottom, left:right] = 0
+                self.assertEqual(detector.action_points(masked, "advance"), ())
+
     def test_shifted_entrance_heading_releases_battle_wait_before_reentry(self):
         detector = RuinsDetector(None)
         for x, y, dx, dy in ((155, 10, -30, -32), (108, 119, 26, 20), (206, 149, 0, -64)):
