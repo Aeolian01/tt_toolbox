@@ -327,6 +327,28 @@ class RecognitionTests(unittest.TestCase):
                 label[:] = 90
                 self.assertIsNone(read_backpack(frame, button))
 
+    def test_backpack_counts_items_when_the_last_row_is_partial(self):
+        path = Path(__file__).parent / "assets" / "ruins-backpack-partial-row.png"
+        frame = np.full((960, 432, 3), 185, np.uint8)
+        frame[347:533, :366] = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), 1)
+        button = (44, 567)
+        # The actual layout is four items over two. Scenery looked like a fifth column.
+        self.assertIs(read_backpack(frame, button), False)
+        with_gap = frame.copy()
+        with_gap[377:439, 81:146] = 185
+        self.assertIsNone(read_backpack(with_gap, button))
+        frame[440:504, 80:111] = 185
+        self.assertIsNone(read_backpack(frame, button))
+
+    def test_backpack_reads_real_s_above_a_short_bottom_row(self):
+        path = Path(__file__).parent / "assets" / "ruins-backpack-held-s.png"
+        frame = np.full((960, 432, 3), 185, np.uint8)
+        frame[282:533, :366] = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), 1)
+        button = (44, 567)
+        self.assertIs(read_backpack(frame, button), True)
+        frame[317:337, 150:169] = 90
+        self.assertIsNone(read_backpack(frame, button))
+
     def test_s_grade_and_dismiss_prompt_survive_an_obscured_reward_title(self):
         detector = RuinsDetector(None)
         frame = np.zeros((960, 432, 3), np.uint8)
