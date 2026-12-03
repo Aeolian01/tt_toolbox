@@ -44,11 +44,12 @@ BALANCE_ROWS = {"entrance": (29, 67, 130, 93), "advance": (166, 871, 274, 894)}
 TORCH_NOTICE = re.compile(r"火把(?:数量|余额|道具)?(?:不足|不够)|(?:缺少|没有足够的)火把")
 TORCH_STOP_REASON = "游戏提示火把不足，已暂停。"
 RETRYABLE_CLICKS = frozenset(("enter", "advance", "battle", "retreat", "dismiss", "collect", "open_all"))
-REWARD_STATES = frozenset(("reward", "reward_accept", "reward_popup", "reward_lobby", "reward_gacha"))
+REWARD_STATES = frozenset(("reward", "reward_accept", "reward_popup", "reward_lobby", "reward_gacha", "reward_confirm"))
 LABELS = {
     "unknown": "未识别画面", "entrance": "遗迹入口", "advance": "可以前进",
     "encounter": "遇到臭臭", "reward": "探险奖励", "reward_accept": "可领取奖励",
     "reward_popup": "恭喜获得", "reward_lobby": "恭喜获得", "reward_gacha": "扭蛋奖励",
+    "reward_confirm": "确认扭蛋结果",
     "settlement": "探险结束", "wait": "等待画面", "torch_empty": "火把不足",
 }
 ACTION_LABELS = {
@@ -170,7 +171,7 @@ class Scene:
             return self.multiplier is not None
         if self.state == "encounter":
             return self.chance is not None
-        if self.state == "reward_gacha":
+        if self.state in ("reward_gacha", "reward_confirm"):
             return self.reward_button is not None
         return self.state in REWARD_STATES or self.state == "settlement"
 
@@ -330,6 +331,15 @@ class RuinsDetector:
         contrast = cv2.copyMakeBorder(255 - ink, 3, 3, 3, 3, cv2.BORDER_CONSTANT, value=255)
         return [("zh-Hans-CN", crop(row, box)), ("zh-Hans-CN", contrast)]
 
+    @staticmethod
+    def has_gacha_results(frame):
+        # Revealed characters glow in several rows over the dim ruins screen.
+        icons = cv2.cvtColor(crop(frame, (12, 100, 420, 700)), cv2.COLOR_BGR2GRAY)
+        _, _, stats, _ = cv2.connectedComponentsWithStats(cv2.inRange(icons, 110, 255))
+        rows = [y + h // 2 for _, y, w, h, area in stats[1:].tolist()
+                if 55 <= w <= 145 and 55 <= h <= 145 and area >= .35 * w * h]
+        return len(rows) >= 3 and max(rows) - min(rows) >= 100
+
     def reward_label_point(self, color, contrast, label, mask, offset):
         for options, padding in ((color, 0), (contrast, 3)):
             for lines in options:
@@ -387,10 +397,16 @@ class RuinsDetector:
             color, contrast = line_options(self.ocr, self.reward_button_crops(row, hsv, box))
             if any(normalized(text) == "再开一组" for text, _ in chain.from_iterable((*color, *contrast))):
                 return Scene("wait")
-            claim = self.reward_label_point(color, contrast, "开心收下", crop(green, box),
-                                            (left + box[0], top + box[1]))
+            mask = crop(green, box)
+            offset = (left + box[0], top + box[1])
+            claim = self.reward_label_point(color, contrast, "开心收下", mask, offset)
             if claim:
                 return Scene("reward_accept", reward_button=claim, reward_at_entrance=at_entrance)
+            for label in ("确定", "确认"):
+                if point := self.reward_label_point(color, contrast, label, mask, offset):
+                    if mask.shape[1] >= .7 * row.shape[1] and self.has_gacha_results(frame):
+                        return Scene("reward_confirm", reward_button=point, reward_at_entrance=at_entrance)
+                    return Scene("wait")
         if cv2.countNonZero(green) < .04 * green.size:
             return None
         full_options, = line_options(self.ocr, [("zh-Hans-CN", row)])

@@ -484,6 +484,38 @@ class RecognitionTests(unittest.TestCase):
         frame[:150] = 0
         self.assertEqual(detector.read(frame, "unknown"), Scene("unknown"))
 
+    def test_gacha_results_confirm_only_the_labeled_button_under_the_rewards(self):
+        ocr = Mock()
+        detector = RuinsDetector(ocr)
+        frame = np.zeros((960, 432, 3), np.uint8)
+        left, top, right, bottom = TEMPLATE_REGIONS["entrance"]
+        frame[top:bottom, left:right] = detector.blurred_entrance[:, :, None]
+        frame[851:901, 21:411] = (31, 204, 124)
+        for center in ((216, 200), (90, 355), (340, 355), (115, 550), (315, 550)):
+            cv2.circle(frame, center, 48, (230, 190, 175), -1)
+
+        def read_lines(crops):
+            return [[(label, (173, 14, 216, 35))]] + [[] for _ in crops[1:]]
+
+        ocr.read_lines.side_effect = read_lines
+        for label in ("确 定", "确 认"):
+            with self.subTest(label=label):
+                scene = detector.read(frame, "unknown")
+                self.assertEqual(scene, Scene("reward_confirm", reward_button=(215, 875), reward_at_entrance=True))
+                run = Expedition(1)
+                run.record(Move("open_all"), Scene("reward_gacha", reward_button=(320, 820)), 10)
+                self.assertEqual(run.step(scene, 12), (Move("dismiss"), ""))
+                run.record(Move("dismiss"), scene, 12)
+                self.assertIsNone(run.step(scene, 13)[0])
+                self.assertEqual(run.step(Scene("entrance", multiplier=1), 14), (Move("enter"), ""))
+                self.assertEqual(run.spent, 0)
+
+        label = "确定购买"
+        self.assertIsNone(Expedition(1).step(detector.read(frame, "unknown"), 12)[0])
+        label = "确定"
+        frame[120:700] = 0
+        self.assertEqual(detector.read(frame, "reward_lobby"), Scene("wait"))
+
     def test_single_reward_claim_can_use_a_small_shifted_button(self):
         ocr = Mock()
         detector = RuinsDetector(ocr)
@@ -761,6 +793,18 @@ class RuntimeTests(unittest.TestCase):
         self.runtime._send(Move("open_all"), gacha, self.detector)
         self.assertEqual(sent, [(795, 2058)])
         self.assertEqual(self.runtime.expedition.pending.move, Move("open_all"))
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_result_confirmation_waits_if_the_rewards_disappear_before_touch(self, _):
+        scene = Scene("reward_confirm", reward_button=(215, 875), reward_at_entrance=True)
+        self.detector.read.return_value = scene
+        self.detector.reward_button_unchanged.return_value = True
+        self.detector.has_gacha_results.return_value = False
+        self.runtime.stream.latest = VideoFrame(None, 100, 12)
+        self.device.tap.side_effect = lambda point, cancelled, guard: not cancelled() and guard()
+        self.runtime._progress(scene, 100, self.detector)
+        self.assertIsNone(self.runtime.expedition.pending)
+        self.assertIn("重新核对", self.runtime.reason)
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
     def test_background_game_waits_without_touch(self, _):

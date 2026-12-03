@@ -169,7 +169,7 @@ class RuinsRuntime:
                 return
         if move.action in ("dismiss", "open_all", "collect"):
             target = current.reward_button
-            if target is None and move.action == "dismiss" and current.state != "reward_accept":
+            if target is None and move.action == "dismiss" and current.state in ("reward", "reward_popup", "reward_lobby"):
                 target = ANYWHERE_REWARD_POINT
         else:
             target = dict(current.action_points).get(move.action)
@@ -192,6 +192,8 @@ class RuinsRuntime:
                 canvas = detector.canvas(newest.image)
                 if current.reward_button is not None:
                     # Recheck the exact label without another OCR pass on the video stream.
+                    if current.state == "reward_confirm" and not detector.has_gacha_results(canvas):
+                        return False
                     if not detector.reward_button_unchanged(detector.canvas(frame.image), canvas,
                                                            current.reward_button):
                         return False
