@@ -47,6 +47,7 @@ REWARD_BUTTON_REGION = (12, 700, 420, 948)
 BALANCE_ROWS = {"entrance": (29, 67, 130, 93), "advance": (166, 871, 274, 894)}
 TORCH_NOTICE = re.compile(r"火把(?:数量|余额|道具)?(?:不足|不够)|(?:缺少|没有足够的)火把")
 TORCH_STOP_REASON = "游戏提示火把不足，已暂停。"
+BACKPACK_TIMEOUT = 60
 RETRYABLE_CLICKS = frozenset(("enter", "advance", "battle", "retreat", "dismiss", "collect", "open_all",
                               "open_bag", "close_bag", "open_group"))
 REWARD_STATES = frozenset(("reward", "reward_accept", "reward_popup", "reward_lobby", "reward_gacha",
@@ -739,8 +740,6 @@ class Expedition:
     def __init__(self, budget, retreat_below=30, s_retreat_below=60):
         self.s_retreat_below = s_retreat_below
         self.set_retreat_threshold(retreat_below)
-        # Attaching to an expedition in progress gives us no inventory history.
-        self.has_s_treasure = None
         self.reset(budget)
 
     def set_retreat_threshold(self, value, s_value=None):
@@ -751,13 +750,19 @@ class Expedition:
         self.retreat_below = value
         self.s_retreat_below = s_value
 
-    def track_treasure(self, scene):
+    def track_treasure(self, scene, now):
+        if scene.state == "backpack" and scene.inventory_s is None:
+            if self.bag_unread_since is None:
+                self.bag_unread_since = now
+        elif scene.state not in ("unknown", "wait"):
+            self.bag_unread_since = None
         if scene.state not in ("backpack", "encounter", "wait", "unknown"):
             self.checked_backpack = False
         if scene.state in ("entrance", "settlement", "reward_lobby") or scene.reward_at_entrance:
             self.has_s_treasure = False
         elif scene.state == "backpack":
-            self.has_s_treasure = scene.inventory_s
+            if scene.inventory_s is not None or self.has_s_treasure is not True:
+                self.has_s_treasure = scene.inventory_s
             self.checked_backpack = scene.inventory_s is not None
         elif scene.state == "reward" and scene.s_treasure:
             self.has_s_treasure = True
@@ -766,7 +771,8 @@ class Expedition:
 
     def encounter_move(self, scene):
         bag_present = "open_bag" in dict(scene.action_points)
-        needs_check = self.has_s_treasure is None or (bag_present and not self.has_s_treasure and not self.checked_backpack)
+        needs_check = not self.checked_backpack and (self.has_s_treasure is None
+                                                     or bag_present and not self.has_s_treasure)
         if needs_check and (scene.chance < self.retreat_below) != (scene.chance < self.s_retreat_below):
             return Move("open_bag")
         threshold = self.s_retreat_below if self.has_s_treasure else self.retreat_below
@@ -780,11 +786,19 @@ class Expedition:
         self.pending = None
         self.ready_at = 0.0
         self.entered_multiplier = None
+        self.reset_backpack_check()
+
+    def reset_backpack_check(self):
+        self.has_s_treasure = None
         self.checked_backpack = False
+        self.bag_unread_since = None
+
+    def backpack_timed_out(self, now):
+        return self.bag_unread_since is not None and now - self.bag_unread_since >= BACKPACK_TIMEOUT
 
     def record(self, move, scene, now):
         if move.action == "dismiss" and scene.s_treasure:
-            self.track_treasure(scene)
+            self.track_treasure(scene, now)
         retry = self.pending and self.pending.move == move and self.pending.same_advance(scene)
         if not retry:
             self.spent += move.cost
@@ -807,17 +821,25 @@ class Expedition:
                 self.entered_multiplier = None
             elif self.pending.move.action == "battle":
                 self.has_s_treasure = None
+            elif (self.pending.move.action == "close_bag" and scene.state == "encounter"
+                  and self.backpack_timed_out(now)):
+                # This encounter may proceed without asserting that the bag contained no S.
+                self.checked_backpack = True
             self.pending = None
-        self.track_treasure(scene)
+        self.track_treasure(scene, now)
 
     def step(self, scene, now):
         """Return an eligible move, or the reason it is blocked."""
         self.acknowledge(scene, now)
+        bag_can_close = scene.state == "backpack" and (
+            scene.ready or self.has_s_treasure is True or self.backpack_timed_out(now))
         if scene.state == "torch_empty":
             return None, TORCH_STOP_REASON
         if self.pending:
             pending = self.pending
             if now - pending.sent_at >= pending.timeout:
+                if pending.move.action == "close_bag" and bag_can_close:
+                    return pending.move, ""
                 same = (pending.same_advance(scene) if pending.move.action == "advance"
                         else scene.rechecks(pending.source))
                 if pending.move.action in RETRYABLE_CLICKS and scene.ready and same:
@@ -829,7 +851,7 @@ class Expedition:
         if now < self.ready_at:
             return None, ""
         if scene.state == "backpack":
-            if scene.inventory_s is None:
+            if not bag_can_close:
                 return None, "背包品级尚未读全，正在重新核对。"
             return Move("close_bag"), ""
         if scene.state == "encounter":

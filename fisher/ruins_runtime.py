@@ -100,7 +100,7 @@ class RuinsRuntime:
                     self.expedition.budget = budget
                 elif value is not None:
                     self.expedition.set_retreat_threshold(value)
-                self.expedition.has_s_treasure = None
+                self.expedition.reset_backpack_check()
                 self.cancel.clear()
                 self.active = True
                 self.last_action = ""
@@ -122,7 +122,7 @@ class RuinsRuntime:
         # An interrupted paid click remains counted. Reopening does not confirm an old settlement.
         self.expedition.pending = None
         self.expedition.entered_multiplier = None
-        self.expedition.has_s_treasure = None
+        self.expedition.reset_backpack_check()
         self.expedition.ready_at = now
         self.navigator.reset()
 
@@ -162,6 +162,8 @@ class RuinsRuntime:
         retrying_advance = move.action == "advance" and pending is not None
         scene_matches = scene.rechecks(current) if retrying_advance else scene.same_action(current)
         if not scene_matches:
+            if move.action == "close_bag" and current.inventory_s is True:
+                self.expedition.track_treasure(current, frame.received_at)
             self.reason = RecognitionWait("点击前画面或读数变化，正在重新识别。", frame=frame.image)
             return
         if retrying_advance and not pending.same_advance(current):
@@ -217,8 +219,12 @@ class RuinsRuntime:
                     bag = buttons.get("open_bag")
                     if bag and detector.backpack_open(gray, bag):
                         return False
-                    if move.action == "close_bag" and read_backpack(canvas, buttons["close_bag"]) != current.inventory_s:
-                        return False
+                    if move.action == "close_bag":
+                        holding = read_backpack(canvas, buttons["close_bag"])
+                        if holding is True:
+                            self.expedition.has_s_treasure = True
+                        if holding != current.inventory_s:
+                            return False
                     if (current.state == "encounter" and move.action in ("battle", "retreat")
                             and not detector.encounter_odds_unchanged(detector.canvas(frame.image), canvas,
                                                                      current.action_points)):
@@ -241,6 +247,8 @@ class RuinsRuntime:
         if sent:
             self.expedition.record(move, current, now)
             label = ACTION_LABELS[move.action]
+            if move.action == "close_bag" and current.inventory_s is None and not self.expedition.has_s_treasure:
+                label = f"背包核对超时，已收起 · 本次采用无 S 阈值 {self.expedition.retreat_below}%"
             self.last_action = f"{label} · 我方胜率 {scene.chance}%" if scene.chance is not None else label
             self.reason = "等待画面确认上次点击。"
         elif self._live():
@@ -290,9 +298,9 @@ class RuinsRuntime:
                 focus = PACKAGE if foreground else self.device.focused_app()
                 recovery = self.game.update(focus, frame.received_at, self.recovery_allowed, self.game_exited)
                 scene = self._read_scene(frame, detector) if foreground else Scene("unknown")
-                if scene.s_treasure:
-                    # A verified S drop can be visible for just one frame before manual collection.
-                    self.expedition.track_treasure(scene)
+                if scene.s_treasure or scene.inventory_s is True:
+                    # A verified S can be visible for just one frame before the panel disappears.
+                    self.expedition.track_treasure(scene, frame.received_at)
                 in_activity = scene.state != "unknown"
                 navigation = None
                 if foreground and self._live():
@@ -304,13 +312,14 @@ class RuinsRuntime:
                     navigation = self.navigator.step(frame.image, self.size, frame.received_at, self.recovery_allowed)
                 last_sample = time.perf_counter()
                 if not foreground or navigation:
+                    self.expedition.bag_unread_since = None
                     stable = previous = None
                     self.reason = navigation or recovery or WAIT_FOR_GAME
                 else:
                     stable = scene if scene.state == "torch_empty" else scene.stable_with(previous)
                     previous = scene
                     if self.observe and stable:
-                        self.expedition.track_treasure(stable)
+                        self.expedition.track_treasure(stable, last_sample)
                     if self._live():
                         self._progress(stable, last_sample, detector, frame.image)
                     elif stable and not self.observe:
@@ -343,7 +352,7 @@ class RuinsRuntime:
             self.stop.wait(.035)
 
     def _connect(self, detector):
-        self.expedition.has_s_treasure = None
+        self.expedition.reset_backpack_check()
         self.size = self.device.dimensions()
         if abs(self.size[0] / self.size[1] - SCREEN_SIZE[0] / SCREEN_SIZE[1]) > .008:
             raise ValueError("请使用 9:20 竖屏分辨率，例如 1080×2400 或 720×1600。")

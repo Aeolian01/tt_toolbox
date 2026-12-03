@@ -79,6 +79,38 @@ class ProbabilityTests(unittest.TestCase):
 
 
 class ExpeditionTests(unittest.TestCase):
+    def test_unreadable_backpack_times_out_for_this_encounter_only(self):
+        unknown_bag = Scene("backpack", action_points=(("close_bag", (44, 567)),))
+        for threshold, chance, expected in ((30, 48, "battle"), (50, 48, "retreat"), (48, 48, "battle")):
+            with self.subTest(threshold=threshold):
+                run = Expedition(20, retreat_below=threshold)
+                run.record(Move("open_bag"), encounter(54), 5)
+                self.assertIsNone(run.step(unknown_bag, 10)[0])
+                self.assertIsNone(run.step(unknown_bag, 69.99)[0])
+                close, _ = run.step(unknown_bag, 70)
+                self.assertEqual(close, Move("close_bag"))
+                run.record(close, unknown_bag, 70)
+                self.assertIsNone(run.step(unknown_bag, 79.99)[0])
+                self.assertEqual(run.step(unknown_bag, 80)[0], close)
+                run.record(close, unknown_bag, 80)
+                self.assertIsNone(run.step(encounter(None), 82)[0])
+                self.assertEqual(run.step(encounter(chance), 83)[0], Move(expected))
+                self.assertIsNone(run.has_s_treasure)
+                run.step(advance(), 85)
+                self.assertEqual(run.step(encounter(54), 87)[0], Move("open_bag"))
+                self.assertEqual((run.spent, run.rounds), (0, 0))
+
+    def test_confirmed_s_wins_over_backpack_timeout(self):
+        run = Expedition(20)
+        unreadable = Scene("backpack")
+        run.step(unreadable, 0)
+        run.track_treasure(Scene("backpack", inventory_s=True), 59)
+        close, _ = run.step(unreadable, 60)
+        self.assertEqual(close, Move("close_bag"))
+        run.record(close, unreadable, 60)
+        self.assertEqual(run.step(encounter(48), 62)[0], Move("retreat"))
+        self.assertIs(run.has_s_treasure, True)
+
     def test_inventory_is_needed_only_when_the_two_thresholds_disagree(self):
         for normal, with_s, expected in ((30, 60, "battle"), (60, 30, "retreat")):
             with self.subTest(normal=normal):
@@ -266,6 +298,20 @@ class ExpeditionTests(unittest.TestCase):
 
 
 class RecognitionTests(unittest.TestCase):
+    def test_sailor_background_does_not_extend_the_two_backpack_rows(self):
+        assets = Path(__file__).parent / "assets"
+        frame = np.full((960, 432, 3), 185, np.uint8)
+        path = assets / "ruins-backpack-sailor.png"
+        frame[245:510, :285] = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), 1)
+        self.assertIs(read_backpack(frame, (44, 567)), False)
+        # An obscured grade in the short bottom row is still unknown, not empty.
+        label = frame[444:462, 24:40]
+        label[:] = 90
+        self.assertIsNone(read_backpack(frame, (44, 567)))
+        mark = cv2.imdecode(np.frombuffer((assets / "ruins-backpack-s-mark.png").read_bytes(), np.uint8), 1)
+        label[:] = cv2.resize(mark, (16, 18), interpolation=cv2.INTER_AREA)
+        self.assertIs(read_backpack(frame, (44, 567)), True)
+
     def test_midrun_encounter_verifies_inventory_and_rechecks_after_closing(self):
         detector = RuinsDetector(None)
         assets = Path(__file__).parent / "assets"
@@ -946,6 +992,52 @@ class RuntimeTests(unittest.TestCase):
         self.runtime.game_exited(102)
         self.assertEqual((expedition.spent, expedition.rounds, expedition.ready_at), (1, 0, 102))
         self.assertIsNone(expedition.pending)
+
+    def test_pause_resume_and_game_restart_begin_a_fresh_backpack_wait(self):
+        runtime = self.runtime
+        unreadable = Scene("backpack")
+        runtime.expedition.step(unreadable, 0)
+        runtime.command("pause")
+        runtime.command("start", (10, 30, 60))
+        runtime._commands(None)
+        self.assertIsNone(runtime.expedition.step(unreadable, 100)[0])
+        runtime.game_exited(150)
+        self.assertIsNone(runtime.expedition.step(unreadable, 165)[0])
+        self.assertEqual(runtime.expedition.step(unreadable, 225)[0], Move("close_bag"))
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_timeout_closes_verified_bag_but_a_new_s_in_the_live_frame_vetoes_it(self, _):
+        detector = RuinsDetector(None)
+        assets = Path(__file__).parent / "assets"
+        frame = np.full((960, 432, 3), 185, np.uint8)
+        path = assets / "ruins-backpack-d.png"
+        for name in ("floor", "fight", "retreat"):
+            x, y, right, bottom = TEMPLATE_REGIONS[name]
+            frame[y:bottom, x:right] = detector.templates[name][:, :, None]
+        frame[428:604, 6:93] = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), 1)
+        frame[444:462, 24:40] = 90
+        scene = detector.read(frame, detector.identify(frame))
+        self.assertIsNone(scene.inventory_s)
+        self.assertIn("close_bag", dict(scene.action_points))
+        self.runtime._capture.return_value = VideoFrame(frame, 100, 11)
+        self.runtime.stream.latest = VideoFrame(frame, 100, 12)
+        self.device.tap.side_effect = lambda point, cancelled, guard: not cancelled() and guard()
+        for late_s in (False, True):
+            with self.subTest(late_s=late_s):
+                self.runtime.expedition.reset(10)
+                if late_s:
+                    latest = frame.copy()
+                    mark = cv2.imdecode(np.frombuffer((assets / "ruins-backpack-s-mark.png").read_bytes(), np.uint8), 1)
+                    latest[444:462, 24:40] = cv2.resize(mark, (16, 18), interpolation=cv2.INTER_AREA)
+                    self.runtime.stream.latest = VideoFrame(latest, 100, 12)
+                self.runtime._progress(scene, 40, detector)
+                self.runtime._progress(scene, 100, detector)
+                if late_s:
+                    self.assertIsNone(self.runtime.expedition.pending)
+                    self.assertIs(self.runtime.expedition.has_s_treasure, True)
+                else:
+                    self.assertEqual(self.runtime.expedition.pending.move, Move("close_bag"))
+                    self.assertIn("无 S 阈值 30%", self.runtime.last_action)
 
     def test_pause_and_resume_apply_edited_s_threshold_to_current_expedition(self):
         runtime = self.runtime

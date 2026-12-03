@@ -39,8 +39,10 @@ def tile_reading(frame, ink, x, y):
     # Keep it unresolved so that a damaged last item cannot shorten the row.
     value = frame[y+43:y+55, x+24:x+51]
     digits = cv2.countNonZero(cv2.inRange(value, (165, 165, 165), (255, 255, 255)))
-    dark = ink[y+43:y+55, x+24:x+51]
-    has_value = digits >= 14 and dark.mean() > .10
+    # Item values use a navy strip. White highlights on a monster's dark outline
+    # can otherwise look like digits in a clipped slot above the backpack.
+    navy = cv2.inRange(cv2.cvtColor(value, cv2.COLOR_BGR2HSV), (111, 80, 43), (134, 230, 108))
+    has_value = digits >= 14 and cv2.countNonZero(navy) >= 18 and ink[y+43:y+55, x+24:x+51].mean() > .10
     has_label = min(top.max(), left.max()) >= .83 and has_art and grade is not None
     return None if has_label or has_value else "empty"
 
