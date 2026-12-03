@@ -758,12 +758,17 @@ class Worker:
                                      and start_request[0] is self.request))
 
                     focus = PACKAGE if foreground else device.focused_app() if can_navigate() else None
-                    recovery = self.game.update(focus, perf_counter(), can_navigate, self.game_exited)
+                    now = perf_counter()
+                    recovery = self.game.update(focus, now, can_navigate, self.game_exited)
                     navigation = None
-                    if reading.scene.screen != "unknown":
-                        self.navigator.reset()
-                    elif foreground and can_navigate() and self.image is not None and not self.size_mismatch:
-                        navigation = self.navigator.step(self.image, self.profile.size, perf_counter(), can_navigate)
+                    if foreground and can_navigate() and self.image is not None and not self.size_mismatch:
+                        in_activity = reading.scene.screen != "unknown"
+                        navigation = self.game.startup_popup(self.image, self.profile.size, now, can_navigate,
+                                                             in_activity=in_activity)
+                        if in_activity or navigation:
+                            self.navigator.reset()
+                        else:
+                            navigation = self.navigator.step(self.image, self.profile.size, now, can_navigate)
                     if (not self.allowed() and session and session.device == device_key
                             and (session.pending or session.auto_balance is not None)):
                         self.controller.reconcile(stable)

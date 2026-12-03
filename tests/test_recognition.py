@@ -307,7 +307,7 @@ class RecognitionTests(unittest.TestCase):
         runtime.enabled.set()
         detector = Mock()
         detector.read.side_effect = [RallyScene("unknown")] * 2 + [RallyScene("chat")] * 3
-        runtime.capture = Mock()
+        runtime.capture = Mock(return_value=np.zeros((960, 432, 3), np.uint8))
         messages = []
         now = 100.
 

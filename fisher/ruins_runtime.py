@@ -293,10 +293,15 @@ class RuinsRuntime:
                 if scene.s_treasure:
                     # A verified S drop can be visible for just one frame before manual collection.
                     self.expedition.track_treasure(scene)
-                if scene.state != "unknown":
+                in_activity = scene.state != "unknown"
+                navigation = None
+                if foreground and self._live():
+                    navigation = self.game.startup_popup(frame.image, self.size, frame.received_at,
+                                                         self.recovery_allowed, in_activity=in_activity)
+                if in_activity or navigation:
                     self.navigator.reset()
-                navigation = (self.navigator.step(frame.image, self.size, frame.received_at, self.recovery_allowed)
-                              if foreground and self._live() and scene.state == "unknown" and frame.image is not None else None)
+                elif foreground and self._live() and frame.image is not None:
+                    navigation = self.navigator.step(frame.image, self.size, frame.received_at, self.recovery_allowed)
                 last_sample = time.perf_counter()
                 if not foreground or navigation:
                     stable = previous = None

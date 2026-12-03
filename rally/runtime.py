@@ -182,6 +182,9 @@ class Runtime:
         return sent
 
     def monitor(self, detector, size):
+        def can_navigate():
+            return self.live() and not self.observe
+
         self.watch.reset()
         previous = None
         while not self.stop.is_set():
@@ -210,11 +213,16 @@ class Runtime:
                 if in_game != self.game_focused:
                     self.game_focused = in_game
                     self.log("游戏前台", 状态="在前台" if in_game else "离开前台")
-                recovery = self.game.update(focus, now, lambda: self.live() and not self.observe,
+                recovery = self.game.update(focus, now, can_navigate,
                                             lambda at: self.session.game_exited(at, self.log))
                 if not in_game:
                     previous = None
                     message = recovery
+                elif popup := self.game.startup_popup(frame, size, now, can_navigate,
+                                                      in_activity=scene.kind not in {"unknown", "home"}):
+                    previous = None
+                    self.watch.reset()
+                    message = popup
                 else:
                     log = no_log if self.observe else self.log
                     if not stable:

@@ -10,6 +10,7 @@ import time
 from toolbox.android import AdbUnavailable, PACKAGE
 from toolbox.game import GameRecovery, WAIT_FOR_GAME
 from toolbox.navigation import HomeNavigator
+from toolbox.popup import find_close_mark
 from toolbox.recognition import RecognitionWait, RecognitionWatch
 from toolbox.video import VideoFrame, VideoStream
 from .android import AndroidDetector
@@ -177,7 +178,7 @@ class AndroidRuntime:
                 if self.scene is None or self.scene.observation.state == "UNKNOWN":
                     if self.frame.image is not None:
                         navigation = self.navigator.step(self.frame.image, self.size, now, lambda: False)
-                    if navigation is None:
+                    if navigation is None and find_close_mark(self.frame.image, self.size) is None:
                         reason = "请打开游戏主页或钓鱼界面，再点开始。"
                         hint = self.watch.observe(reason, now, self.frame.image)
                         self.pause(hint or reason, reset_watch=False)
@@ -436,10 +437,13 @@ class AndroidRuntime:
                     self.pending = None  # Unknown/changed states always invalidate an old plan.
                     frame_time = latest.received_at-self.video_delay
                     if self.active and not self.cancel.is_set() and self.focus_ok(now):
-                        if self.scene.observation.state != "UNKNOWN":
+                        in_activity = self.scene.observation.state != "UNKNOWN"
+                        navigation = self.game.startup_popup(latest.image, self.size, now, self.recovery_allowed,
+                                                             in_activity=in_activity)
+                        if in_activity or navigation:
                             self.navigator.reset()
-                        navigation = (self.navigator.step(latest.image, self.size, now, self.recovery_allowed)
-                                      if self.scene.observation.state == "UNKNOWN" else None)
+                        else:
+                            navigation = self.navigator.step(latest.image, self.size, now, self.recovery_allowed)
                         unknown = self.scene.observation.state == "UNKNOWN" and not navigation
                         bait_active = self.cfg["auto_bait"] and self.bait.phase != "idle"
                         if unknown and not bait_active and self.watch.probe(now):
