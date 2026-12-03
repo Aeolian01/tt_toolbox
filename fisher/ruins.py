@@ -26,6 +26,7 @@ TEMPLATE_REGIONS = {
     "fight": (273, 717, 352, 799),
     "retreat": (68, 715, 159, 799),
     "reward": (145, 893, 250, 913),
+    "treasure_title": (104, 204, 328, 255),
     "reward_accept": (164, 884, 268, 914),
     "reward_floor": (151, 7, 232, 38),
     "settlement": (112, 82, 320, 133),
@@ -231,6 +232,20 @@ class RuinsDetector:
     def floor_header(self, gray):
         return self.locate(gray, "floor", HEADER_REGION, .82)
 
+    def advance_ring(self, gray, label):
+        region = shifted((141, 765, 192, 848), anchor_offset("advance", label))
+        ring = self.locate(gray, "advance_ring", region, .92)
+        if ring is not None:
+            return ring
+        # The upper part includes floor artwork. Verify the lower arc at the same offset.
+        trim = 30
+        left, top, right, bottom = region
+        lower = self.locate(gray, "advance_ring", (left, top + trim, right, bottom), .96,
+                            template=self.templates["advance_ring"][trim:])
+        if lower is not None:
+            return lower[0], lower[1] - trim
+        return None
+
     def action_points(self, gray, state):
         if state == "entrance":
             enter = self.locate(gray, "enter", CONTROL_REGION)
@@ -243,8 +258,7 @@ class RuinsDetector:
                 smooth = cv2.GaussianBlur(gray, (3, 3), 0)
                 label = self.locate(smooth, "advance", CONTROL_REGION, .78, template=self.blurred_advance)
             if label is not None:
-                dx, dy = anchor_offset("advance", label)
-                ring = self.locate(gray, "advance_ring", shifted((141, 765, 192, 848), (dx, dy)), .92)
+                ring = self.advance_ring(gray, label)
                 if ring is not None:
                     point = tuple(value + distance for value, distance in zip(ring, ADVANCE_RING_TO_CENTER))
                     return (("advance", point),)
@@ -265,12 +279,12 @@ class RuinsDetector:
             return "settlement"
         lobby_reward = self.locate(gray, "entrance", HEADER_REGION, .80, template=self.blurred_entrance)
         behind_reward = not lobby_reward and self.locate(gray, "reward_floor", HEADER_REGION, .76)
-        if behind_reward:
-            if self.locate(gray, "reward_accept", REWARD_BUTTON_REGION, .86) is not None:
-                return "reward_accept"
-            # The shared “点击任意位置” text can be followed by “继续” or “领取”.
-            if self.locate(gray, "reward", REWARD_BUTTON_REGION, .85) is not None:
-                return "reward"
+        if behind_reward and self.locate(gray, "reward_accept", REWARD_BUTTON_REGION, .86) is not None:
+            return "reward_accept"
+        # Confetti on the treasure screen can cover the floor header above the reward.
+        if (not lobby_reward and self.locate(gray, "reward", REWARD_BUTTON_REGION, .85) is not None
+                and (behind_reward or self.locate(gray, "treasure_title", (48, 100, 384, 340), .84) is not None)):
+            return "reward"
         if self.ocr is not None and (behind_reward or lobby_reward) and self.has_reward_title(frame):
             return "reward_lobby" if lobby_reward else "reward_popup"
         for state in ("entrance", "encounter", "advance"):

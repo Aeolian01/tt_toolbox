@@ -275,9 +275,11 @@ class RecognitionTests(unittest.TestCase):
             ("advance", ("advance", "advance_ring")),
             ("encounter", ("floor", "fight", "retreat")),
             ("reward", ("reward_floor", "reward")),
+            ("reward", ("treasure_title", "reward")),
             ("reward_accept", ("reward_floor", "reward_accept")),
             ("settlement", ("settlement", "collect")),
             ("unknown", ("reward",)),
+            ("unknown", ("treasure_title",)),
             ("unknown", ("reward_accept",)),
             ("unknown", ("reward_floor",)),
             ("wait", ("floor", "fight")),
@@ -291,18 +293,20 @@ class RecognitionTests(unittest.TestCase):
 
     def test_advance_in_compressed_preview_requires_both_label_and_ring(self):
         detector = RuinsDetector(None)
-        path = Path(__file__).parent / "assets/ruins-advance-preview.png"
-        button = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_GRAYSCALE)
-        gray = np.zeros((960, 432), np.uint8)
-        gray[768:871, 144:241] = button
-        self.assertEqual(detector.action_points(gray, "advance"), (("advance", (216, 813)),))
+        for name in ("ruins-advance-preview.png", "ruins-advance-floor-16.png"):
+            with self.subTest(name=name):
+                path = Path(__file__).parent / "assets" / name
+                button = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_GRAYSCALE)
+                gray = np.zeros((960, 432), np.uint8)
+                gray[768:871, 144:241] = button
+                self.assertEqual(detector.action_points(gray, "advance"), (("advance", (216, 813)),))
 
-        for missing in ("advance", "advance_ring"):
-            with self.subTest(missing=missing):
-                masked = gray.copy()
-                left, top, right, bottom = TEMPLATE_REGIONS[missing]
-                masked[top:bottom, left:right] = 0
-                self.assertEqual(detector.action_points(masked, "advance"), ())
+                for missing in ("advance", "advance_ring"):
+                    with self.subTest(missing=missing):
+                        masked = gray.copy()
+                        left, top, right, bottom = TEMPLATE_REGIONS[missing]
+                        masked[top:bottom, left:right] = 0
+                        self.assertEqual(detector.action_points(masked, "advance"), ())
 
     def test_shifted_entrance_heading_releases_battle_wait_before_reentry(self):
         detector = RuinsDetector(None)
