@@ -11,6 +11,7 @@ import numpy as np
 
 from toolbox.ocr import line_options, read_texts, text_options
 from toolbox.recognition import RecognitionWait
+from .ruins_bag import GRADE_HUES, read_backpack
 from .ruins_odds import GLYPH_ASSET, SYMBOLS, OddsGlyphs, color_ink
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +28,9 @@ TEMPLATE_REGIONS = {
     "retreat": (68, 715, 159, 799),
     "reward": (145, 893, 250, 913),
     "treasure_title": (104, 204, 328, 255),
+    "rare_treasure_title": (99, 202, 335, 254),
+    "backpack": (14, 535, 74, 596),
+    "backpack_tip": (32, 789, 59, 815),
     "reward_accept": (164, 884, 268, 914),
     "reward_floor": (151, 7, 232, 38),
     "settlement": (112, 82, 320, 133),
@@ -43,18 +47,21 @@ REWARD_BUTTON_REGION = (12, 700, 420, 948)
 BALANCE_ROWS = {"entrance": (29, 67, 130, 93), "advance": (166, 871, 274, 894)}
 TORCH_NOTICE = re.compile(r"火把(?:数量|余额|道具)?(?:不足|不够)|(?:缺少|没有足够的)火把")
 TORCH_STOP_REASON = "游戏提示火把不足，已暂停。"
-RETRYABLE_CLICKS = frozenset(("enter", "advance", "battle", "retreat", "dismiss", "collect", "open_all"))
+RETRYABLE_CLICKS = frozenset(("enter", "advance", "battle", "retreat", "dismiss", "collect", "open_all",
+                              "open_bag", "close_bag"))
 REWARD_STATES = frozenset(("reward", "reward_accept", "reward_popup", "reward_lobby", "reward_gacha", "reward_confirm"))
 LABELS = {
     "unknown": "未识别画面", "entrance": "遗迹入口", "advance": "可以前进",
     "encounter": "遇到臭臭", "reward": "探险奖励", "reward_accept": "可领取奖励",
     "reward_popup": "恭喜获得", "reward_lobby": "恭喜获得", "reward_gacha": "扭蛋奖励",
     "reward_confirm": "确认扭蛋结果",
+    "backpack": "核对探险背包",
     "settlement": "探险结束", "wait": "等待画面", "torch_empty": "火把不足",
 }
 ACTION_LABELS = {
     "enter": "入场", "advance": "前进", "battle": "战斗", "retreat": "撤退",
     "dismiss": "领取奖励", "collect": "收下结算", "open_all": "开启全部扭蛋",
+    "open_bag": "打开探险背包", "close_bag": "收起探险背包",
 }
 
 
@@ -160,6 +167,8 @@ class Scene:
     reward_button: tuple[int, int] | None = None
     reward_at_entrance: bool = False
     action_points: tuple[tuple[str, tuple[int, int]], ...] = ()
+    s_treasure: bool = False
+    inventory_s: bool | None = None
 
     @property
     def chance(self):
@@ -171,13 +180,16 @@ class Scene:
             return self.multiplier is not None
         if self.state == "encounter":
             return self.chance is not None
+        if self.state == "backpack":
+            return self.inventory_s is not None
         if self.state in ("reward_gacha", "reward_confirm"):
             return self.reward_button is not None
         return self.state in REWARD_STATES or self.state == "settlement"
 
     def same_action(self, other):
-        if ((self.state, self.multiplier, self.base_chance, self.bonus, self.reward_at_entrance)
-                != (other.state, other.multiplier, other.base_chance, other.bonus, other.reward_at_entrance)):
+        if ((self.state, self.multiplier, self.base_chance, self.bonus, self.reward_at_entrance, self.inventory_s)
+                != (other.state, other.multiplier, other.base_chance, other.bonus, other.reward_at_entrance,
+                    other.inventory_s)):
             return False
         return nearby(self.reward_button, other.reward_button) and self.controls_match(other.action_points)
 
@@ -190,7 +202,8 @@ class Scene:
     def stable_with(self, previous):
         if previous is None or not self.same_action(previous):
             return None
-        return replace(self, floor=self.floor if self.floor == previous.floor else None,
+        return replace(self, s_treasure=self.s_treasure or previous.s_treasure,
+                       floor=self.floor if self.floor == previous.floor else None,
                        balance=self.balance if self.balance == previous.balance else None)
 
     def rechecks(self, other):
@@ -248,7 +261,21 @@ class RuinsDetector:
             return None
         return ring[0] + ADVANCE_RING_TO_CENTER[0], ring[1] + ADVANCE_RING_TO_CENTER[1]
 
+    def backpack_button(self, gray):
+        if location := self.locate(gray, "backpack", (0, 485, 105, 905), .84):
+            return self.center("backpack", location)
+        return None
+
+    def backpack_open(self, gray, button):
+        if button is None:
+            return False
+        x, y = button
+        return self.locate(gray, "backpack_tip", (x-20, y-70, x+23, y-32), .78) is not None
+
     def action_points(self, gray, state):
+        if state == "backpack":
+            button = self.backpack_button(gray)
+            return (("close_bag", button),) if self.backpack_open(gray, button) else ()
         if state == "entrance":
             enter = self.locate(gray, "enter", CONTROL_REGION)
             if enter is not None and self.locate(gray, "entrance", HEADER_REGION) is not None:
@@ -261,8 +288,9 @@ class RuinsDetector:
             retreat = self.locate(gray, "retreat", COMBAT_REGION)
             if (fight is not None and retreat is not None
                     and 158 <= fight[0] - retreat[0] <= 255 and abs(fight[1] - retreat[1]) <= 18):
-                return (("battle", self.center("fight", fight)),
-                        ("retreat", self.center("retreat", retreat)))
+                combat = (("battle", self.center("fight", fight)), ("retreat", self.center("retreat", retreat)))
+                button = self.backpack_button(gray)
+                return (*combat, ("open_bag", button)) if button else combat
         return ()
 
     def identify(self, frame):
@@ -277,12 +305,18 @@ class RuinsDetector:
             return "reward_accept"
         # Confetti on the treasure screen can cover the floor header above the reward.
         if (not lobby_reward and self.locate(gray, "reward", REWARD_BUTTON_REGION, .85) is not None
-                and (behind_reward or self.locate(gray, "treasure_title", (48, 100, 384, 340), .84) is not None)):
+                and (behind_reward or any(self.locate(gray, title, (48, 100, 384, 340)) is not None
+                                          for title in ("treasure_title", "rare_treasure_title"))
+                     or self.has_s_treasure(frame))):
             return "reward"
         if self.ocr is not None and (behind_reward or lobby_reward) and self.has_reward_title(frame):
             return "reward_lobby" if lobby_reward else "reward_popup"
         for state in ("entrance", "encounter", "advance"):
-            if self.action_points(gray, state):
+            if points := self.action_points(gray, state):
+                if state in ("encounter", "advance"):
+                    button = dict(points).get("open_bag") if state == "encounter" else self.backpack_button(gray)
+                    if self.backpack_open(gray, button):
+                        return "backpack"
                 return state
         return "wait" if self.floor_header(gray) is not None else "unknown"
 
@@ -452,11 +486,31 @@ class RuinsDetector:
                 return value
         return None
 
+    @staticmethod
+    def has_s_treasure(frame):
+        lo, hi = GRADE_HUES["S"]
+        # Look for rose ink immediately before the white item name on either layout.
+        for top, bottom, size in ((270, 321, 32), (501, 538, 22)):
+            row = cv2.cvtColor(frame[top:bottom, :285], cv2.COLOR_BGR2HSV)
+            rose = cv2.inRange(row, (lo, 130, 125), (hi, 255, 255))
+            white = cv2.inRange(row, (0, 0, 184), (179, 68, 255))
+            _, _, stats, _ = cv2.connectedComponentsWithStats(rose)
+            for x, y, w, h, area in stats[1:]:
+                if not (10 <= x < 210 and .4*size <= w <= 1.25*size and .65*size <= h <= 1.25*size
+                        and area >= .27*size*size):
+                    continue
+                name = white[y:y+h, x+w+1:x+w+1+size]
+                if cv2.countNonZero(name) >= .14 * name.size:
+                    return True
+        return False
+
     def read(self, frame, state, *, raw=None, read_counters=True):
         zh = "zh-Hans-CN"
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if state == "settlement":
             return Scene(state, reward_button=self.settlement_button(gray))
+        if state == "reward":
+            return Scene(state, s_treasure=self.has_s_treasure(frame))
         if self.ocr is not None and state in {"unknown", "wait", "reward_accept", "reward_popup", "reward_lobby"}:
             if reward := self.read_reward_buttons(frame):
                 return reward
@@ -464,6 +518,9 @@ class RuinsDetector:
             if location := self.locate(gray, "reward_accept", REWARD_BUTTON_REGION, .86):
                 return Scene(state, reward_button=self.center("reward_accept", location))
         points = self.action_points(gray, state)
+        if state == "backpack":
+            holding = read_backpack(frame, points[0][1]) if points else None
+            return Scene(state, inventory_s=holding, action_points=points)
         if state == "entrance":
             balance = None
             if read_counters:
@@ -500,14 +557,30 @@ class RuinsDetector:
             return Scene(state, floor=floor, multiplier=multiplier, balance=balance, action_points=points)
         return self.read_encounter(frame, frame if raw is None else raw, floor_bounds if read_counters else None, points)
 
+    def fight_offset(self, points):
+        if not points:
+            return 0, 0
+        x, y = dict(points)["battle"]
+        origin_x, origin_y = self.center("fight", TEMPLATE_REGIONS["fight"][:2])
+        return x - origin_x, y - origin_y
+
+    def encounter_odds_unchanged(self, reference, latest, points):
+        offset = self.fight_offset(points)
+        digits = crop(reference, shifted((280, 846, 393, 870), offset))
+        search = crop(latest, shifted((275, 841, 398, 875), offset))
+        if digits.shape[:2] != (24, 113) or search.shape[:2] != (34, 123):
+            return False
+        digits = cv2.cvtColor(digits, cv2.COLOR_BGR2GRAY)
+        search = cv2.cvtColor(search, cv2.COLOR_BGR2GRAY)
+        _, _, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(search, digits, cv2.TM_CCOEFF_NORMED))
+        difference = cv2.absdiff(digits, search[y:y+24, x:x+113])
+        # A single changed digit matters even if the rest of the row looks identical.
+        return cv2.blur(difference, (8, 10)).max() < 30
+
     def read_encounter(self, frame, raw, floor_bounds, points):
         zh = "zh-Hans-CN"
         # The vertical card border can be recognized as a digit after the percentage.
-        offset = (0, 0)
-        if points:
-            x, y = points[0][1]
-            origin_x, origin_y = self.center("fight", TEMPLATE_REGIONS["fight"][:2])
-            offset = x - origin_x, y - origin_y
+        offset = self.fight_offset(points)
         chance = crop(frame, shifted((231, 837, 393, 886), offset))
         if chance.shape[:2] != (49, 162):
             return Scene("encounter", action_points=points)
@@ -613,6 +686,10 @@ class Pending:
             return True
         if action == "collect":
             return False
+        if action == "open_bag":
+            return state == "backpack"
+        if action == "close_bag":
+            return state in ("encounter", "advance", "settlement")
         if action == "retreat":
             return state == "settlement"
         if action == "enter":
@@ -637,14 +714,41 @@ class Pending:
 
 
 class Expedition:
-    def __init__(self, budget, retreat_below=30):
+    def __init__(self, budget, retreat_below=30, s_retreat_below=60):
+        self.s_retreat_below = s_retreat_below
         self.set_retreat_threshold(retreat_below)
+        # Attaching to an expedition in progress gives us no inventory history.
+        self.has_s_treasure = None
         self.reset(budget)
 
-    def set_retreat_threshold(self, value):
-        if type(value) is not int or not 0 <= value <= 100:
+    def set_retreat_threshold(self, value, s_value=None):
+        if s_value is None:
+            s_value = self.s_retreat_below
+        if any(type(v) is not int or not 0 <= v <= 100 for v in (value, s_value)):
             raise ValueError("撤退阈值须为 0～100 的整数。")
         self.retreat_below = value
+        self.s_retreat_below = s_value
+
+    def track_treasure(self, scene):
+        if scene.state not in ("backpack", "encounter", "wait", "unknown"):
+            self.checked_backpack = False
+        if scene.state in ("entrance", "settlement", "reward_lobby") or scene.reward_at_entrance:
+            self.has_s_treasure = False
+        elif scene.state == "backpack":
+            self.has_s_treasure = scene.inventory_s
+            self.checked_backpack = scene.inventory_s is not None
+        elif scene.state == "reward" and scene.s_treasure:
+            self.has_s_treasure = True
+        elif scene.state in REWARD_STATES and not self.has_s_treasure:
+            self.has_s_treasure = None
+
+    def encounter_move(self, scene):
+        bag_present = "open_bag" in dict(scene.action_points)
+        needs_check = self.has_s_treasure is None or (bag_present and not self.has_s_treasure and not self.checked_backpack)
+        if needs_check and (scene.chance < self.retreat_below) != (scene.chance < self.s_retreat_below):
+            return Move("open_bag")
+        threshold = self.s_retreat_below if self.has_s_treasure else self.retreat_below
+        return Move("retreat" if scene.chance < threshold else "battle")
 
     def reset(self, budget):
         if budget is not None and (type(budget) is not int or not 1 <= budget <= 99_999_999):
@@ -654,8 +758,11 @@ class Expedition:
         self.pending = None
         self.ready_at = 0.0
         self.entered_multiplier = None
+        self.checked_backpack = False
 
     def record(self, move, scene, now):
+        if move.action == "dismiss" and scene.s_treasure:
+            self.track_treasure(scene)
         retry = self.pending and self.pending.move == move and self.pending.same_advance(scene)
         if not retry:
             self.spent += move.cost
@@ -676,7 +783,10 @@ class Expedition:
             if self.pending.move.action == "collect":
                 self.rounds += 1
                 self.entered_multiplier = None
+            elif self.pending.move.action == "battle":
+                self.has_s_treasure = None
             self.pending = None
+        self.track_treasure(scene)
 
     def step(self, scene, now):
         """Return an eligible move, or the reason it is blocked."""
@@ -689,17 +799,21 @@ class Expedition:
                 same = (pending.same_advance(scene) if pending.move.action == "advance"
                         else scene.rechecks(pending.source))
                 if pending.move.action in RETRYABLE_CLICKS and scene.ready and same:
-                    if scene.state == "encounter":
-                        return Move("retreat" if scene.chance < self.retreat_below else "battle"), ""
+                    if pending.move.action in ("battle", "retreat", "open_bag") and scene.state == "encounter":
+                        return self.encounter_move(scene), ""
                     return pending.move, ""
                 return None, f"上次「{ACTION_LABELS[pending.move.action]}」尚未确认，正在重新识别结果。"
             return None, ""
         if now < self.ready_at:
             return None, ""
+        if scene.state == "backpack":
+            if scene.inventory_s is None:
+                return None, "背包品级尚未读全，正在重新核对。"
+            return Move("close_bag"), ""
         if scene.state == "encounter":
             if not scene.ready:
                 return None, "无法确认我方胜率，正在重新识别。"
-            return Move("retreat" if scene.chance < self.retreat_below else "battle"), ""
+            return self.encounter_move(scene), ""
         if scene.state in ("entrance", "advance"):
             if not scene.ready:
                 return None, "无法确认倍率，正在重新识别。"

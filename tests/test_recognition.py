@@ -280,7 +280,7 @@ class RecognitionTests(unittest.TestCase):
             self.assertIn(self.check_capture(Path(folder), pixels, "胜率"), messages[0])
         self.assertIn("胜率", messages[3])
         self.assertIn("32 秒", messages[3])
-        self.assertIn("建议战斗", messages[-1])
+        self.assertIn("建议打开探险背包", messages[-1])
         self.assertIsNone(runtime.watch.since)
         runtime.device.tap.assert_not_called()
 

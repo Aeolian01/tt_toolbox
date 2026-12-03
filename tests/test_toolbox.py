@@ -304,6 +304,29 @@ class InputSafety(unittest.TestCase):
 
 
 class Migration(unittest.TestCase):
+    def test_ruins_s_threshold_defaults_in_existing_settings_and_round_trips(self):
+        with TemporaryDirectory() as folder:
+            data = Path(folder)
+            write_json(data / "settings.json", {"ruins": {"budget": 10, "retreat_below": 35}})
+            app = App.__new__(App)
+            app.data, app.settings_ready = data, True
+            app.settings, _ = load_settings(data, data)
+            self.assertEqual(app.settings["ruins"]["s_retreat_below"], 60)
+            app.tabs = Mock()
+            app.tab_modes = {app.tabs.select.return_value: "ruins"}
+            fields = {key: Mock() for key in (*app.settings["ruins"], "unlimited")}
+            app.inputs = {"ruins": fields}
+            fields["budget"].get.return_value = "10"
+            fields["unlimited"].get.return_value = False
+            fields["retreat_below"].get.return_value = "35"
+            fields["s_retreat_below"].get.return_value = "75"
+            app.save()
+            saved, _ = load_settings(data, data)
+            self.assertEqual(saved["ruins"], {"budget": 10, "retreat_below": 35, "s_retreat_below": 75})
+            fields["s_retreat_below"].get.return_value = "101"
+            with self.assertRaisesRegex(ValueError, "撤退胜率"):
+                app.values()
+
     def test_hunt_unlimited_setting_round_trips_and_only_skips_total_input(self):
         with TemporaryDirectory() as folder:
             data = Path(folder)
@@ -360,7 +383,7 @@ class Migration(unittest.TestCase):
             self.assertFalse(notices)
             self.assertEqual(settings["fish"]["max_casts"], 44)
             self.assertNotIn("token", settings["fish"])
-            self.assertEqual(settings["ruins"], {"budget": None, "retreat_below": 35})
+            self.assertEqual(settings["ruins"], {"budget": None, "retreat_below": 35, "s_retreat_below": 60})
             self.assertEqual(settings["hunt"], {"budget": 1200, "stock": 6, "room_cap": 5000})
             self.assertEqual(Ledger(target / "hunt/session.json").load(), ledger)
             self.assertEqual((target / "hunt/templates/button.png").read_bytes(), b"local template")

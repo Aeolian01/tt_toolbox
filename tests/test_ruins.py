@@ -13,6 +13,7 @@ from fisher.ruins import (
     native_crop, probability, verified_probability,
 )
 from fisher.ruins_odds import SYMBOLS
+from fisher.ruins_bag import read_backpack
 from fisher.ruins_runtime import RuinsRuntime
 
 
@@ -53,17 +54,20 @@ class ProbabilityTests(unittest.TestCase):
         self.assertEqual(Expedition(20).step(encounter(*result), 10), (Move("retreat"), ""))
 
     def test_decision_and_exact_threshold_use_combined_chance(self):
+        run = Expedition(20)
+        run.acknowledge(Scene("entrance"), 0)
         for base, bonus, action in (
             (29, 0, "retreat"), (30, 0, "battle"), (31, 0, "battle"),
             (24, 5, "retreat"), (25, 5, "battle"), (22, 8, "battle"), (20, 10, "battle"),
         ):
             with self.subTest(base=base, bonus=bonus):
-                self.assertEqual(Expedition(20).step(encounter(base, bonus), 10), (Move(action), ""))
+                self.assertEqual(run.step(encounter(base, bonus), 10), (Move(action), ""))
         self.assertEqual(encounter(95, 10).chance, 100)
         self.assertIn("胜率", Expedition(20).step(encounter(None), 10)[1])
 
     def test_set_threshold_applies_without_resetting_budget(self):
         run = Expedition(20, retreat_below=35)
+        run.acknowledge(Scene("entrance"), 0)
         run.record(Move("advance", 1), advance(), 10)
         self.assertEqual(run.step(encounter(25, 8), 15), (Move("retreat"), ""))
         run.set_retreat_threshold(33)
@@ -75,6 +79,42 @@ class ProbabilityTests(unittest.TestCase):
 
 
 class ExpeditionTests(unittest.TestCase):
+    def test_inventory_is_needed_only_when_the_two_thresholds_disagree(self):
+        for normal, with_s, expected in ((30, 60, "battle"), (60, 30, "retreat")):
+            with self.subTest(normal=normal):
+                run = Expedition(20, normal, with_s)
+                fight = encounter(33, 5)
+                self.assertEqual(run.step(encounter(20), 1)[0], Move("retreat"))
+                self.assertEqual(run.step(encounter(60), 2)[0], Move("battle"))
+                self.assertEqual(run.step(fight, 3)[0], Move("open_bag"))
+                run.acknowledge(Scene("backpack", inventory_s=False), 4)
+                self.assertEqual(run.step(fight, 5)[0], Move(expected))
+
+    def test_s_retreat_uses_total_odds_until_this_expedition_ends(self):
+        run = Expedition(20)
+        run.acknowledge(Scene("entrance"), 0)
+        self.assertEqual(run.step(encounter(51, 8), 10)[0], Move("battle"))
+        self.assertEqual(run.step(Scene("reward", s_treasure=True), 11)[0], Move("dismiss"))
+        run.step(Scene("reward"), 12)
+        self.assertEqual(run.step(encounter(51, 8), 13)[0], Move("retreat"))
+        self.assertEqual(run.step(encounter(50, 10), 14)[0], Move("battle"))
+        self.assertIn("胜率", run.step(encounter(None), 15)[1])
+        for end in (Scene("settlement"), Scene("entrance"), Scene("reward_confirm", reward_at_entrance=True)):
+            with self.subTest(end=end.state):
+                run.step(Scene("reward", s_treasure=True), 16)
+                run.step(end, 17)
+                self.assertEqual(run.step(encounter(51, 8), 18)[0], Move("battle"))
+
+    def test_retry_uses_edited_s_threshold_without_losing_the_treasure(self):
+        run = Expedition(20, retreat_below=70, s_retreat_below=50)
+        run.step(Scene("reward", s_treasure=True), 0)
+        fight = encounter(45, 5)
+        move, _ = run.step(fight, 1)
+        self.assertEqual(move, Move("battle"))
+        run.record(move, fight, 1)
+        run.set_retreat_threshold(70, 51)
+        self.assertEqual(run.step(fight, 18)[0], Move("retreat"))
+
     def test_budget_stops_after_exactly_one_paid_move_and_free_reward(self):
         run = Expedition(5)
         source = advance(multiplier=5)
@@ -226,6 +266,125 @@ class ExpeditionTests(unittest.TestCase):
 
 
 class RecognitionTests(unittest.TestCase):
+    def test_midrun_encounter_verifies_inventory_and_rechecks_after_closing(self):
+        detector = RuinsDetector(None)
+        assets = Path(__file__).parent / "assets"
+        bag = cv2.imdecode(np.frombuffer((assets / "ruins-backpack-d.png").read_bytes(), np.uint8), 1)
+        mark = cv2.imdecode(np.frombuffer((assets / "ruins-backpack-s-mark.png").read_bytes(), np.uint8), 1)
+        for grade, expected in (("D", "battle"), ("S", "retreat"), ("B", "battle"), ("obscured", None)):
+            with self.subTest(grade=grade):
+                frame = np.zeros((960, 432, 3), np.uint8)
+                for name in ("floor", "fight", "retreat"):
+                    x, y, right, bottom = TEMPLATE_REGIONS[name]
+                    frame[y:bottom, x:right] = detector.templates[name][:, :, None]
+                # Move the captured popup and its button from the floor to their combat position.
+                frame[428:604, 6:93] = bag
+                if grade in ("S", "B"):
+                    stamp = cv2.resize(mark, (16, 18), interpolation=cv2.INTER_AREA)
+                    if grade == "B":
+                        # Identical letter shape, B ink instead of S ink.
+                        hsv = cv2.cvtColor(stamp, cv2.COLOR_BGR2HSV)
+                        hsv[:, :, 0][hsv[:, :, 0] >= 158] = 146
+                        stamp = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+                    frame[444:462, 24:40] = stamp
+                elif grade == "obscured":
+                    frame[444:462, 24:40] = 90
+                scene = detector.read(frame, detector.identify(frame))
+                self.assertEqual(scene.state, "backpack")
+                fight = encounter(33, 5)
+                run = Expedition(20)
+                self.assertEqual(run.step(fight, 1)[0], Move("open_bag"))
+                run.record(Move("open_bag"), fight, 1)
+                result, reason = run.step(scene, 3)
+                if expected is None:
+                    self.assertIsNone(result)
+                    self.assertIn("尚未读全", reason)
+                    continue
+                self.assertEqual(result, Move("close_bag"))
+                run.record(result, scene, 3)
+                self.assertEqual(run.step(fight, 5)[0], Move(expected))
+                self.assertEqual(run.spent, 0)
+
+    def test_backpack_checks_the_last_slot_before_confirming_no_s(self):
+        assets = Path(__file__).parent / "assets"
+        mark = cv2.imdecode(np.frombuffer((assets / "ruins-backpack-s-mark.png").read_bytes(), np.uint8), 1)
+        # These real popups overlap characters and the advance button. The eight-item
+        # capture also includes the compression used for the last check before tapping.
+        for file, top, button_y, label_x, label_y in (
+                ("ruins-backpack-c-d.png", 406, 567, 88, 445),
+                ("ruins-backpack-b-c-d.png", 695, 853, 150, 732),
+                ("ruins-backpack-eight.png", 343, 567, 214, 445)):
+            with self.subTest(file=file):
+                popup = cv2.imdecode(np.frombuffer((assets / file).read_bytes(), np.uint8), 1)
+                frame = np.full((960, 432, 3), 185, np.uint8)
+                h, w = popup.shape[:2]
+                frame[top:top+h, :w] = popup
+                button = (44, button_y)
+                self.assertIs(read_backpack(frame, button), False)
+                label = frame[label_y:label_y+18, label_x:label_x+16]
+                label[:] = cv2.resize(mark, (16, 18), interpolation=cv2.INTER_AREA)
+                self.assertIs(read_backpack(frame, button), True)
+                label[:] = 90
+                self.assertIsNone(read_backpack(frame, button))
+
+    def test_s_grade_and_dismiss_prompt_survive_an_obscured_reward_title(self):
+        detector = RuinsDetector(None)
+        frame = np.zeros((960, 432, 3), np.uint8)
+        path = Path(__file__).parent / "assets" / "ruins-treasure-s.png"
+        banner = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        frame[270:322, 80:352] = banner[76:]
+        self.assertEqual(detector.identify(frame), "unknown")
+        x, y, right, bottom = TEMPLATE_REGIONS["reward"]
+        frame[y:bottom, x:right] = detector.templates["reward"][:, :, None]
+        reward = detector.read(frame, detector.identify(frame))
+        self.assertEqual(reward, Scene("reward", s_treasure=True))
+        self.assertEqual(Scene("reward").stable_with(reward), reward)
+        self.assertEqual(reward.stable_with(Scene("reward")), reward)
+        run = Expedition(20)
+        run.record(Move("dismiss"), reward, 1)
+        self.assertEqual(run.step(encounter(33, 5), 4)[0], Move("retreat"))
+
+    def test_ordinary_treasure_grade_selects_the_move_at_38_percent(self):
+        detector = RuinsDetector(None)
+        for grade, action in (("s", "retreat"), ("b", "open_bag")):
+            with self.subTest(grade=grade):
+                frame = np.zeros((960, 432, 3), np.uint8)
+                assets = Path(__file__).parent / "assets"
+                path = assets / ("ruins-treasure-s.png" if grade == "s" else "ruins-ordinary-treasure-b.png")
+                label = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+                if grade == "s":
+                    # Render an independently captured S name at the ordinary drop's measured scale.
+                    label = cv2.resize(label[78:125], None, fx=.68, fy=.68, interpolation=cv2.INTER_AREA)
+                    frame[505:505+label.shape[0], 111:111+label.shape[1]] = label
+                else:
+                    frame[496:541, 64:368] = label
+                for name in ("reward_floor", "reward"):
+                    x, y, right, bottom = TEMPLATE_REGIONS[name]
+                    frame[y:bottom, x:right] = detector.templates[name][:, :, None]
+                scene = detector.read(frame, detector.identify(frame))
+                self.assertEqual(scene, Scene("reward", s_treasure=grade == "s"))
+                run = Expedition(20)
+                run.step(scene, 1)
+                self.assertEqual(run.step(encounter(33, 5), 2)[0], Move(action))
+
+    def test_item_grade_on_real_treasure_banner_controls_retreat(self):
+        detector = RuinsDetector(None)
+        for grade in ("s", "b"):
+            path = Path(__file__).parent / "assets" / f"ruins-treasure-{grade}.png"
+            banner = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+            frame = np.zeros((960, 432, 3), np.uint8)
+            frame[194:322, 80:352] = banner
+            self.assertEqual(detector.identify(frame), "unknown")
+            x, y, right, bottom = TEMPLATE_REGIONS["reward"]
+            frame[y:bottom, x:right] = detector.templates["reward"][:, :, None]
+            scene = detector.read(frame, detector.identify(frame))
+            with self.subTest(grade=grade):
+                self.assertEqual(scene, Scene("reward", s_treasure=grade == "s"))
+                run = Expedition(20)
+                run.step(scene, 1)
+                expected = "retreat" if grade == "s" else "open_bag"
+                self.assertEqual(run.step(encounter(59), 2)[0], Move(expected))
+
     def test_balance_uses_first_complete_number_with_expected_glyph_count(self):
         self.assertEqual(RuinsDetector.balance("297)", "297"), 297)
         self.assertEqual(RuinsDetector.balance("297", "297"), 297)
@@ -664,6 +823,8 @@ class OddsImageTests(unittest.TestCase):
         self.assertEqual(verified_probability(("90%", ""), None), (90, 0))
 
     def test_offline_odds_images_cover_threshold_and_all_bonus_values(self):
+        run = Expedition(20)
+        run.acknowledge(Scene("entrance"), 0)
         for text, action in (("29%", "retreat"), ("30%", "battle"), ("31%", "battle"), ("67%", "battle"),
                              ("24%+5%", "retreat"), ("25%+5%", "battle"), ("22%+8%", "battle"),
                              ("21%+8%", "retreat"), ("20%+10%", "battle"), ("19%+10%", "retreat")):
@@ -684,7 +845,7 @@ class OddsImageTests(unittest.TestCase):
                     offset += width_out + 7
                 self.assertEqual(odds.read_color(row), text)
                 result = verified_probability((text,), odds.read_color(row))
-                self.assertEqual(Expedition(20).step(encounter(*result), 10), (Move(action), ""))
+                self.assertEqual(run.step(encounter(*result), 10), (Move(action), ""))
 
 
 class RuntimeTests(unittest.TestCase):
@@ -710,6 +871,17 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual((expedition.spent, expedition.rounds, expedition.ready_at), (1, 0, 102))
         self.assertIsNone(expedition.pending)
 
+    def test_pause_and_resume_apply_edited_s_threshold_to_current_expedition(self):
+        runtime = self.runtime
+        runtime.expedition.acknowledge(Scene("reward", s_treasure=True), 0)
+        runtime.command("pause")
+        runtime.command("start", (10, 35, 75))
+        runtime._commands(None)
+        self.assertIsNone(runtime.snapshot(None, encounter(65)).has_s_treasure)
+        self.assertEqual(runtime.expedition.step(encounter(65), 8)[0], Move("open_bag"))
+        runtime.expedition.acknowledge(Scene("backpack", inventory_s=True), 9)
+        self.assertEqual(runtime.expedition.step(encounter(65), 10)[0], Move("retreat"))
+
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
     def test_observation_never_sends_a_touch(self, _):
         self.runtime.observe = True
@@ -723,6 +895,21 @@ class RuntimeTests(unittest.TestCase):
         self.device.tap.assert_not_called()
         self.assertTrue(self.runtime.active)
         self.assertIn("重新识别", self.runtime.reason)
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_newer_combat_video_can_veto_a_click_with_unchanged_buttons(self, _):
+        scene = encounter(55, 5)
+        frame = np.zeros((960, 432, 3), np.uint8)
+        self.runtime._read_scene = Mock(return_value=scene)
+        self.runtime._capture = Mock(return_value=VideoFrame(frame, 99.9, 8))
+        self.runtime.stream.latest = VideoFrame(frame, 100, 9)
+        self.detector.canvas.side_effect = lambda image: image
+        self.detector.action_points.return_value = scene.action_points
+        self.detector.encounter_odds_unchanged.return_value = False
+        self.device.tap.side_effect = lambda point, cancelled, guard: guard()
+        self.runtime._send(Move("battle"), scene, self.detector)
+        self.assertIsNone(self.runtime.expedition.pending)
+        self.detector.encounter_odds_unchanged.assert_called_once()
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
     def test_pause_keeps_budget_and_cancels_touch(self, _):

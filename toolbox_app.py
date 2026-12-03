@@ -24,7 +24,8 @@ FIELDS = {
     "fish": (("max_casts", "最多抛竿次数"), ("latency", "点击延迟（毫秒）"),
              ("video_delay", "画面延迟（毫秒）"), ("bait_below", "打窝等级低于（1～99）"),
              ("min_cast_luck", "抛竿最低幸运等级（1～99）")),
-    "ruins": (("budget", "火把预算"), ("retreat_below", "撤退胜率（%）")),
+    "ruins": (("budget", "火把预算"), ("retreat_below", "无 S 宝物撤退胜率（%）"),
+              ("s_retreat_below", "有 S 宝物撤退胜率（%）")),
     "hunt": (("budget", "200 倍总预算（金猎币）"), ("room_cap", "200 倍单房换房额度"),
              ("stock", "目标锁定库存")),
 }
@@ -186,6 +187,8 @@ class App:
             values["require_cast_luck"] = widgets["require_cast_luck"].get()
             if not 1 <= values["bait_below"] <= 99 or not 1 <= values["min_cast_luck"] <= 99:
                 raise ValueError("打窝和抛竿的幸运等级须为 1～99 的整数。")
+        if mode == "ruins" and any(not 0 <= values[key] <= 100 for key in ("retreat_below", "s_retreat_below")):
+            raise ValueError("撤退胜率须为 0～100 的整数。")
         if values != setting_values(mode, values):
             raise ValueError("设置超出范围，请核对预算、次数和延迟。")
         return values

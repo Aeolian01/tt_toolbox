@@ -77,7 +77,7 @@ class ModeRuntime:
                                      progress=saved.fish)
         elif mode == "ruins":
             if saved.ruins is None:
-                saved.ruins = Expedition(values["budget"], values["retreat_below"])
+                saved.ruins = Expedition(values["budget"], values["retreat_below"], values["s_retreat_below"])
             runtime = RuinsRuntime(device, saved.ruins, observe=observe)
         elif mode == "rally":
             session = deepcopy(saved.rally) if observe else saved.rally
@@ -105,7 +105,7 @@ class ModeRuntime:
         if self.mode == "fish":
             runtime.command("start", (fishing_config(values, self.observe), values["video_delay"]))
         elif self.mode == "ruins":
-            runtime.command("start", (values["budget"], values["retreat_below"]))
+            runtime.command("start", (values["budget"], values["retreat_below"], values["s_retreat_below"]))
         elif self.mode == "rally":
             runtime.begin()
         else:
@@ -173,8 +173,11 @@ class ModeRuntime:
                 detail = f"{scene.multiplier} 倍场"
                 if scene.balance is not None:
                     detail += f" · 游戏余额 {scene.balance} 把"
+            treasure = "持有 S 级宝物" if status.has_s_treasure else ""
+            if scene.state in ("encounter", "backpack") and not status.has_s_treasure:
+                treasure = "背包品级待核对" if status.has_s_treasure is None else "无 S 级宝物"
             return Status(RUINS_LABELS[scene.state], status.reason, counts, status.image,
-                          status.active, " · ".join(filter(None, (detail, status.action))))
+                          status.active, " · ".join(filter(None, (detail, treasure, status.action))))
         if self.mode == "rally":
             return Status(RALLY_LABELS.get(status.state, "总攻详情"), status.message,
                           f"已确认申请 {status.count} 次", status.frame, runtime.enabled.is_set())

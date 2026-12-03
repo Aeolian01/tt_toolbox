@@ -16,6 +16,7 @@ from toolbox.video import VideoFrame, VideoStream
 from toolbox.ocr import WindowsOcr
 from toolbox.recognition import RecognitionWait, RecognitionWatch
 from .ruins import ACTION_LABELS, ANYWHERE_REWARD_POINT, SCREEN_SIZE, RuinsDetector, Scene
+from .ruins_bag import read_backpack
 
 MAX_FRAME_AGE = .55
 WAIT_FOR_GAME = "等待塔塔冒险队回到前台，画面确认后自动继续。"
@@ -32,6 +33,7 @@ class Status:
     budget: int | None
     spent: int
     rounds: int
+    has_s_treasure: bool | None
 
 
 class RuinsRuntime:
@@ -56,7 +58,8 @@ class RuinsRuntime:
 
     def snapshot(self, image, scene, can_start=False):
         return Status(image, scene, self.active, can_start, self.reason, self.last_action,
-                      self.expedition.budget, self.expedition.spent, self.expedition.rounds)
+                      self.expedition.budget, self.expedition.spent, self.expedition.rounds,
+                      self.expedition.has_s_treasure)
 
     def command(self, name, value=None):
         if name in ("pause", "disconnect"):
@@ -89,14 +92,15 @@ class RuinsRuntime:
                 if self.active or self.stop.is_set():
                     continue
                 if isinstance(value, tuple):
-                    budget, threshold = value
+                    budget, *thresholds = value
                     if budget is not None and budget < self.expedition.spent:
                         self.reason = "火把预算不能低于本轮已用数量。"
                         continue
+                    self.expedition.set_retreat_threshold(*thresholds)
                     self.expedition.budget = budget
-                    self.expedition.set_retreat_threshold(threshold)
                 elif value is not None:
                     self.expedition.set_retreat_threshold(value)
+                self.expedition.has_s_treasure = None
                 self.cancel.clear()
                 self.active = True
                 self.last_action = ""
@@ -118,6 +122,7 @@ class RuinsRuntime:
         # An interrupted paid click remains counted. Reopening does not confirm an old settlement.
         self.expedition.pending = None
         self.expedition.entered_multiplier = None
+        self.expedition.has_s_treasure = None
         self.expedition.ready_at = now
         self.navigator.reset()
 
@@ -174,7 +179,9 @@ class RuinsRuntime:
         else:
             target = dict(current.action_points).get(move.action)
         if target is None:
-            self.reason = RecognitionWait("未确认按钮位置，正在重新识别。", frame=frame.image)
+            message = ("胜率决策需要核对品级，正在查找探险背包入口。" if move.action == "open_bag"
+                       else "未确认按钮位置，正在重新识别。")
+            self.reason = RecognitionWait(message, frame=frame.image)
             return
         x, y = target
         width, height = self.size
@@ -200,6 +207,15 @@ class RuinsRuntime:
                 elif current.action_points:
                     gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
                     if not current.controls_match(detector.action_points(gray, current.state), tolerance=5):
+                        return False
+                    bag = dict(current.action_points).get("open_bag")
+                    if bag and detector.backpack_open(gray, bag):
+                        return False
+                    if move.action == "close_bag" and read_backpack(canvas, target) != current.inventory_s:
+                        return False
+                    if (current.state == "encounter" and move.action in ("battle", "retreat")
+                            and not detector.encounter_odds_unchanged(detector.canvas(frame.image), canvas,
+                                                                     current.action_points)):
                         return False
                 elif detector.identify(canvas) not in (scene.state, "unknown", "wait"):
                     return False
@@ -268,6 +284,9 @@ class RuinsRuntime:
                 focus = PACKAGE if foreground else self.device.focused_app()
                 recovery = self.game.update(focus, frame.received_at, self.recovery_allowed, self.game_exited)
                 scene = self._read_scene(frame, detector) if foreground else Scene("unknown")
+                if scene.s_treasure:
+                    # A verified S drop can be visible for just one frame before manual collection.
+                    self.expedition.track_treasure(scene)
                 if scene.state != "unknown":
                     self.navigator.reset()
                 navigation = (self.navigator.step(frame.image, self.size, frame.received_at, self.recovery_allowed)
@@ -279,6 +298,8 @@ class RuinsRuntime:
                 else:
                     stable = scene if scene.state == "torch_empty" else scene.stable_with(previous)
                     previous = scene
+                    if self.observe and stable:
+                        self.expedition.track_treasure(stable)
                     if self._live():
                         self._progress(stable, last_sample, detector, frame.image)
                     elif stable and not self.observe:
@@ -297,7 +318,7 @@ class RuinsRuntime:
                             issue = "遗迹页面待识别"
                     elif scene.state not in {"wait", "torch_empty"} and not scene.ready:
                         missing = {"encounter": "胜率", "entrance": "倍率", "advance": "倍率",
-                                   "reward_gacha": "奖励按钮"}
+                                   "reward_gacha": "奖励按钮", "backpack": "背包品级"}
                         issue = self.reason if stable else f"遗迹{missing.get(scene.state, '关键读数')}待识别"
                     elif scene.ready and stable is None:
                         issue, confirming = "遗迹页面或关键读数不稳定", True
@@ -311,6 +332,7 @@ class RuinsRuntime:
             self.stop.wait(.035)
 
     def _connect(self, detector):
+        self.expedition.has_s_treasure = None
         self.size = self.device.dimensions()
         if abs(self.size[0] / self.size[1] - SCREEN_SIZE[0] / SCREEN_SIZE[1]) > .008:
             raise ValueError("请使用 9:20 竖屏分辨率，例如 1080×2400 或 720×1600。")
