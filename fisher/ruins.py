@@ -211,7 +211,6 @@ class RuinsDetector:
                 raise ValueError(f"遗迹识别资源无法读取：{name}")
             self.templates[name] = template
         self.blurred_entrance = cv2.GaussianBlur(self.templates["entrance"], (17, 17), 0)
-        self.blurred_advance = cv2.GaussianBlur(self.templates["advance"], (3, 3), 0)
         self.odds_glyphs = OddsGlyphs(template_dir / GLYPH_ASSET)
 
     def canvas(self, raw):
@@ -233,19 +232,21 @@ class RuinsDetector:
     def floor_header(self, gray):
         return self.locate(gray, "floor", HEADER_REGION, .82)
 
-    def advance_ring(self, gray, label):
-        region = shifted((141, 765, 192, 848), anchor_offset("advance", label))
-        ring = self.locate(gray, "advance_ring", region, .92)
-        if ring is not None:
-            return ring
-        # The upper part includes floor artwork. Verify the lower arc at the same offset.
+    def advance_point(self, gray):
+        # Match the lit lower arc, which excludes the animated torch and the floor artwork.
         trim = 30
-        left, top, right, bottom = region
-        lower = self.locate(gray, "advance_ring", (left, top + trim, right, bottom), .96,
-                            template=self.templates["advance_ring"][trim:])
-        if lower is not None:
-            return lower[0], lower[1] - trim
-        return None
+        arc = self.templates["advance_ring"][trim:]
+        scores = cv2.matchTemplate(crop(gray, CONTROL_REGION), arc, cv2.TM_SQDIFF_NORMED)
+        error, _, (x, y), _ = cv2.minMaxLoc(scores)
+        if error > .04:
+            return None
+        ring = CONTROL_REGION[0] + x, CONTROL_REGION[1] + y - trim
+        offset = anchor_offset("advance_ring", ring)
+        # The top six rows of the label template also contain the tip of the torch handle.
+        text = self.templates["advance"][6:]
+        if self.locate(gray, "advance", shifted((192, 844, 240, 871), offset), .76, template=text) is None:
+            return None
+        return ring[0] + ADVANCE_RING_TO_CENTER[0], ring[1] + ADVANCE_RING_TO_CENTER[1]
 
     def action_points(self, gray, state):
         if state == "entrance":
@@ -253,16 +254,8 @@ class RuinsDetector:
             if enter is not None and self.locate(gray, "entrance", HEADER_REGION) is not None:
                 return (("enter", self.center("enter", enter)),)
         if state == "advance":
-            label = self.locate(gray, "advance", CONTROL_REGION, .76)
-            if label is None:
-                # Video resampling can shift the thin strokes of the advance label by a pixel.
-                smooth = cv2.GaussianBlur(gray, (3, 3), 0)
-                label = self.locate(smooth, "advance", CONTROL_REGION, .78, template=self.blurred_advance)
-            if label is not None:
-                ring = self.advance_ring(gray, label)
-                if ring is not None:
-                    point = tuple(value + distance for value, distance in zip(ring, ADVANCE_RING_TO_CENTER))
-                    return (("advance", point),)
+            if point := self.advance_point(gray):
+                return (("advance", point),)
         if state == "encounter" and self.floor_header(gray) is not None:
             fight = self.locate(gray, "fight", COMBAT_REGION)
             retreat = self.locate(gray, "retreat", COMBAT_REGION)

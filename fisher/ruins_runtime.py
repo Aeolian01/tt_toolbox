@@ -183,7 +183,7 @@ class RuinsRuntime:
         guard_frame = frame.image
 
         def guard():
-            nonlocal checked, guard_frame
+            nonlocal checked, guard_frame, now
             newest = self.stream.latest
             if not self.fresh(frame):
                 return False
@@ -203,7 +203,9 @@ class RuinsRuntime:
                         return False
                 elif detector.identify(canvas) not in (scene.state, "unknown", "wait"):
                     return False
-            checked = self.device.foreground() and self.fresh(frame)
+            checked = self._live() and self.device.foreground() and self.fresh(frame)
+            if checked:
+                now = time.perf_counter()
             return checked
 
         now = time.perf_counter()

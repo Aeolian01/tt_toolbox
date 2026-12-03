@@ -293,13 +293,14 @@ class RecognitionTests(unittest.TestCase):
 
     def test_advance_in_compressed_preview_requires_both_label_and_ring(self):
         detector = RuinsDetector(None)
-        for name in ("ruins-advance-preview.png", "ruins-advance-floor-16.png"):
+        for name in ("ruins-advance-preview.png", "ruins-advance-floor-16.png", "ruins-advance-upgraded-torch.png"):
             with self.subTest(name=name):
                 path = Path(__file__).parent / "assets" / name
                 button = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_GRAYSCALE)
                 gray = np.zeros((960, 432), np.uint8)
                 gray[768:871, 144:241] = button
                 self.assertEqual(detector.action_points(gray, "advance"), (("advance", (216, 813)),))
+                self.assertEqual(detector.action_points(gray // 2, "advance"), ())
 
                 for missing in ("advance", "advance_ring"):
                     with self.subTest(missing=missing):
@@ -307,6 +308,14 @@ class RecognitionTests(unittest.TestCase):
                         left, top, right, bottom = TEMPLATE_REGIONS[missing]
                         masked[top:bottom, left:right] = 0
                         self.assertEqual(detector.action_points(masked, "advance"), ())
+
+    def test_unrelated_advance_text_nearby_does_not_validate_the_ring(self):
+        detector = RuinsDetector(None)
+        gray = np.zeros((960, 432), np.uint8)
+        for name, dx in (("advance_ring", 0), ("advance", 16)):
+            left, top, right, bottom = TEMPLATE_REGIONS[name]
+            gray[top:bottom, left+dx:right+dx] = detector.templates[name]
+        self.assertEqual(detector.action_points(gray, "advance"), ())
 
     def test_shifted_entrance_heading_releases_battle_wait_before_reentry(self):
         detector = RuinsDetector(None)
@@ -731,6 +740,32 @@ class RuntimeTests(unittest.TestCase):
         self.runtime.stream.latest = VideoFrame(None, 98, 10)
         self.runtime._send(Move("battle"), encounter(30), self.detector)
         self.assertEqual(self.runtime.expedition.pending.move, Move("battle"))
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_advance_uses_one_preclick_capture_and_checks_the_button_in_newer_video(self, _):
+        source = advance()
+        detector = RuinsDetector(None)
+        self.runtime._read_scene = Mock(return_value=source)
+        path = Path(__file__).parent / "assets/ruins-advance-upgraded-torch.png"
+        button = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        preview = np.zeros((960, 432, 3), np.uint8)
+        preview[768:871, 144:241] = button
+        self.device.tap.side_effect = lambda point, cancelled, guard: guard() and not cancelled()
+        for retry, dimmed in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(retry=retry, dimmed=dimmed):
+                self.runtime.expedition.reset(1)
+                if retry:
+                    self.runtime.expedition.record(Move("advance", 1), source, 88)
+                self.runtime._capture.reset_mock()
+                self.runtime.stream.latest = VideoFrame(preview // 2 if dimmed else preview, 100, 12)
+                self.runtime._progress(source, 100, detector)
+                self.runtime._capture.assert_called_once()
+                self.assertEqual(self.runtime.expedition.spent, int(retry or not dimmed))
+                pending = self.runtime.expedition.pending
+                if dimmed and not retry:
+                    self.assertIsNone(pending)
+                else:
+                    self.assertEqual(pending.sent_at, 88 if dimmed else 100)
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
     def test_shifted_control_is_tapped_only_if_the_newest_frame_agrees(self, _):
