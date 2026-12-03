@@ -10,7 +10,7 @@ import time
 from toolbox.android import AdbUnavailable, PACKAGE
 from toolbox.game import GameRecovery, WAIT_FOR_GAME
 from toolbox.navigation import HomeNavigator
-from toolbox.popup import find_close_mark
+from toolbox.popup import find_popup_target
 from toolbox.recognition import RecognitionWait, RecognitionWatch
 from toolbox.video import VideoFrame, VideoStream
 from .android import AndroidDetector
@@ -178,7 +178,7 @@ class AndroidRuntime:
                 if self.scene is None or self.scene.observation.state == "UNKNOWN":
                     if self.frame.image is not None:
                         navigation = self.navigator.step(self.frame.image, self.size, now, lambda: False)
-                    if navigation is None and find_close_mark(self.frame.image, self.size) is None:
+                    if navigation is None and find_popup_target(self.frame.image, self.size) is None:
                         reason = "请打开游戏主页或钓鱼界面，再点开始。"
                         hint = self.watch.observe(reason, now, self.frame.image)
                         self.pause(hint or reason, reset_watch=False)

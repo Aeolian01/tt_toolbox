@@ -9,7 +9,7 @@ import numpy as np
 from fisher.android_runtime import AndroidRuntime, android_config
 from toolbox.android import PACKAGE
 from toolbox.game import GameRecovery
-from toolbox.popup import find_close_mark
+from toolbox.popup import WAVE_RANKING, WAVE_REWARDS, find_close_mark, find_popup_target
 from toolbox.video import VideoFrame
 
 
@@ -27,7 +27,39 @@ def dialog(center=(389, 157)):
     return frame
 
 
+def wave_ranking():
+    path = Path(__file__).parent / "assets/wave-ranking-header.jpg"
+    header = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+    frame = np.zeros((960, 432, 3), np.uint8)
+    frame[:header.shape[0]] = header
+    return frame
+
+
+def wave_rewards():
+    frame = np.full((960, 432, 3), 30, np.uint8)
+    for x in (113, 315):
+        cv2.circle(frame, (x, 428), 32, (185, 69, 151), -1)
+    frame[851:901, 20:412] = (45, 211, 135)
+    path = ICON.parents[1] / "home/wave-reward-confirm.png"
+    text = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_GRAYSCALE)
+    frame[862:892, 187:245] = text[:, :, None]
+    return frame
+
+
 class CloseMarkTests(unittest.TestCase):
+    def test_rank_can_change_but_title_band_and_clear_space_are_required(self):
+        frame = wave_ranking()
+        frame[238:278, 185:247] = 42
+        for size in (SIZE, NATIVE, (270, 600)):
+            with self.subTest(size=size):
+                label, point = find_popup_target(cv2.resize(frame, size), NATIVE)
+                self.assertEqual(label, WAVE_RANKING)
+                self.assertLessEqual(abs(point[0]-540) + abs(point[1]-492), 4)
+        for top, bottom, left, right in ((75, 180, 50, 360), (230, 290, 0, 432), (185, 209, 198, 232)):
+            changed = frame.copy()
+            changed[top:bottom, left:right] = 180
+            self.assertIsNone(find_popup_target(changed, SIZE))
+
     def test_game_icon_at_different_positions_and_resolutions(self):
         for center in ((389, 157), (216, 824)):
             frame = dialog(center)
@@ -109,6 +141,30 @@ class StartupPopupTests(unittest.TestCase):
         self.step(moved, 4)
         self.step(moved, 5)
         self.assertEqual(self.clicks, [])
+
+    def test_known_ranking_after_start_and_the_following_rewards(self):
+        rank, reward = wave_ranking(), wave_rewards()
+        self.step(rank, 1, active_page=True)
+        self.assertIsNone(self.step(reward, 2))
+        self.device.screenshot.return_value = reward
+        self.step(rank, 4)
+        self.step(rank, 4.3)
+        self.assertEqual(self.clicks, [])
+        self.device.screenshot.return_value = rank
+        self.step(rank, 6)
+        self.step(rank, 6.3)
+        self.assertEqual(self.clicks, [(540, 492)])
+        self.device.screenshot.return_value = reward
+        self.step(reward, 8)
+        self.assertIn(WAVE_REWARDS, self.step(reward, 8.3))
+        self.assertEqual(self.clicks, [(540, 492), (540, 2192)])
+        changed = reward.copy()
+        changed[340:535] = 30
+        self.assertIsNone(self.step(changed, 9))
+        self.step(reward, 10)
+        self.step(reward, 10.4)
+        self.assertEqual(self.clicks[-2:], [(540, 2192), (540, 2192)])
+        self.assertIsNone(self.step(reward, 12))
 
     def test_fishing_can_start_from_a_popup_before_the_home_screen(self):
         runtime = AndroidRuntime(self.device, android_config(dry_run=False))

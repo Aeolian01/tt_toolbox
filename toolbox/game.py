@@ -3,7 +3,7 @@
 from math import dist
 
 from .android import PACKAGE
-from .popup import find_close_mark
+from .popup import WAVE_RANKING, WAVE_REWARDS, find_popup_target
 
 
 EXIT_GRACE = 1.5
@@ -24,11 +24,13 @@ class GameRecovery:
         self.recovering = False
         self.next_launch = 0.
         self.check_popups = check_popups
-        self.previous_mark = None
+        self.previous_target = None
         self.next_close = 0.
+        self.wave_rewards_until = 0.
 
     def connection_lost(self):
-        self.previous_mark = None
+        self.previous_target = None
+        self.wave_rewards_until = 0.
         if self.last_focus is not None:
             self.interrupted = True
             self.missing_since = None
@@ -40,13 +42,14 @@ class GameRecovery:
         if focus == PACKAGE:
             if self.recovering or self.interrupted:
                 self.check_popups = True
-                self.previous_mark = None
+                self.previous_target = None
                 self.next_close = 0.
             self.last_focus = now
             self.missing_since = None
             self.recovering = self.interrupted = False
             return None
-        self.previous_mark = None
+        self.previous_target = None
+        self.wave_rewards_until = 0.
         recent = self.last_focus is not None and now - self.last_focus <= RECENT_GAME_FOCUS
         if not (self.recovering or self.interrupted or recent or self.missing_since is not None):
             return WAIT_FOR_GAME
@@ -77,31 +80,48 @@ class GameRecovery:
     def startup_popup(self, image, size, now, allowed, *, in_activity):
         if in_activity:
             self.check_popups = False
-        if not self.check_popups or not allowed():
-            self.previous_mark = None
+        if in_activity or not allowed():
+            self.previous_target = None
+            self.wave_rewards_until = 0.
             return None
-        mark = find_close_mark(image, size)
-        previous, self.previous_mark = self.previous_mark, mark
-        if mark is None:
+
+        def find_target(frame):
+            return find_popup_target(frame, size, allow_close_mark=self.check_popups,
+                                     after_wave_ranking=now < self.wave_rewards_until)
+
+        target = find_target(image)
+        previous, self.previous_target = self.previous_target, target
+        if target is None:
             return None
+        label, point = target
         tolerance = 5 * size[0] / 432
+
+        def matches(other):
+            return other is not None and other[0] == label and dist(point, other[1]) <= tolerance
+
         if now < self.next_close:
             return "等待弹窗关闭。"
-        if previous is None or dist(mark, previous) > tolerance:
-            return "正在核对弹窗关闭键 ×。"
+        if not matches(previous):
+            return f"正在核对{label}。"
 
         def guard():
             if not allowed() or not self.device.foreground():
                 return False
-            fresh = find_close_mark(self.device.screenshot(size), size)
-            return (fresh is not None and dist(mark, fresh) <= tolerance
-                    and allowed() and self.device.foreground())
+            fresh = find_target(self.device.screenshot(size))
+            return matches(fresh) and allowed() and self.device.foreground()
 
-        self.previous_mark = None
+        self.previous_target = None
         self.next_close = now + 1.5
         try:
-            if self.device.tap(mark, lambda: not allowed(), guard):
-                return "已点击弹窗关闭键 ×，正在重新识别画面。"
+            if self.device.tap(point, lambda: not allowed(), guard):
+                if label == WAVE_RANKING:
+                    self.wave_rewards_until = now + 30
+                elif label == WAVE_REWARDS:
+                    # A delivered tap can miss during the reward animation. Allow a checked retry.
+                    self.wave_rewards_until = min(self.wave_rewards_until, now + 3)
+                else:
+                    self.wave_rewards_until = 0.
+                return f"已点击{label}，正在重新识别画面。"
         except OSError:
             pass  # The game may already have received the tap.
         return "弹窗操作未确认，正在重新识别画面。"

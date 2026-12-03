@@ -1,7 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Find a standalone × in the usual game dialog close-button positions."""
+"""Locate the verified dismissal target on a game popup."""
 import cv2
 import numpy as np
+
+from .navigation import ASSETS, locate
+
+_WAVE_TITLE = cv2.imdecode(np.frombuffer((ASSETS / "home/wave-ranking-title.png").read_bytes(), np.uint8),
+                           cv2.IMREAD_GRAYSCALE)
+_WAVE_CONFIRM = cv2.imdecode(np.frombuffer((ASSETS / "home/wave-reward-confirm.png").read_bytes(), np.uint8),
+                             cv2.IMREAD_GRAYSCALE)
+WAVE_RANKING = "「臭潮来袭！」排名奖励页空白处"
+WAVE_REWARDS = "臭潮奖励的「确定」按钮"
 
 
 def _cross(thickness):
@@ -16,16 +25,18 @@ def _cross(thickness):
 _CROSSES = tuple(_cross(width) for width in (3, 5, 7, 9, 11))
 
 
-def find_close_mark(image, size):
-    """Return the unique close mark in device pixels, or None when uncertain."""
+def _canvas(image):
     if image is None:
         return None
     height, width = image.shape[:2]
     canvas_height = round(432 * height / width)
     if not 720 <= canvas_height <= 1080:
         return None
-    canvas = cv2.resize(image, (432, canvas_height), interpolation=cv2.INTER_AREA)
-    gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
+    return image if width == 432 else cv2.resize(image, (432, canvas_height), interpolation=cv2.INTER_AREA)
+
+
+def _close_mark(canvas, gray, size):
+    canvas_height = canvas.shape[0]
     points = []
     for light in (True, False):
         ink = (cv2.inRange(canvas, (185, 185, 185), (255, 255, 255)) if light
@@ -62,3 +73,44 @@ def find_close_mark(image, size):
                 continue
             points.append((round(cx * size[0] / 432), round(cy * size[1] / canvas_height)))
     return points[0] if len(points) == 1 else None
+
+
+def find_close_mark(image, size):
+    """Return the unique × in device pixels, or None when uncertain."""
+    canvas = _canvas(image)
+    if canvas is not None:
+        return _close_mark(canvas, cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY), size)
+    return None
+
+
+def find_popup_target(image, size, *, allow_close_mark=True, after_wave_ranking=False):
+    canvas = _canvas(image)
+    if canvas is None:
+        return None
+    gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
+    height = canvas.shape[0]
+    title = locate(gray, _WAVE_TITLE, (65, 0, 367, height // 3), .9, lit=True)
+    if title is not None:
+        x, y = title
+        # The gold band extends on both sides of the rank; the number and rewards vary.
+        band = cv2.inRange(canvas[y+118:y+140, x-145:x+145], (20, 155, 220), (145, 255, 255))
+        blank_y = y + 66  # Gap between the subtitle and the rank medallion.
+        if (np.mean(band[:, :70] > 0) >= .82 and np.mean(band[:, -70:] > 0) >= .82
+                and gray[blank_y-7:blank_y+8, x-12:x+13].max() < 105):
+            return WAVE_RANKING, (round(x * size[0] / 432), round(blank_y * size[1] / height))
+    if after_wave_ranking:
+        confirm = locate(gray, _WAVE_CONFIRM, (145, height-165, 287, height-30), .91, lit=True)
+        if confirm is not None:
+            x, y = confirm
+            green = cv2.inRange(canvas[y-8:y+9, x-150:x+150], (15, 155, 75), (100, 255, 180))
+            gap = gray[y-160:y-100, 70:362]
+            rewards = cv2.cvtColor(canvas[height*35//100:height*55//100, 35:397], cv2.COLOR_BGR2HSV)
+            glow = cv2.inRange(rewards, (106, 80, 115), (162, 255, 255))
+            if (np.mean(green[:, :65] > 0) >= .85 and np.mean(green[:, -65:] > 0) >= .85
+                    and np.mean(gap < 95) >= .9 and np.mean(glow > 0) >= .025):
+                return WAVE_REWARDS, (round(x * size[0] / 432), round(y * size[1] / height))
+    if allow_close_mark:
+        point = _close_mark(canvas, gray, size)
+        if point is not None:
+            return "弹窗关闭键 ×", point
+    return None
