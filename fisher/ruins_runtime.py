@@ -190,11 +190,13 @@ class RuinsRuntime:
         point = (round(x * width / SCREEN_SIZE[0]), round(y * height / SCREEN_SIZE[1]))
         checked = False
         guard_frame = frame.image
+        guard_reason = "点击条件暂未满足，正在重新核对画面。"
 
         def guard():
-            nonlocal checked, guard_frame, now
+            nonlocal checked, guard_frame, guard_reason, now
             newest = self.stream.latest
             if not self.fresh(frame):
+                guard_reason = "点击前截图已过期，正在重新截图。"
                 return False
             if self.fresh(newest) and newest.received_at >= frame.received_at:
                 guard_frame = newest.image
@@ -214,10 +216,12 @@ class RuinsRuntime:
                     gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
                     latest_points = detector.action_points(gray, current.state)
                     if not current.controls_match(latest_points, tolerance=5):
+                        guard_reason = "点击前按钮位置或可见状态变化，正在重新核对。"
                         return False
                     buttons = dict(latest_points)
                     bag = buttons.get("open_bag")
                     if bag and detector.backpack_open(gray, bag):
+                        guard_reason = "点击前探险背包已展开，正在重新核对。"
                         return False
                     if move.action == "close_bag":
                         holding = read_backpack(canvas, buttons["close_bag"])
@@ -228,13 +232,35 @@ class RuinsRuntime:
                     if (current.state == "encounter" and move.action in ("battle", "retreat")
                             and not detector.encounter_odds_unchanged(detector.canvas(frame.image), canvas,
                                                                      current.action_points)):
-                        return False
+                        # Moving cards and video compression can change pixels around identical digits.
+                        odds = detector.read_encounter(canvas, newest.image, None, latest_points)
+                        if (not odds.ready or odds.base_chance != current.base_chance
+                                or odds.bonus != current.bonus):
+                            guard_reason = "点击前胜率或加成变化，或未能读全，正在重新核对。"
+                            return False
+                        # OCR can span several video frames. Check the screen that arrived during the read.
+                        final = self.stream.latest
+                        if self.fresh(final) and final.received_at > newest.received_at:
+                            guard_frame = final.image
+                            final_canvas = detector.canvas(final.image)
+                            gray = cv2.cvtColor(final_canvas, cv2.COLOR_BGR2GRAY)
+                            points = detector.action_points(gray, "encounter")
+                            if (not current.controls_match(points, tolerance=5)
+                                    or detector.backpack_open(gray, dict(points).get("open_bag"))
+                                    or not detector.encounter_odds_unchanged(canvas, final_canvas, latest_points)):
+                                guard_reason = "胜率复读期间遇敌画面变化，正在重新核对。"
+                                return False
                 elif detector.identify(canvas) not in (scene.state, "unknown", "wait"):
                     return False
-            checked = self._live() and self.device.foreground() and self.fresh(frame)
-            if checked:
-                now = time.perf_counter()
-            return checked
+            if not self._live() or not self.device.foreground():
+                guard_reason = "点击前运行状态或游戏前台变化，正在重新核对。"
+                return False
+            if not self.fresh(frame):
+                guard_reason = "点击前截图已过期，正在重新截图。"
+                return False
+            checked = True
+            now = time.perf_counter()
+            return True
 
         now = time.perf_counter()
         try:
@@ -252,7 +278,7 @@ class RuinsRuntime:
             self.last_action = f"{label} · 我方胜率 {scene.chance}%" if scene.chance is not None else label
             self.reason = "等待画面确认上次点击。"
         elif self._live():
-            self.reason = RecognitionWait("点击条件暂未满足，正在重新核对画面。", frame=guard_frame)
+            self.reason = RecognitionWait(guard_reason, frame=guard_frame)
 
     def _progress(self, stable, now, detector, image=None):
         scene = stable or Scene("unknown")

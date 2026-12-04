@@ -1139,8 +1139,8 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("重新识别", self.runtime.reason)
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
-    def test_newer_combat_video_can_veto_a_click_with_unchanged_buttons(self, _):
-        scene = encounter(55, 5)
+    def test_changed_video_pixels_require_matching_base_and_bonus_before_combat(self, _):
+        scene = encounter(90)
         frame = np.zeros((960, 432, 3), np.uint8)
         self.runtime._read_scene = Mock(return_value=scene)
         self.runtime._capture = Mock(return_value=VideoFrame(frame, 99.9, 8))
@@ -1149,9 +1149,26 @@ class RuntimeTests(unittest.TestCase):
         self.detector.action_points.return_value = scene.action_points
         self.detector.encounter_odds_unchanged.return_value = False
         self.device.tap.side_effect = lambda point, cancelled, guard: guard()
+        for base, bonus, accepted in ((90, 0, True), (80, 10, False), (90, 5, False),
+                                      (89, 0, False), (None, 0, False)):
+            with self.subTest(base=base, bonus=bonus):
+                self.runtime.expedition.reset(10)
+                self.detector.read_encounter.return_value = encounter(base, bonus)
+                self.runtime._send(Move("battle"), scene, self.detector)
+                self.assertEqual(self.runtime.expedition.pending is not None, accepted)
+                if not accepted:
+                    self.assertIn("胜率", self.runtime.reason)
+
+        def read_while_video_changes(*_):
+            self.runtime.stream.latest = VideoFrame(frame, 100, 10)
+            return scene
+
+        self.runtime.stream.latest = VideoFrame(frame, 99.95, 9)
+        self.detector.read_encounter.side_effect = read_while_video_changes
+        self.detector.backpack_open.return_value = False
         self.runtime._send(Move("battle"), scene, self.detector)
         self.assertIsNone(self.runtime.expedition.pending)
-        self.detector.encounter_odds_unchanged.assert_called_once()
+        self.assertIn("复读期间", self.runtime.reason)
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
     def test_pause_keeps_budget_and_cancels_touch(self, _):
