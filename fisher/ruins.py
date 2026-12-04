@@ -411,7 +411,7 @@ class RuinsDetector:
         return Scene("reward_gacha", reward_button=(left + (x1+x2)//2, top + (y1+y2)//2),
                      reward_at_entrance=at_entrance)
 
-    def read_reward_buttons(self, frame):
+    def read_reward_buttons(self, frame, *, state="unknown"):
         left, top, _, _ = REWARD_BUTTON_REGION
         row = crop(frame, REWARD_BUTTON_REGION)
         hsv = cv2.cvtColor(row, cv2.COLOR_BGR2HSV)
@@ -449,17 +449,21 @@ class RuinsDetector:
             claim = self.reward_label_point(color, contrast, "开心收下", mask, offset)
             if claim:
                 return Scene("reward_accept", reward_button=claim, reward_at_entrance=at_entrance)
-            for label in ("确定", "确认"):
+            for label in ("确定", "确认", "好的"):
                 if point := self.reward_label_point(color, contrast, label, mask, offset):
-                    if mask.shape[1] >= .7 * row.shape[1] and self.has_gacha_results(frame):
+                    # The compact “好的” control is centered beneath the character grid.
+                    compact_ok = label == "好的" and abs((box[0] + box[2]) // 2 - row.shape[1] // 2) <= mask.shape[1] // 6
+                    if (compact_ok or mask.shape[1] >= .7 * row.shape[1]) and self.has_gacha_results(frame):
                         return Scene("reward_confirm", reward_button=point, reward_at_entrance=at_entrance)
                     return Scene("wait")
-        if cv2.countNonZero(green) < .04 * green.size:
-            return None
-        full_options, = line_options(self.ocr, [("zh-Hans-CN", row)])
-        for lines in full_options:
-            if claim := self.reward_button_point(lines, "开心收下", green, (left, top)):
-                return Scene("reward_accept", reward_button=claim, reward_at_entrance=at_entrance)
+        if cv2.countNonZero(green) >= .04 * green.size:
+            full_options, = line_options(self.ocr, [("zh-Hans-CN", row)])
+            for lines in full_options:
+                if claim := self.reward_button_point(lines, "开心收下", green, (left, top)):
+                    return Scene("reward_accept", reward_button=claim, reward_at_entrance=at_entrance)
+        # A result sheet with a visible control must not fall through to a blank-area dismissal.
+        if state in ("reward_lobby", "reward_popup") and green_buttons and self.has_gacha_results(frame):
+            return Scene("wait")
         return None
 
     @staticmethod
@@ -532,7 +536,7 @@ class RuinsDetector:
         if state == "reward":
             return Scene(state, s_treasure=self.has_s_treasure(frame))
         if self.ocr is not None and state in {"unknown", "wait", "reward_accept", "reward_popup", "reward_lobby"}:
-            if reward := self.read_reward_buttons(frame):
+            if reward := self.read_reward_buttons(frame, state=state):
                 return reward
         if state == "reward_accept":
             if location := self.locate(gray, "reward_accept", REWARD_BUTTON_REGION, .86):
