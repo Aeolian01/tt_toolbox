@@ -573,7 +573,7 @@ class RecognitionTests(unittest.TestCase):
 
     def test_shifted_advance_button_and_floor_header_are_located_independently(self):
         ocr = Mock()
-        ocr.read.return_value = ["探险第5层", ""]
+        ocr.read.return_value = ["探险第5层"]
         ocr.read_lines.return_value = [[], []]
         detector = RuinsDetector(ocr)
         frame = np.zeros((960, 432, 3), np.uint8)
@@ -585,13 +585,45 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual((scene.state, scene.floor, scene.multiplier), ("advance", 5, 1))
         self.assertEqual(scene.action_points, (("advance", (181, 770)),))
         self.assertEqual(Expedition(1).step(scene, 10), (Move("advance", 1), ""))
-        ocr.read.return_value = [""]
+        ocr.read.reset_mock()
         reduced = detector.read(frame, "advance", read_counters=False)
         self.assertEqual((reduced.floor, reduced.balance, reduced.multiplier), (None, None, 1))
         self.assertEqual(reduced.action_points, scene.action_points)
-        self.assertEqual(len(ocr.read.call_args.args[0]), 1)
+        ocr.read.assert_not_called()
         frame[730:797, 114:149] = 0
         self.assertEqual(detector.identify(frame), "wait")
+
+    def test_entry_and_floor_badges_agree_on_the_cost_of_each_multiplier(self):
+        detector = RuinsDetector(None)
+        for value in (1, 2, 5, 10, 20, 50, 100):
+            with self.subTest(value=value):
+                frame = np.zeros((960, 432, 3), np.uint8)
+                for name in (f"entry-{value}x", f"inside-{value}x"):
+                    x, y, r, b = TEMPLATE_REGIONS[name]
+                    frame[y+3:b+3, x-5:r-5] = detector.templates[name][:, :, None]
+                lobby = detector.read(frame, "entrance", read_counters=False)
+                floor = detector.read(frame, "advance", read_counters=False)
+                self.assertEqual((lobby.multiplier, floor.multiplier), (value, value))
+
+                run = Expedition(value)
+                enter, _ = run.step(lobby, 1)
+                self.assertEqual(enter, Move("enter"))
+                run.record(enter, lobby, 1)
+                move, _ = run.step(floor, 3)
+                self.assertEqual(move, Move("advance", value))
+                self.assertEqual(run.spent, 0)
+                run.record(move, floor, 3)
+                self.assertEqual(run.spent, value)
+
+    def test_unmatched_floor_badge_requires_a_complete_supported_ocr_label(self):
+        ocr = Mock()
+        detector = RuinsDetector(ocr)
+        frame = np.zeros((960, 432, 3), np.uint8)
+        for text, expected in (("100 倍 场", 100), ("200倍场", None), ("10倍扬", None), ("", None)):
+            with self.subTest(text=text):
+                ocr.read.return_value = [text]
+                scene = detector.read(frame, "advance", read_counters=False)
+                self.assertEqual(scene.multiplier, expected)
 
     def test_resampled_entry_badge_needs_a_clear_match_to_recover(self):
         detector = RuinsDetector(None)

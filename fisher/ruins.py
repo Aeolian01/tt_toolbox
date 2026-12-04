@@ -17,7 +17,7 @@ from .ruins_odds import GLYPH_ASSET, SYMBOLS, OddsGlyphs, color_ink
 ROOT = Path(__file__).resolve().parents[1]
 SCREEN_SIZE = (432, 960)
 TEMPLATE_DIR = ROOT / "assets/ruins"
-MULTIPLIERS = (1, 2, 5, 10, 20)
+MULTIPLIERS = (1, 2, 5, 10, 20, 50, 100)
 TEMPLATE_REGIONS = {
     "entrance": (156, 63, 275, 94),
     "enter": (210, 829, 289, 862),
@@ -38,6 +38,7 @@ TEMPLATE_REGIONS = {
     "inside-1x": (192, 48, 241, 69),
 }
 TEMPLATE_REGIONS.update({f"entry-{value}x": (294, 778, 345, 803) for value in MULTIPLIERS})
+TEMPLATE_REGIONS.update({f"inside-{value}x": (185, 47, 247, 68) for value in MULTIPLIERS if value != 1})
 HEADER_REGION = (38, 0, 394, 236)
 CONTROL_REGION = (12, 620, 420, 950)
 COMBAT_REGION = (12, 590, 420, 888)
@@ -560,8 +561,10 @@ class RuinsDetector:
         offset = anchor_offset("floor", heading) if heading is not None else (0, 0)
         floor_bounds = shifted((122, 2, 309, 40), offset)
         if state == "advance":
-            badge_region = shifted((177, 43, 256, 73), offset)
-            badge_crop = (zh, crop(frame, badge_region))
+            # The floor title grows with the floor number. Allow its badge to shift horizontally.
+            badge_region = shifted((163, 38, 271, 79), offset)
+            multiplier = next((value for value in MULTIPLIERS
+                               if self.locate(gray, f"inside-{value}x", badge_region, .96) is not None), None)
             floor = balance = None
             if read_counters:
                 offset_from_ring = (0, 0)
@@ -569,15 +572,13 @@ class RuinsDetector:
                     ring = tuple(value - distance for value, distance in zip(points[0][1], ADVANCE_RING_TO_CENTER))
                     offset_from_ring = anchor_offset("advance_ring", ring)
                 crops, glyphs = balance_crops(frame, shifted(BALANCE_ROWS[state], offset_from_ring))
-                fields = [*crops, (zh, crop(frame, floor_bounds)), badge_crop]
-                *balances, floor_text, badge = text_options(self.ocr, fields)
+                fields = [*crops, (zh, crop(frame, floor_bounds))]
+                *balances, floor_text = text_options(self.ocr, fields)
                 floor = self.floor(*floor_text)
                 balance = self.read_balance(list(chain.from_iterable(balances)), glyphs)
-            else:
-                badge, = text_options(self.ocr, [badge_crop])
-            multiplier = self.multiplier(*badge)
-            if multiplier is None and self.locate(gray, "inside-1x", badge_region, .96) is not None:
-                multiplier = 1
+            if multiplier is None and self.ocr is not None:
+                badge = crop(frame, shifted((173, 40, 259, 73), offset))
+                multiplier = self.multiplier(*read_texts(self.ocr, [(zh, badge)]))
             return Scene(state, floor=floor, multiplier=multiplier, balance=balance, action_points=points)
         return self.read_encounter(frame, frame if raw is None else raw, floor_bounds if read_counters else None, points)
 
