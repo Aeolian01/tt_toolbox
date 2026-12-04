@@ -9,7 +9,7 @@ import numpy as np
 from fisher.android_runtime import AndroidRuntime, android_config
 from toolbox.android import PACKAGE
 from toolbox.game import GameRecovery
-from toolbox.popup import WAVE_RANKING, WAVE_REWARDS, find_close_mark, find_popup_target
+from toolbox.popup import OKAY_BUTTON, WAVE_RANKING, WAVE_REWARDS, find_close_mark, find_popup_target
 from toolbox.video import VideoFrame
 
 
@@ -35,6 +35,15 @@ def wave_ranking():
     return frame
 
 
+def okay_dialog(x=124, y=868):
+    frame = np.full((960, 432, 3), 35, np.uint8)
+    path = Path(__file__).parent / "assets/popup-okay-button.png"
+    button = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+    h, w = button.shape[:2]
+    frame[y:y+h, x:x+w] = button
+    return frame
+
+
 def wave_rewards():
     frame = np.full((960, 432, 3), 30, np.uint8)
     for x in (113, 315):
@@ -47,6 +56,24 @@ def wave_rewards():
 
 
 class CloseMarkTests(unittest.TestCase):
+    def test_okay_tracks_the_labeled_button_instead_of_the_reward_layout(self):
+        for x, y in ((124, 868), (32, 422)):
+            frame = okay_dialog(x, y)
+            for size in (SIZE, NATIVE, (270, 600), (248, 552)):
+                with self.subTest(x=x, y=y, size=size):
+                    label, point = find_popup_target(cv2.resize(frame, size), SIZE, in_activity=True)
+                    self.assertEqual(label, OKAY_BUTTON)
+                    self.assertAlmostEqual(point[0], x + 92, delta=2)
+                    self.assertAlmostEqual(point[1], y + 32, delta=2)
+
+    def test_duplicate_or_longer_okay_labels_do_not_authorize_a_click(self):
+        frame = okay_dialog()
+        frame[:700] = okay_dialog(30, 422)[:700]
+        self.assertIsNone(find_popup_target(frame, SIZE, in_activity=True))
+        frame = okay_dialog()
+        frame[888:911, 260:265] = 240
+        self.assertIsNone(find_popup_target(frame, SIZE, in_activity=True))
+
     def test_rank_can_change_but_title_band_and_clear_space_are_required(self):
         frame = wave_ranking()
         frame[238:278, 185:247] = 42
@@ -141,6 +168,26 @@ class StartupPopupTests(unittest.TestCase):
         self.step(moved, 4)
         self.step(moved, 5)
         self.assertEqual(self.clicks, [])
+
+    def test_okay_after_restart_and_during_activity_requires_a_fresh_match(self):
+        frame = okay_dialog()
+        self.step(frame, .5)
+        self.game.update("android.home", 1, self.allowed, self.exited)
+        self.game.update("android.home", 3, self.allowed, self.exited)
+        self.device.launch_game.assert_called_once()
+        self.game.update(PACKAGE, 4, self.allowed, self.exited)
+        self.device.screenshot.return_value = frame
+        self.assertIn("核对", self.step(frame, 4))
+        self.assertIn(OKAY_BUTTON, self.step(frame, 4.3))
+        self.assertEqual(len(self.clicks), 1)
+        self.step(frame, 6, active_page=True)
+        self.device.screenshot.return_value = okay_dialog(30, 422)
+        self.step(frame, 6.3, active_page=True)
+        self.assertEqual(len(self.clicks), 1)
+        self.device.screenshot.return_value = frame
+        self.step(frame, 8, active_page=True)
+        self.step(frame, 8.3, active_page=True)
+        self.assertEqual(len(self.clicks), 2)
 
     def test_known_ranking_after_start_and_the_following_rewards(self):
         rank, reward = wave_ranking(), wave_rewards()

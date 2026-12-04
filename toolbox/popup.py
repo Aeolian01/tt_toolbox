@@ -9,6 +9,10 @@ _WAVE_TITLE = cv2.imdecode(np.frombuffer((ASSETS / "home/wave-ranking-title.png"
                            cv2.IMREAD_GRAYSCALE)
 _WAVE_CONFIRM = cv2.imdecode(np.frombuffer((ASSETS / "home/wave-reward-confirm.png").read_bytes(), np.uint8),
                              cv2.IMREAD_GRAYSCALE)
+_OKAY_TEXT = cv2.imdecode(np.frombuffer((ASSETS / "home/popup-okay.png").read_bytes(), np.uint8),
+                          cv2.IMREAD_GRAYSCALE)
+_OKAY_TEXT = cv2.GaussianBlur(_OKAY_TEXT, (3, 3), 0)
+OKAY_BUTTON = "「好的」按钮"
 WAVE_RANKING = "「臭潮来袭！」排名奖励页空白处"
 WAVE_REWARDS = "臭潮奖励的「确定」按钮"
 
@@ -83,9 +87,39 @@ def find_close_mark(image, size):
     return None
 
 
-def find_popup_target(image, size, *, allow_close_mark=True, after_wave_ranking=False):
+def _okay_button(canvas, size):
+    hsv = cv2.cvtColor(canvas, cv2.COLOR_BGR2HSV)
+    face = cv2.inRange(hsv, (0, 90, 125), (179, 255, 255))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(face)
+    match = None
+    for x, y, w, h, area in stats[1:].tolist():
+        if not (18 <= h <= 95 and w >= 1.65*h and area >= .62*w*h):
+            continue
+        # Compare the entire white label, so a longer phrase containing 好的 cannot match.
+        inset = max(2, h // 10)
+        ink = cv2.inRange(hsv[y+inset:y+h-inset, x+inset:x+w-inset], (0, 0, 180), (179, 85, 255))
+        tx, ty, tw, th = cv2.boundingRect(ink)
+        if not (.28*h <= th <= .76*h and 1.65*th <= tw <= 2.35*th
+                and abs(inset + tx + tw/2 - w/2) <= max(4, h*.2)
+                and abs(inset + ty + th/2 - h/2) <= h*.2):
+            continue
+        glyphs = cv2.resize(ink[ty:ty+th, tx:tx+tw], _OKAY_TEXT.shape[::-1], interpolation=cv2.INTER_AREA)
+        score = cv2.matchTemplate(cv2.GaussianBlur(glyphs, (3, 3), 0), _OKAY_TEXT, cv2.TM_CCOEFF_NORMED).item()
+        if score >= .86:
+            if match is not None:
+                return None
+            match = (round((x+w/2) * size[0] / canvas.shape[1]), round((y+h/2) * size[1] / canvas.shape[0]))
+    return match
+
+
+def find_popup_target(image, size, *, allow_close_mark=True, after_wave_ranking=False, in_activity=False):
     canvas = _canvas(image)
     if canvas is None:
+        return None
+    point = _okay_button(canvas, size)
+    if point is not None:
+        return OKAY_BUTTON, point
+    if in_activity:
         return None
     gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
     height = canvas.shape[0]

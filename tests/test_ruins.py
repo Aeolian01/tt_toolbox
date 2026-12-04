@@ -784,7 +784,7 @@ class RecognitionTests(unittest.TestCase):
         frame[120:700] = 0
         self.assertEqual(detector.read(frame, "reward_lobby"), Scene("wait"))
 
-    def test_compact_okay_button_on_revealed_rewards(self):
+    def test_compact_okay_button_on_grouped_and_single_rewards(self):
         ocr = Mock()
         detector = RuinsDetector(ocr)
         frame = np.zeros((960, 432, 3), np.uint8)
@@ -800,13 +800,15 @@ class RecognitionTests(unittest.TestCase):
         ocr.read_lines.side_effect = read_lines
         label = "好 的"
         scene = detector.read(frame, "reward_lobby")
-        self.assertEqual(scene, Scene("reward_confirm", reward_button=(216, 899), reward_at_entrance=True))
+        self.assertEqual(scene, Scene("reward_ok", reward_button=(216, 899), reward_at_entrance=True))
         self.assertEqual(Expedition(1).step(scene, 1)[0], Move("dismiss"))
         for label in ("", "好的，购买"):
             self.assertEqual(detector.read(frame, "reward_lobby"), Scene("wait"))
         label = "好的"
         frame[120:700] = 0
-        self.assertEqual(detector.read(frame, "reward_lobby"), Scene("wait"))
+        cv2.circle(frame, (216, 210), 32, (230, 190, 175), -1)
+        self.assertFalse(detector.has_gacha_results(frame))
+        self.assertEqual(detector.read(frame, "reward_lobby"), scene)
 
     def test_single_reward_claim_can_use_a_small_shifted_button(self):
         ocr = Mock()

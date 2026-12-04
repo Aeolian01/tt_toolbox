@@ -135,7 +135,7 @@ class RallyDiagnosticsTests(unittest.TestCase):
         scene = Scene("list")
         detector = Mock()
         detector.read.return_value = scene
-        self.runtime.capture = Mock()
+        self.runtime.capture = Mock(return_value=np.zeros((960, 432, 3), np.uint8))
         self.device.focused_app.return_value = PACKAGE
         frames = 0
 

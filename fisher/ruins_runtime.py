@@ -304,8 +304,14 @@ class RuinsRuntime:
                 in_activity = scene.state != "unknown"
                 navigation = None
                 if foreground and self._live():
+                    pending = self.expedition.pending
+                    # Let ruins account for a confirmed reward. An unrelated pending action
+                    # must not prevent the shared popup handler from dismissing an overlay.
+                    reward_ready = scene.state == "reward_ok" and (
+                        pending is None or pending.accepted_by(scene, frame.received_at))
                     navigation = self.game.startup_popup(frame.image, self.size, frame.received_at,
-                                                         self.recovery_allowed, in_activity=in_activity)
+                                                         self.recovery_allowed, in_activity=in_activity,
+                                                         handled_by_activity=reward_ready or scene.state == "torch_empty")
                 if in_activity or navigation:
                     self.navigator.reset()
                 elif foreground and self._live() and frame.image is not None:

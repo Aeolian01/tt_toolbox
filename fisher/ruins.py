@@ -52,12 +52,12 @@ BACKPACK_TIMEOUT = 60
 RETRYABLE_CLICKS = frozenset(("enter", "advance", "battle", "retreat", "dismiss", "collect", "open_all",
                               "open_bag", "close_bag", "open_group"))
 REWARD_STATES = frozenset(("reward", "reward_accept", "reward_popup", "reward_lobby", "reward_gacha",
-                           "reward_group", "reward_confirm"))
+                           "reward_group", "reward_confirm", "reward_ok"))
 LABELS = {
     "unknown": "未识别画面", "entrance": "遗迹入口", "advance": "可以前进",
     "encounter": "遇到臭臭", "reward": "探险奖励", "reward_accept": "可领取奖励",
     "reward_popup": "恭喜获得", "reward_lobby": "恭喜获得", "reward_gacha": "扭蛋奖励",
-    "reward_confirm": "确认扭蛋结果", "reward_group": "逐组开启扭蛋",
+    "reward_confirm": "确认扭蛋结果", "reward_ok": "奖励确认", "reward_group": "逐组开启扭蛋",
     "backpack": "核对探险背包",
     "settlement": "探险结束", "wait": "等待画面", "torch_empty": "火把不足",
 }
@@ -188,7 +188,7 @@ class Scene:
             return self.inventory_s is not None
         if self.state == "reward_group":
             return self.reward_button is not None and self.group_progress is not None
-        if self.state in ("reward_gacha", "reward_confirm"):
+        if self.state in ("reward_gacha", "reward_confirm", "reward_ok"):
             return self.reward_button is not None
         return self.state in REWARD_STATES or self.state == "settlement"
 
@@ -450,11 +450,11 @@ class RuinsDetector:
             claim = self.reward_label_point(color, contrast, "开心收下", mask, offset)
             if claim:
                 return Scene("reward_accept", reward_button=claim, reward_at_entrance=at_entrance)
-            for label in ("确定", "确认", "好的"):
+            if point := self.reward_label_point(color, contrast, "好的", mask, offset):
+                return Scene("reward_ok", reward_button=point, reward_at_entrance=at_entrance)
+            for label in ("确定", "确认"):
                 if point := self.reward_label_point(color, contrast, label, mask, offset):
-                    # The compact “好的” control is centered beneath the character grid.
-                    compact_ok = label == "好的" and abs((box[0] + box[2]) // 2 - row.shape[1] // 2) <= mask.shape[1] // 6
-                    if (compact_ok or mask.shape[1] >= .7 * row.shape[1]) and self.has_gacha_results(frame):
+                    if mask.shape[1] >= .7 * row.shape[1] and self.has_gacha_results(frame):
                         return Scene("reward_confirm", reward_button=point, reward_at_entrance=at_entrance)
                     return Scene("wait")
         if cv2.countNonZero(green) >= .04 * green.size:
