@@ -44,10 +44,14 @@ def home_gold(gray, play, gold):
 class HomeNavigator:
     def __init__(self, device, mode):
         self.device, self.mode = device, mode
-        paths = {name: ASSETS / "home" / f"{name}.png" for name in ("camp", "candy", "ended", "ruins", "hunt")}
+        paths = {name: ASSETS / "home" / f"{name}.png" for name in ("camp", "candy", "ended", "ruins", "ruins-torch", "hunt")}
         paths.update({name: ASSETS / "rally" / f"home-{name}.png" for name in ("play", "gold")})
         self.templates = {name: cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_GRAYSCALE)
                           for name, path in paths.items()}
+        # The torch badge and multiplier can cover the right and bottom of the ruins icon.
+        self.ruins_face = cv2.GaussianBlur(self.templates["ruins"], (3, 3), 0)[:18, :30]
+        # The team status overlaps the lower edge of the neighboring hunt trophy.
+        self.hunt_trophy = cv2.GaussianBlur(self.templates["hunt"], (3, 3), 0)[2:-3, 4:-4]
         self.reset()
 
     def reset(self):
@@ -76,6 +80,7 @@ class HomeNavigator:
         panel = canvas[top:448, left:]
         rim = cv2.inRange(panel, (208, 208, 208), (255, 255, 255))
         _, _, components, _ = cv2.connectedComponentsWithStats(rim)
+        smooth = cv2.GaussianBlur(gray, (3, 3), 0)
         active = []
         own_card_seen = False
         for dx, dy, width, height, area in components[1:]:
@@ -85,8 +90,14 @@ class HomeNavigator:
                     and 2 * (width + height) <= area <= width * height * .22):
                 continue
             body = (x, y, x + width, y + height)
-            event = ("ruins" if locate(gray, templates["ruins"], body, .84) else
-                     "hunt" if locate(gray, templates["hunt"], body, .93) else None)
+            badge = (x + width - 38, y - 32, min(SIZE[0], x + width + 8), y + 22)
+            event = None
+            if (locate(gray, templates["ruins"], body, .84)
+                    or (locate(smooth, self.ruins_face, body, .93)
+                        and locate(gray, templates["ruins-torch"], badge, .9))):
+                event = "ruins"
+            elif locate(gray, templates["hunt"], body, .93) or locate(smooth, self.hunt_trophy, body, .93):
+                event = "hunt"
             own_card_seen |= event == self.mode
             footer = (x, y + height // 2, x + width, y + height)
             if locate(gray, templates["ended"], footer, .84) is not None:
@@ -96,7 +107,7 @@ class HomeNavigator:
                 return "event", point
             if event is None:
                 active.append(point)
-        if len(active) == 1 and not own_card_seen:
+        if self.mode != "ruins" and len(active) == 1 and not own_card_seen:
             return "event", active[0]
         return "wait", None
 

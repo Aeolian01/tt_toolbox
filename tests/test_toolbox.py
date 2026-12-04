@@ -100,6 +100,47 @@ class HomeNavigationTests(unittest.TestCase):
         fish.step(home, (432, 960), 2., lambda: False)
         device.tap.assert_not_called()
 
+    def test_ruins_badges_and_neighboring_team_card(self):
+        device = Mock()
+        ruins = HomeNavigator(device, "ruins")
+        hunt = HomeNavigator(device, "hunt")
+        fish = HomeNavigator(device, "fish")
+        frame = self.render(ruins, "camp")
+        path = Path(__file__).parent / "assets/home-ruins-and-team.png"
+        frame[185:362, 350:] = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        self.assertEqual(ruins.find(frame), ("event", (393, 322)))
+        self.assertEqual(hunt.find(frame), ("event", (392, 233)))
+        self.assertEqual(fish.find(frame), ("wait", None))
+
+        missing_badge = frame.copy()
+        missing_badge[268:290, 404:426] = 0
+        self.assertEqual(ruins.find(missing_badge), ("wait", None))
+
+        ended = frame.copy()
+        label = ruins.templates["ended"]
+        h, w = label.shape
+        ended[333:333+h, 364:364+w] = label[:, :, None]
+        self.assertEqual(ruins.find(ended), ("wait", None))
+
+        # The ruins card disappears between the preview and the guarded tap.
+        changed = frame.copy()
+        changed[280:362, 350:] = 0
+        self.assertEqual(ruins.find(changed), ("wait", None))
+        device.screenshot.return_value = changed
+        clicks = []
+
+        def tap(point, cancelled, guard):
+            if not cancelled() and guard():
+                clicks.append(point)
+                return True
+            return False
+
+        device.tap.side_effect = tap
+        for now in (1, 2):
+            ruins.step(frame, (432, 960), now, lambda: True)
+        self.assertEqual(clicks, [])
+        self.assertEqual(ruins.find(self.render(ruins, "camp", "generic")), ("wait", None))
+
 class Switching(unittest.TestCase):
     def test_hunt_shows_applied_total_and_room_limits(self):
         mode = ModeRuntime.__new__(ModeRuntime)
