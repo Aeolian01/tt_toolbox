@@ -3,6 +3,7 @@
 from copy import deepcopy
 import ctypes
 from datetime import datetime
+import os
 import queue
 import subprocess
 import threading
@@ -75,18 +76,23 @@ class App:
         page = ttk.Frame(root, padding=14)
         page.pack(fill="both", expand=True)
         ttk.Label(page, text=TITLE, style="Title.TLabel").grid(
-            row=0, column=0, columnspan=2, sticky="w", pady=(0, 9))
+            row=0, column=0, sticky="w", pady=(0, 9))
+        files = ttk.Frame(page)
+        files.grid(row=0, column=1, sticky="e", pady=(0, 9))
+        ttk.Button(files, text="保存画面", command=self.save_frame).pack(side="left")
+        ttk.Button(files, text="打开截图目录", command=lambda: self.open_directory("captures")).pack(
+            side="left", padx=5)
+        ttk.Button(files, text="打开日志目录", command=lambda: self.open_directory("logs")).pack(side="left")
         connection = ttk.Frame(page)
         connection.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 9))
         ttk.Label(connection, text="ADB").pack(side="left", padx=(0, 5))
-        ttk.Entry(connection, textvariable=self.adb, width=30).pack(side="left", fill="x", expand=True)
+        ttk.Entry(connection, textvariable=self.adb, width=12).pack(side="left", fill="x", expand=True)
         ttk.Button(connection, text="选择", command=self.pick_adb).pack(side="left", padx=5)
         ttk.Label(connection, text="模拟器 / 端口").pack(side="left", padx=(0, 5))
         self.serials = ttk.Combobox(connection, textvariable=self.serial, width=19)
         self.serials.pack(side="left", padx=(0, 5))
         self.serials.bind("<Return>", lambda _: self.connect())
         ttk.Button(connection, text="连接或重载", command=self.connect).pack(side="left")
-        ttk.Button(connection, text="保存画面", command=self.save_frame).pack(side="left", padx=(5, 0))
         ttk.Label(page, textvariable=self.connection).grid(row=2, column=0, columnspan=2,
                                                            sticky="w", pady=(0, 8))
 
@@ -211,6 +217,14 @@ class App:
             self.note.set(f"画面已保存在本机 · {path}")
         except OSError as exc:
             self.note.set(f"画面保存失败 · {exc}")
+
+    def open_directory(self, name):
+        path = self.data / name
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            os.startfile(path)
+        except OSError as exc:
+            self.note.set(f"无法打开目录 · {path} · {exc}")
 
     def pick_adb(self):
         path = filedialog.askopenfilename(title="选择 adb.exe 或 MuMu 自带的 adb_server.exe",
