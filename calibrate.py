@@ -8,7 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from toolbox.android import AdbDevice, emulator_selection, find_adb
+from toolbox.android import AdbDevice, emulator_selection, find_adb, saved_adb_path
 from toolbox.local import DATA as APP_DATA, read_json, write_png
 from toolbox.ocr import WindowsOcr
 from hunt.vision import Profile
@@ -55,7 +55,7 @@ def main():
         if args.action == "capture":
             path = APP_DATA / "settings.json"
             prefs = read_json(path).get("device", {}) if path.is_file() else {}
-            adb = args.adb or prefs.get("adb") or find_adb()
+            adb = args.adb or saved_adb_path(prefs.get("adb")) or find_adb()
             serial = emulator_selection(args.serial or prefs.get("serial") or "")
             if not serial:
                 devices = AdbDevice.devices(adb)

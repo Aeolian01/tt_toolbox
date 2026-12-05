@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from toolbox.android import AdbDevice, emulator_selection, find_adb, loopback_port
+from toolbox.android import AdbDevice, emulator_selection, find_adb, loopback_port, saved_adb_path
 from toolbox.desktop_lock import SingleInstance
 from toolbox.local import DATA, DEFAULTS, load_settings, setting_values, write_json, write_png
 from toolbox.modes import Coordinator, DeviceChoice, MODES
@@ -49,7 +49,7 @@ class App:
             self.settings, notices = deepcopy(DEFAULTS), [f"读取本机设置失败 · {exc}"]
             self.settings_ready = False
         device = self.settings["device"]
-        self.adb = tk.StringVar(value=device["adb"])
+        self.adb = tk.StringVar(value=saved_adb_path(device["adb"]))
         self.serial = tk.StringVar(value=device["serial"])
         self.observe = tk.BooleanVar(value=True)
         self.connection = tk.StringVar(value="正在查找模拟器")
@@ -305,7 +305,7 @@ class App:
             self.device = device
             self.serial.set(device.serial)
             self.connection.set(f"{device.name} · {device.serial}")
-            self.settings["device"] = {"adb": device.adb, "serial": device.serial}
+            self.settings["device"] = {"adb": saved_adb_path(device.adb), "serial": device.serial}
             self.change_mode()
             if self.settings_ready:
                 try:

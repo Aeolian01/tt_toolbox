@@ -14,7 +14,7 @@ from fisher.android_runtime import AndroidRuntime, FishingProgress, android_conf
 from fisher.vision import Observation
 from hunt.session import Ledger, Pending, Session
 from hunt.worker import Status as HuntStatus
-from toolbox.android import AdbDevice, InputGate, PACKAGE
+from toolbox.android import AdbDevice, BUNDLED_ADB, find_adb, InputGate, PACKAGE, saved_adb_path
 from toolbox.local import DEFAULTS, load_settings, read_json, write_json
 from toolbox.modes import Coordinator, DeviceChoice, ModeRuntime, Status
 from toolbox.mumu import MuMuInstance, MuMuRecovery
@@ -203,6 +203,19 @@ class Switching(unittest.TestCase):
 
 
 class ConnectionTests(unittest.TestCase):
+    def test_bundled_adb_moves_with_the_toolbox_and_external_choices_survive(self):
+        self.assertEqual(find_adb(), str(BUNDLED_ADB))
+        self.assertEqual(saved_adb_path(str(BUNDLED_ADB)), "")
+        with TemporaryDirectory() as folder:
+            sdk_adb = Path(folder) / "platform-tools" / "adb.exe"
+            sdk_adb.parent.mkdir()
+            sdk_adb.touch()
+            self.assertEqual(saved_adb_path(str(sdk_adb)), str(sdk_adb))
+            missing = Path(folder) / "removed" / "adb.exe"
+            self.assertEqual(saved_adb_path(str(missing)), "")
+            with patch("toolbox.android.BUNDLED_ADB", missing), patch.dict("os.environ", ANDROID_HOME=folder):
+                self.assertEqual(find_adb(), str(sdk_adb))
+
     @patch("toolbox_app.MuMuInstance.find", return_value=None)
     @patch("toolbox_app.threading.Thread", side_effect=lambda **kwargs: Mock(start=kwargs["target"]))
     @patch("toolbox.android.subprocess.run")

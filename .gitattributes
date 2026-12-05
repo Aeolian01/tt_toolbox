@@ -1,0 +1,2 @@
+# Preserve upstream ADB files byte for byte on every checkout.
+vendor/adb/** -text

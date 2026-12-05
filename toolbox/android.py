@@ -16,6 +16,7 @@ import numpy as np
 
 PACKAGE = "com.lilithgame.pgame.android.cn"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+BUNDLED_ADB = Path(__file__).resolve().parents[1] / "vendor" / "adb" / "adb.exe"
 
 
 def loopback_port(serial):
@@ -38,7 +39,16 @@ def emulator_selection(value):
     return value
 
 
+def saved_adb_path(path):
+    """Keep external choices, and rediscover the bundled copy after an upgrade."""
+    if isinstance(path, str) and path and Path(path) != BUNDLED_ADB and Path(path).is_file():
+        return path
+    return ""
+
+
 def find_adb():
+    if BUNDLED_ADB.is_file():
+        return str(BUNDLED_ADB)
     roots = [os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"),
              str(Path.home()/"AppData/Local/Android/Sdk")]
     for root in roots:
