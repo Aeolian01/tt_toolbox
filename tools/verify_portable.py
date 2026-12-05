@@ -7,6 +7,21 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import time
+import _winapi
+
+
+def wait_for_probe_exit(pid):
+    try:
+        handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+    except OSError as exc:
+        if exc.winerror == 87:  # ERROR_INVALID_PARAMETER: the process already exited.
+            return
+        raise
+    try:
+        if _winapi.WaitForSingleObject(handle, 30_000) != _winapi.WAIT_OBJECT_0:
+            raise TimeoutError("The toolbox probe did not exit")
+    finally:
+        _winapi.CloseHandle(handle)
 
 
 def verify(exe, archive, version):
@@ -41,6 +56,7 @@ def verify(exe, archive, version):
         entry = root / "toolbox_app.py"
         entry.rename(root / "packaged_app.py")
         entry.write_text(
+            "import os\n"
             "import tkinter as tk\n"
             "from pathlib import Path\n"
             "from unittest.mock import patch\n"
@@ -53,13 +69,17 @@ def verify(exe, archive, version):
             "assert root.title() == TITLE\n"
             "app.close()\n"
             "root.mainloop()\n"
-            "Path('launch-ok').touch()\n", encoding="utf-8")
+            "Path('launch-ok.tmp').write_text(str(os.getpid()), encoding='ascii')\n"
+            "Path('launch-ok.tmp').replace('launch-ok')\n", encoding="utf-8")
         subprocess.run([exe], env=env, check=True, timeout=30)
         deadline = time.monotonic() + 30
-        while not (root / "launch-ok").exists():
+        marker = root / "launch-ok"
+        while not marker.exists():
             if time.monotonic() >= deadline:
                 raise RuntimeError("The launcher did not open the packaged toolbox window")
             time.sleep(.1)
+        # pythonw can still hold runtime DLLs after the Tk window and its main loop close.
+        wait_for_probe_exit(int(marker.read_text(encoding="ascii")))
         print("Verified ZIP identity, concurrent first launch, cache reuse, user data and Tk startup.")
 
 
