@@ -1,0 +1,70 @@
+name: Windows 便携版发布
+run-name: 准备便携版 ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 新版本号，例如 v2026.12.05.4
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: portable-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 检查版本号
+        run: |
+          git check-ref-format "refs/tags/$env:RELEASE_TAG"
+          if ($LASTEXITCODE -ne 0 -or $env:RELEASE_TAG.StartsWith('-')) {
+            throw '请输入有效的 Git 版本标签，例如 v2026.12.05.4'
+          }
+          if (git tag --list $env:RELEASE_TAG) {
+            throw "标签 $env:RELEASE_TAG 已存在，请检查版本号。"
+          }
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          architecture: x64
+
+      - name: 下载运行包和围猎校准
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
+          gh release download hunt-calibration-1080x2400 --repo $env:GITHUB_REPOSITORY --pattern hunt-calibration-1080x2400-r3.zip --dir $env:RUNNER_TEMP
+
+      - name: 构建便携包
+        run: |
+          python tools/build_portable.py --runtime "$env:RUNNER_TEMP/python.zip" --calibration "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip" --output "$env:RUNNER_TEMP/tt_toolbox.zip"
+
+      - name: 用便携包内的 Python 运行测试
+        run: |
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP/tt_toolbox.zip" -DestinationPath "$env:RUNNER_TEMP/verify"
+          Set-Location -LiteralPath "$env:RUNNER_TEMP/verify/tt_toolbox"
+          .\runtime\python.exe -B -m unittest discover -s tests
+
+      - name: 创建草稿并附上 ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "$env:RUNNER_TEMP/tt_toolbox.zip"
+          gh release create $env:RELEASE_TAG $zip --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --draft --generate-notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
