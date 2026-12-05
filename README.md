@@ -4,19 +4,23 @@
 
 **[下载最新版工具箱（ZIP）](https://github.com/Aeolian01/tt_toolbox/releases/latest/download/tt_toolbox.zip)** · [版本说明与历史下载](https://github.com/Aeolian01/tt_toolbox/releases)
 
-## 首次安装
+## Windows 便携版
 
-1. 准备 Windows、64 位 Python 3.13 和已安装国服游戏的模拟器。仓库源码和 Release 压缩包均自带 Windows ADB 37.0.3，解压后即可用于连接模拟器。遗迹、总攻和围猎还需要 Windows 的英文和简体中文 OCR（文字识别）组件。钓鱼打窝时也会用 OCR 读取成功或上限提示。
-2. 下载上方的 `tt_toolbox.zip` 并完整解压。在含有 `start-toolbox.bat` 和 `requirements.txt` 的文件夹打开 PowerShell，执行以下命令。首次安装依赖需要联网。
+1. 在 **Windows 10/11 x64** 下载 Release 附件 **`tt_toolbox.zip`**，右键选择「全部解压」。
+2. 打开解压后的 `tt_toolbox` 文件夹，双击 **`start-toolbox.bat`**。便携包已包含 Python 3.13.17、Tcl/Tk、全部 Python 依赖和 ADB 37.0.3，首次启动也可离线打开窗口。
+3. 打开已安装国服游戏的 Android Studio 或 MuMu 模拟器，在工具箱中连接。第一次默认「仅观察」。若提示另一个塔塔助手正在占用模拟器，先关闭旧窗口，再双击启动。使用围猎前按下文安装对应分辨率的校准文件。
 
-   ```powershell
-   py -3.13 -m venv .venv
-   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-   .\start-toolbox.bat
-   ```
+遗迹、总攻和围猎使用 Windows 的英文和简体中文 OCR（文字识别）组件。钓鱼打窝时也会用 OCR 读取成功或上限提示。Windows N 版还需要系统的媒体功能包来加载 OpenCV。
 
-3. 以后双击该文件夹里的 `start-toolbox.bat` 即可启动。如果已有相邻的 `tt_fish\.venv` 且已装齐依赖，启动脚本也能使用它。若提示另一个塔塔助手正在占用模拟器，先关闭旧窗口。
-4. GitHub 自动生成的 `Source code (zip)` 也可按上述步骤安装。只用钓鱼、遗迹或总攻，到这里即可。要启用围猎，再按下文安装与截图尺寸对应的校准文件。
+### 从源码运行
+
+使用 Git 克隆或 GitHub 的 `Source code (zip)` 时，先安装 64 位 Python 3.13，在项目目录执行以下命令。源码内也有 ADB。已有相邻 `tt_fish\.venv` 且依赖齐全时，可直接双击启动脚本。
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\start-toolbox.bat
+```
 
 ## 连接与开始
 
@@ -68,7 +72,7 @@ S 级宝物按玫红色品级标记识别，紫色为 B 级。当两个阈值会
 
 ## 升级与续跑
 
-关闭旧窗口，把新版 ZIP 解压到新文件夹，在新目录按「首次安装」准备 Python 环境后启动。Git 用户可在干净的 `main` 分支执行 `git pull --ff-only`，再运行 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`。工具箱从同一 Windows 账户的 `%LOCALAPPDATA%\TataToolbox\` 读取设置和围猎记录。已有匹配的校准可继续使用。
+关闭旧窗口，把新版 `tt_toolbox.zip` 完整解压到新文件夹，双击新版的 `start-toolbox.bat`。Git 用户可在干净的 `main` 分支执行 `git pull --ff-only`，再运行 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`。工具箱从同一 Windows 账户的 `%LOCALAPPDATA%\TataToolbox\` 读取设置和围猎记录。已有匹配的校准可继续使用。
 
 首次启动时，工具箱会尝试从相邻旧助手目录导入设置、围猎校准和账本。以后使用工具箱自己的数据目录。钓鱼、遗迹和总攻的本轮计数保留到工具箱退出。围猎账本写入磁盘，重开后应连接原模拟器，核对记录并按 **F8** 继续。
 
@@ -93,10 +97,21 @@ S 级宝物按玫红色品级标记识别，紫色为 B 级。当两个阈值会
 
 ## 测试与许可
 
-在项目目录用已安装依赖的 Python 运行测试。
+在便携版目录可直接运行测试。源码环境将命令中的 `.\runtime\python.exe` 换为 `.\.venv\Scripts\python.exe`。
 
 ```powershell
-.\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
+.\runtime\python.exe -B -m unittest discover -s tests -v
 ```
+
+<details>
+<summary>维护者：构建 Windows 便携包</summary>
+
+在 Windows x64 上用 Python 3.13 构建。将官方 `python-3.13.17-amd64.zip` 和围猎 r3 校准 ZIP 放在项目目录的上一级，执行下列命令。脚本校验这两个文件，从 Git 的当前提交读取项目文件和依赖版本。可加 `--wheels 目录` 使用本地 wheel 离线构建。[Python 运行包](https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip) · [围猎 r3](https://github.com/Aeolian01/tt_toolbox/releases/download/hunt-calibration-1080x2400/hunt-calibration-1080x2400-r3.zip)
+
+```powershell
+py -3.13 tools/build_portable.py --runtime ../python-3.13.17-amd64.zip --calibration ../hunt-calibration-1080x2400-r3.zip --output ../tt_toolbox.zip
+```
+
+</details>
 
 项目源码与原创文档使用 GPL-3.0-only。依赖和游戏界面素材的来源见版权说明。[许可证](LICENSE) · [版权与来源](NOTICE.md)
