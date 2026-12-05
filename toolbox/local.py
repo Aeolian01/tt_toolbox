@@ -13,6 +13,7 @@ from .android import supported_serial
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "TataToolbox"
+BUNDLED_HUNT = ROOT / "extras/hunt" if (ROOT / "runtime/python.exe").is_file() else None
 DEFAULTS = {
     "device": {"adb": "", "serial": ""},
     "fish": {"continuous": False, "auto_bait": False, "bait_below": 8,
@@ -23,7 +24,7 @@ DEFAULTS = {
 }
 
 
-def write_bytes(path, content):
+def write_bytes(path, content, *, overwrite=True):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = NamedTemporaryFile(dir=path.parent, prefix=path.name + ".", suffix=".tmp", delete=False)
@@ -32,7 +33,12 @@ def write_bytes(path, content):
             output.write(content)
             output.flush()
             os.fsync(output.fileno())
-        os.replace(temporary.name, path)
+        if overwrite:
+            os.replace(temporary.name, path)
+        elif os.name == "nt":
+            os.rename(temporary.name, path)  # On Windows, an existing destination wins.
+        else:
+            os.link(temporary.name, path)
     finally:
         Path(temporary.name).unlink(missing_ok=True)
 
@@ -95,38 +101,75 @@ def first_json(paths, notices):
     return {}
 
 
+def copy_hunt_profile(source, target, *, bundled=False):
+    profile = source / "profile.json"
+    data = read_json(profile)
+    filenames = [spec["file"] for spec in data["templates"].values()]
+    for screen in data.get("screens", {}).values():
+        if floor := screen.get("sweep", {}).get("floor"):
+            filenames.append(floor)
+
+    missing = {}
+    source_root, target_root = source.resolve(), target.resolve()
+    for filename in dict.fromkeys(filenames):
+        relative = Path(filename)
+        if bundled and relative.parent != Path("templates"):
+            raise ValueError(f"内置模板必须位于 templates 目录 · {filename}")
+        src = (source / relative).resolve()
+        relative = src.relative_to(source_root)
+        dest = target / relative
+        if relative.suffix.lower() != ".png" or not dest.resolve().is_relative_to(target_root):
+            raise ValueError(f"模板路径超出校准目录 · {filename}")
+        content = src.read_bytes()
+        if os.path.lexists(dest):
+            if not dest.is_file() or dest.read_bytes() != content:
+                raise ValueError(f"同名模板内容不同 · {filename}")
+        else:
+            missing[dest] = content
+
+    if bundled:
+        from hunt.vision import Profile
+        Profile(profile)  # Validate the shipped images and configuration before installing.
+    for dest, content in missing.items():
+        try:
+            write_bytes(dest, content, overwrite=False)
+        except FileExistsError:
+            if dest.read_bytes() != content:
+                raise ValueError(f"同名模板内容不同 · {dest.name}")
+    # A profile is visible to the worker only after its last template is in place.
+    try:
+        write_bytes(target / "profile.json", profile.read_bytes(), overwrite=False)
+    except FileExistsError:
+        pass
+
+
 def import_hunt(source, target, notices):
     journal = target / "session.json"
     if (source / "session.json").is_file() and not journal.exists():
         # Keep the complete ledger, including an outstanding reservation.
         write_bytes(journal, (source / "session.json").read_bytes())
     profile = source / "profile.json"
-    if not profile.is_file() or (target / "profile.json").exists():
+    if not profile.is_file() or os.path.lexists(target / "profile.json"):
         return
     try:
-        data = read_json(profile)
-        filenames = [spec["file"] for spec in data["templates"].values()]
-        for screen in data.get("screens", {}).values():
-            if floor := screen.get("sweep", {}).get("floor"):
-                filenames.append(floor)
-        templates = {}
-        for filename in filenames:
-            path = (source / filename).resolve()
-            relative = path.relative_to(source.resolve())
-            if relative.suffix.lower() != ".png":
-                raise ValueError("识别模板须为 PNG")
-            templates[relative] = path.read_bytes()
-        for relative, content in templates.items():
-            if not (target / relative).exists():
-                write_bytes(target / relative, content)
-            elif (target / relative).read_bytes() != content:
-                raise ValueError("现有校准模板与旧模板不同")
-        write_json(target / "profile.json", data)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        notices.append("旧围猎校准未能导入，围猎保持仅观察。")
+        copy_hunt_profile(source, target)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        notices.append(f"旧围猎校准未能导入 · {exc}")
 
 
-def load_settings(data=DATA, siblings=ROOT.parent):
+def load_settings(data=DATA, siblings=ROOT.parent, bundled_hunt=BUNDLED_HUNT):
+    settings, notices = _load_settings(data, siblings)
+    target = data / "hunt"
+    if bundled_hunt is not None and not os.path.lexists(target / "profile.json"):
+        try:
+            copy_hunt_profile(bundled_hunt, target, bundled=True)
+            notices.append("已安装内置围猎校准 r3（1080×2400）。")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, cv2.error) as exc:
+            notices.append(f"内置围猎校准未能安装，围猎保持仅观察 · {exc}")
+    return settings, notices
+
+
+def _load_settings(data, siblings):
     path = data / "settings.json"
     if path.is_file():
         raw = read_json(path)

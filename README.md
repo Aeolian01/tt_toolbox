@@ -2,18 +2,18 @@
 
 在 Windows 上用一个窗口连接一台 Android Studio 或 MuMu 模拟器，切换《塔塔冒险队》国服的自动钓鱼、遗迹探险、夺金总攻和围猎臭臭。四个模式共用实时预览、ADB 连接和快捷键。首次打开时默认「仅观察」。
 
-**[下载 Windows 便携版](https://github.com/Aeolian01/tt_toolbox/releases/latest)** · [版本说明与历史下载](https://github.com/Aeolian01/tt_toolbox/releases)
+**v2026.12.05.5 EXE 暂停使用。** Microsoft Defender 已将该版本的 `tt_toolbox.exe` 检出为 `Trojan:Win32/Wacatac.B!ml`。复核尚未完成，请保留隔离。后续版本的下载与复核说明见 [Releases](https://github.com/Aeolian01/tt_toolbox/releases)。
 
 ## Windows 便携版
 
-在 **Windows 10/11 x64** 上，从 Release 附件任选一种。两种格式都包含 Python 3.13.17、Tcl/Tk、Python 依赖和 ADB 37.0.3，首次启动也可离线打开窗口。
+以下说明适用于已通过安全复核的版本。在 **Windows 10/11 x64** 上，两种格式都包含 Python 3.13.17、Tcl/Tk、Python 依赖和 ADB 37.0.3，首次启动也可离线打开窗口。
 
 | 下载文件 | 如何启动 |
 | --- | --- |
-| **`tt_toolbox.exe`** | 双击。首次运行会校验内置 ZIP，将程序解压到 `%LOCALAPPDATA%\TataToolbox\app\<版本号>\` 后启动。以后双击同一个 EXE 即可直接启动。 |
+| **`tt_toolbox-exe.zip`** | 右键选择「全部解压」，双击其中的 `tt_toolbox.exe`。首次运行会校验内置 ZIP，将程序解压到 `%LOCALAPPDATA%\TataToolbox\app\<版本号>\` 后启动。以后双击同一个 EXE 即可直接启动。 |
 | **`tt_toolbox.zip`** | 右键选择「全部解压」，打开解压后的 `tt_toolbox` 文件夹，双击 **`start-toolbox.bat`**。 |
 
-启动已安装国服游戏的模拟器。工具箱会持续监听 ADB，目标设备上线并就绪后自动显示预览。首次使用 MuMu 时可按下表指定端口。若提示另一个塔塔助手正在占用模拟器，先关闭旧窗口，再双击启动。使用围猎前按下文安装对应分辨率的校准文件。
+启动已安装国服游戏的模拟器。工具箱会持续监听 ADB，目标设备上线并就绪后自动显示预览。首次使用 MuMu 时可按下表指定端口。若提示另一个塔塔助手正在占用模拟器，先关闭旧窗口，再双击启动。新版 ZIP 和 EXE 均内置 1080×2400 的围猎 r3 校准，首次打开即可离线安装。
 
 遗迹、总攻和围猎使用 Windows 的英文和简体中文 OCR（文字识别）组件。钓鱼打窝时也会用 OCR 读取成功或上限提示。Windows N 版还需要系统的媒体功能包来加载 OpenCV。
 
@@ -72,7 +72,7 @@ S 级宝物按玫红色品级标记识别，紫色为 B 级。当两个阈值会
 
 ### 围猎臭臭
 
-1. **1080×2400** 用户打开工具箱包内的 `extras/hunt-calibration-1080x2400-r3.zip`，也可[单独下载 r3 校准包](https://github.com/Aeolian01/tt_toolbox/releases/download/hunt-calibration-1080x2400/hunt-calibration-1080x2400-r3.zip)。将里面的 `hunt` 文件夹解压到 `%LOCALAPPDATA%\TataToolbox\`。最终应能看到 `%LOCALAPPDATA%\TataToolbox\hunt\profile.json`。已有自定义校准时，先备份该文件和模板。
+1. **1080×2400** 用户直接打开新版便携工具箱即可。若本机缺少 `hunt\profile.json`，工具箱会将内置 r3 配置和 37 张 PNG 模板复制到 `%LOCALAPPDATA%\TataToolbox\hunt\`。以后可在该目录编辑。若提示同名模板内容不同，请先备份提示的文件，移出校准目录后重新打开工具箱，或补齐自己的校准配置。源码用户也可将独立包内的 `hunt` 文件夹解压到尚无校准的 `%LOCALAPPDATA%\TataToolbox\`。[下载 r3 独立校准包](https://github.com/Aeolian01/tt_toolbox/releases/download/hunt-calibration-1080x2400/hunt-calibration-1080x2400-r3.zip)
 2. 点击「连接或重载」，保留「仅观察」核对大厅、倍率和金猎币。其他截图尺寸需自行校准。缺少有效校准时可查看预览，自动围猎需要通过对应场次的校验。[实机校准说明](HUNT-CALIBRATION.md)
 3. 1 倍场攒到目标锁定库存后退场，其消耗单独计算。200 倍场按余额差记账。开锁前若余额数字截断，工具箱会扩大区域重读。单次读到的扣费达到单房额度或 5,000 金猎币时，会用新截图复核。
 4. 改预算前先按 **F9**，改好后按 **F8** 续跑。**F9 会停止工具箱输入。已由游戏启动的自动开火可能继续，需等待效果结束或手动退场。** 暂停后确认「新一轮」会清空本轮累计、本房消耗、待确认扣费和上房记录。
@@ -81,7 +81,7 @@ S 级宝物按玫红色品级标记识别，紫色为 B 级。当两个阈值会
 
 关闭旧窗口，双击新版 EXE 即可升级。每个版本使用自己的程序目录。使用 ZIP 时，把新版完整解压到新文件夹，再双击新版的 `start-toolbox.bat`。两种格式共用同一 Windows 账户下 `%LOCALAPPDATA%\TataToolbox\` 中的设置、截图、日志和围猎账本。已有匹配的校准可继续使用。Git 用户可在干净的 `main` 分支执行 `git pull --ff-only`，再运行 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`。
 
-首次启动时，工具箱会尝试从相邻旧助手目录导入设置、围猎校准和账本。以后使用工具箱自己的数据目录。钓鱼、遗迹和总攻的本轮计数保留到工具箱退出。围猎账本写入磁盘，重开后应连接原模拟器，核对记录并按 **F8** 继续。
+首次启动时，工具箱会优先从相邻旧助手目录导入设置、围猎校准和账本。升级便携版时，已有围猎配置和模板会原样保留。只有配置缺失时才会尝试安装内置校准。安装校准会保留预算和账本。钓鱼、遗迹和总攻的本轮计数保留到工具箱退出。围猎账本写入磁盘，重开后应连接原模拟器，核对记录并按 **F8** 继续。
 
 ## 故障排查
 
@@ -115,15 +115,19 @@ S 级宝物按玫红色品级标记识别，紫色为 B 级。当两个阈值会
 <details>
 <summary>维护者：构建 Windows 便携包</summary>
 
-在 GitHub 的 **Actions → Windows 便携版发布 → Run workflow** 选择分支并填写版本标签。测试通过后，工作流创建带 `tt_toolbox.exe` 和 `tt_toolbox.zip` 的 Release 草稿。检查附件，再点 **Publish release** 对外发布。
+1. 在 GitHub 的 **Actions → Windows 便携版发布 → Run workflow** 填写版本标签，将其他输入留空。工作流构建一次，把 `tt_toolbox-exe.zip` 和 `tt_toolbox.zip` 保存到该次运行的 `windows-portable` 附件。
+2. 下载该附件并解压外层容器。在预先更新好 Defender 病毒库的隔离 Windows 环境中执行 `./tools/scan_portable.ps1 -Directory <候选文件目录> -OfflineOnly`。脚本扫描两个 ZIP，从启动版 ZIP 解出 EXE 并单独扫描，最后输出三项 SHA-256。发现威胁、病毒库过期或扫描失败时停止。已有检出需要单独查明原因并记录复核结论。
+3. 安全复核通过后，在同一提交上再次手动运行工作流。填写相同版本标签、候选运行 ID 和对应的三项 SHA-256。工作流从候选包解出 EXE，核对哈希，实际启动两个版本并运行测试。全部通过后，工作流再次核对文件并发布带有两个 ZIP 附件的正式 Release。
 
 在 Windows x64 上用 Python 3.13 构建。将官方 `python-3.13.17-amd64.zip` 和围猎 r3 校准 ZIP 放在项目目录的上一级，执行下列命令。脚本校验这两个文件，从 Git 的当前提交读取项目文件和依赖版本。可加 `--wheels 目录` 使用本地 wheel 离线构建。[Python 运行包](https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip) · [围猎 r3](https://github.com/Aeolian01/tt_toolbox/releases/download/hunt-calibration-1080x2400/hunt-calibration-1080x2400-r3.zip)
 
 ```powershell
 py -3.13 tools/build_portable.py --runtime ../python-3.13.17-amd64.zip --calibration ../hunt-calibration-1080x2400-r3.zip --output ../tt_toolbox.zip
 py -3.13 tools/build_sfx.py --zip ../tt_toolbox.zip --version v1.0 --output ../tt_toolbox.exe
-py -3.13 tools/verify_portable.py --zip ../tt_toolbox.zip --exe ../tt_toolbox.exe --version v1.0
+py -3.13 -m zipfile -c ../tt_toolbox-exe.zip ../tt_toolbox.exe
 ```
+
+完成安全复核后，可用 `py -3.13 tools/verify_portable.py --zip ../tt_toolbox.zip --exe ../tt_toolbox.exe --version v1.0` 运行启动与功能测试。
 
 </details>
 

@@ -537,9 +537,96 @@ class Migration(unittest.TestCase):
             old = root / "tt_hunt/data"
             write_json(old / "profile.json", {"templates": {"external": {"file": "../secret.png"}}})
             (old.parent / "secret.png").write_bytes(b"outside")
-            _, notices = load_settings(root / "local", root)
+            _, notices = load_settings(root / "local", root, bundled_hunt=None)
             self.assertTrue(notices)
             self.assertFalse((root / "local/hunt/profile.json").exists())
+
+
+class BundledHuntCalibration(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.data = self.root / "local"
+        self.source = self.root / "extras/hunt"
+        self.target = self.data / "hunt"
+        self.profile = self.target / "profile.json"
+        (self.source / "templates").mkdir(parents=True)
+        image = np.arange(192, dtype=np.uint8).reshape(8, 8, 3)
+        self.png = cv2.imencode(".png", image)[1].tobytes()
+        templates = {}
+        for name in ("first", "second"):
+            filename = f"templates/{name}.png"
+            (self.source / filename).write_bytes(self.png)
+            templates[name] = {"file": filename, "region": [0, 0, 8, 8]}
+        write_json(self.source / "profile.json", {"size": [1080, 2400], "templates": templates, "screens": {}})
+
+    def start(self):
+        return load_settings(self.data, self.root, self.source)
+
+    def test_install_with_existing_settings_preserves_budget_ledger_and_captures(self):
+        settings = self.data / "settings.json"
+        write_json(settings, {"hunt": {"budget": 1600}})
+        original = settings.read_bytes()
+        write_json(self.target / "session.json", {"spent": 200})
+        (self.source / "session.json").write_bytes(b"unrelated")
+        (self.source / "capture.png").write_bytes(b"unrelated")
+        capture = self.data / "captures/keep.png"
+        capture.parent.mkdir()
+        capture.write_bytes(b"player screenshot")
+        saved, _ = self.start()
+        self.assertEqual(saved["hunt"]["budget"], 1600)
+        self.assertEqual(settings.read_bytes(), original)
+        self.assertEqual(read_json(self.target / "session.json"), {"spent": 200})
+        self.assertEqual(capture.read_bytes(), b"player screenshot")
+        self.assertFalse((self.target / "capture.png").exists())
+        self.assertEqual(self.profile.read_bytes(), (self.source / "profile.json").read_bytes())
+        template = self.target / "templates/first.png"
+        self.assertEqual(template.read_bytes(), self.png)
+        self.profile.write_bytes(b"custom profile")
+        template.write_bytes(b"custom image")
+        self.start()
+        self.assertEqual(self.profile.read_bytes(), b"custom profile")
+        self.assertEqual(template.read_bytes(), b"custom image")
+
+    def test_legacy_profile_has_priority_over_bundle(self):
+        old = self.root / "tt_hunt/data"
+        write_json(old / "profile.json", {"templates": {}})
+        self.start()
+        self.assertEqual(self.profile.read_bytes(), (old / "profile.json").read_bytes())
+        self.assertFalse((self.target / "templates").exists())
+
+    def test_conflict_preflight_prevents_partial_install(self):
+        conflict = self.target / "templates/second.png"
+        conflict.parent.mkdir(parents=True)
+        conflict.write_bytes(b"custom")
+        _, notices = self.start()
+        self.assertIn("second.png", " ".join(notices))
+        self.assertFalse((conflict.parent / "first.png").exists())
+        self.assertFalse(self.profile.exists())
+        self.assertEqual(conflict.read_bytes(), b"custom")
+
+    def test_retry_after_interruption_reuses_identical_template(self):
+        from toolbox.local import write_bytes
+        def interrupt(path, content, **options):
+            if path.name == "second.png":
+                raise OSError("disk full")
+            write_bytes(path, content, **options)
+        first = self.target / "templates/first.png"
+        with patch("toolbox.local.write_bytes", side_effect=interrupt):
+            _, notices = self.start()
+        self.assertIn("disk full", " ".join(notices))
+        self.assertFalse(self.profile.exists())
+        modified = first.stat().st_mtime_ns
+        self.start()
+        self.assertEqual(first.stat().st_mtime_ns, modified)
+        self.assertEqual(self.profile.read_bytes(), (self.source / "profile.json").read_bytes())
+
+    def test_damaged_builtin_keeps_hunt_in_observe(self):
+        (self.source / "templates/second.png").write_bytes(b"broken png")
+        _, notices = self.start()
+        self.assertIn("仅观察", " ".join(notices))
+        self.assertFalse(self.target.exists())
 
 
 class FishResume(unittest.TestCase):

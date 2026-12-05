@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+import re
 import subprocess
 import sys
 import sysconfig
@@ -28,6 +29,15 @@ def include_runtime(name):
     return (name.startswith(("Lib/", "DLLs/", "tcl/"))
             or name in {"python.exe", "pythonw.exe", "LICENSE.txt"}
             or "/" not in name and name.endswith(".dll"))
+
+
+def add_calibration(bundle, calibration):
+    with ZipFile(calibration) as source:
+        for member in source.infolist():
+            name = member.filename
+            if name != "hunt/profile.json" and not re.fullmatch(r"hunt/templates/[\w-]+\.png", name):
+                raise ValueError(f"Unexpected r3 calibration file: {name}")
+            bundle.writestr(PREFIX + "extras/" + name, source.read(member))
 
 
 def build(args):
@@ -61,7 +71,7 @@ def build(args):
                 relative = file.relative_to(packages)
                 if file.is_file() and relative.parts[0] not in {"Scripts", "bin"}:
                     bundle.write(file, runtime + "Lib/site-packages/" + relative.as_posix())
-            bundle.write(args.calibration, PREFIX + "extras/hunt-calibration-1080x2400-r3.zip")
+            add_calibration(bundle, args.calibration)
         archive.replace(args.output)
 
 

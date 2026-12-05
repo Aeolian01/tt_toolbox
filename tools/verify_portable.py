@@ -8,6 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 import _winapi
+from zipfile import ZipFile
 
 
 def wait_for_probe_exit(pid):
@@ -22,6 +23,71 @@ def wait_for_probe_exit(pid):
             raise TimeoutError("The toolbox probe did not exit")
     finally:
         _winapi.CloseHandle(handle)
+
+
+def check_gui_launch(root, data, env, command):
+    # Probe the real window in a disposable copy, without connecting an emulator.
+    entry = root / "toolbox_app.py"
+    entry.rename(root / "packaged_app.py")
+    entry.write_text(
+        "import os\n"
+        "import tkinter as tk\n"
+        "from pathlib import Path\n"
+        "from unittest.mock import patch\n"
+        "from packaged_app import App, TITLE\n"
+        "from hunt.vision import Profile\n"
+        "from toolbox.local import DATA\n"
+        "root = tk.Tk()\n"
+        "root.withdraw()\n"
+        "with patch('packaged_app.ConnectionMonitor.start'):\n"
+        "    app = App(root, key_state=lambda key: 0)\n"
+        "root.update_idletasks()\n"
+        "assert root.title() == TITLE and app.observe.get()\n"
+        "profile = Profile(DATA / 'hunt/profile.json')\n"
+        "assert profile.size == (1080, 2400) and profile.verified and profile.verified_1x\n"
+        "app.close()\n"
+        "root.mainloop()\n"
+        "Path('launch-ok.tmp').write_text(str(os.getpid()), encoding='ascii')\n"
+        "Path('launch-ok.tmp').replace('launch-ok')\n", encoding="utf-8")
+
+    def launch():
+        marker = root / "launch-ok"
+        marker.unlink(missing_ok=True)
+        subprocess.run(command, cwd=root, env=env, check=True, timeout=30)
+        deadline = time.monotonic() + 30
+        while not marker.exists():
+            if time.monotonic() >= deadline:
+                raise RuntimeError("The packaged window or installed calibration failed verification")
+            time.sleep(.1)
+        wait_for_probe_exit(int(marker.read_text(encoding="ascii")))
+
+    launch()
+    defaults = root / "extras/hunt"
+    target = data / "hunt"
+    templates = list((defaults / "templates").glob("*.png"))
+    if len(templates) != 37:
+        raise ValueError("Incomplete r3 calibration")
+    for shipped in [defaults / "profile.json", *templates]:
+        if shipped.read_bytes() != (target / shipped.relative_to(defaults)).read_bytes():
+            raise ValueError(f"Installed calibration differs: {shipped.name}")
+    profile = target / "profile.json"
+    custom = profile.read_bytes() + b"\n"
+    profile.write_bytes(custom)
+    launch()
+    if profile.read_bytes() != custom:
+        raise ValueError("Relaunch replaced the user profile")
+
+
+def verify_zip(archive):
+    with TemporaryDirectory(prefix="Tata ZIP 验证 ") as folder:
+        stage = Path(folder)
+        with ZipFile(archive) as bundle:
+            bundle.extractall(stage)
+        root = stage / "tt_toolbox"
+        user = stage / "user"
+        env = dict(os.environ, LOCALAPPDATA=str(user))
+        check_gui_launch(root, user / "TataToolbox", env, ["cmd.exe", "/d", "/c", "start-toolbox.bat"])
+        print("Verified ZIP startup, installed r3 for both multipliers and preserved the custom profile.")
 
 
 def verify(exe, archive, version):
@@ -51,42 +117,20 @@ def verify(exe, archive, version):
         subprocess.run([root / "runtime/python.exe", "-B", "-m", "unittest", "discover", "-s", "tests"],
                        cwd=root, env=env, check=True)
 
-        # Probe a normal double-click launch in this disposable copy. Exercise the actual
-        # toolbox window without taking over a connected emulator or the desktop hotkeys.
-        entry = root / "toolbox_app.py"
-        entry.rename(root / "packaged_app.py")
-        entry.write_text(
-            "import os\n"
-            "import tkinter as tk\n"
-            "from pathlib import Path\n"
-            "from unittest.mock import patch\n"
-            "from packaged_app import App, TITLE\n"
-            "root = tk.Tk()\n"
-            "root.withdraw()\n"
-            "with patch('packaged_app.ConnectionMonitor.start'):\n"
-            "    app = App(root, key_state=lambda key: 0)\n"
-            "root.update_idletasks()\n"
-            "assert root.title() == TITLE\n"
-            "app.close()\n"
-            "root.mainloop()\n"
-            "Path('launch-ok.tmp').write_text(str(os.getpid()), encoding='ascii')\n"
-            "Path('launch-ok.tmp').replace('launch-ok')\n", encoding="utf-8")
-        subprocess.run([exe], env=env, check=True, timeout=30)
-        deadline = time.monotonic() + 30
-        marker = root / "launch-ok"
-        while not marker.exists():
-            if time.monotonic() >= deadline:
-                raise RuntimeError("The launcher did not open the packaged toolbox window")
-            time.sleep(.1)
-        # pythonw can still hold runtime DLLs after the Tk window and its main loop close.
-        wait_for_probe_exit(int(marker.read_text(encoding="ascii")))
-        print("Verified ZIP identity, concurrent first launch, cache reuse, user data and Tk startup.")
+        check_gui_launch(root, data, env, [exe])
+        if ledger.read_bytes() != b'{"spent":1234}':
+            raise RuntimeError("Installing the calibration replaced the ledger")
+        print("Verified EXE payload, concurrent extraction, cache reuse, r3 installation and user data.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--exe", type=Path)
     parser.add_argument("--zip", type=Path, required=True)
-    parser.add_argument("--version", required=True)
+    parser.add_argument("--version")
     args = parser.parse_args()
-    verify(args.exe, args.zip, args.version)
+    if bool(args.exe) != bool(args.version):
+        parser.error("--exe and --version must be supplied together")
+    verify_zip(args.zip)
+    if args.exe:
+        verify(args.exe, args.zip, args.version)
