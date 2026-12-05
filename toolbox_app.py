@@ -5,18 +5,16 @@ import ctypes
 from datetime import datetime
 import os
 import queue
-import subprocess
-import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from toolbox.android import AdbDevice, emulator_selection, find_adb, loopback_port, saved_adb_path
+from toolbox.android import saved_adb_path
+from toolbox.connections import ConnectionMonitor
 from toolbox.desktop_lock import SingleInstance
 from toolbox.local import DATA, DEFAULTS, load_settings, setting_values, write_json, write_png
-from toolbox.modes import Coordinator, DeviceChoice, MODES
-from toolbox.mumu import MuMuInstance
+from toolbox.modes import Coordinator, MODES
 from toolbox.windows import enable_dpi_awareness
 
 
@@ -38,7 +36,7 @@ class App:
         self.coordinator = Coordinator(data)
         self.device = None
         self.connection_results = queue.SimpleQueue()
-        self.connect_token = None
+        self.monitor = None
         self.closing = False
         self.frame = self.photo = None
         self.key_state = key_state or ctypes.windll.user32.GetAsyncKeyState
@@ -234,60 +232,40 @@ class App:
             self.connect()
 
     def connect(self):
+        if self.monitor:
+            self.monitor.close()
         self.device = None
         self.coordinator.select(self.mode, None, self.observe.get(), force=True)
-        adb, serial = self.adb.get().strip(), self.serial.get().strip()
-        token = object()
-        self.connect_token = token
-        self.connection.set("正在连接模拟器")
+        self.monitor = ConnectionMonitor(self.adb.get().strip(), self.serial.get().strip(),
+                                         self.connection_results)
+        self.connection.set("正在监听模拟器")
         self.note.set(self.import_note)
-
-        def discover():
-            path, options = adb, []
-            try:
-                selected = emulator_selection(serial)
-                path = path or find_adb()
-                options = AdbDevice.devices(path)
-                if (port := loopback_port(selected)) is not None and selected not in options:
-                    selected = next((serial for serial in options if loopback_port(serial) == port), selected)
-                    if selected not in options:
-                        AdbDevice(path, selected).connect_tcp()
-                        options = AdbDevice.devices(path)
-                    if selected not in options:
-                        raise OSError(f"MuMu 端口 {port} 未上线，请核对实例和 ADB 端口。")
-                if not selected and len(options) == 1:
-                    selected = options[0]
-                if selected not in options:
-                    self.connection_results.put((token, path, options, None,
-                                                 "请选择模拟器，或输入 MuMu 的 ADB 端口。"))
-                    return
-                found = AdbDevice(path, selected)
-                instance = found.instance_name()
-                mumu = MuMuInstance.find(found) if found.tcp else None
-                choice = DeviceChoice(found.adb, found.serial, instance, mumu)
-                self.connection_results.put((token, found.adb, options, choice, ""))
-            except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                self.connection_results.put((token, path, options, None, f"连接失败 · {exc}"))
-
-        threading.Thread(target=discover, name="toolbox-connect", daemon=True).start()
+        self.monitor.start()
 
     def change_mode(self, event=None):
         if self.closing:
             return
+        self.monitor.reopen_gate.set(False)
         self.coordinator.select(self.mode, self.device, self.observe.get())
         self.note.set(self.import_note)
 
     def start(self):
         if self.closing:
             return
+        if not self.device or self.device.gate.disconnected:
+            self.note.set("等待模拟器上线，连接后请重新按 F8。")
+            return
         try:
             values = self.values()
             self.save()
             self.note.set(self.coordinator.start(values))
+            if self.coordinator.current:
+                self.monitor.reopen_gate.set(self.coordinator.current.gate.enabled)
         except (ValueError, OSError) as exc:
             self.note.set(str(exc))
 
     def pause(self):
+        self.monitor.reopen_gate.set(False)
         self.coordinator.pause()
         self.note.set("")
 
@@ -303,24 +281,33 @@ class App:
             values = self.values()
             self.save()
             self.note.set(current.new_round(values))
+            self.monitor.reopen_gate.set(False)
         except (ValueError, OSError) as exc:
             self.note.set(str(exc))
 
     def apply_connections(self):
         while not self.connection_results.empty():
-            token, adb, options, device, error = self.connection_results.get_nowait()
-            if token is not self.connect_token:
+            monitor, adb, options, device, message = self.connection_results.get_nowait()
+            if monitor is not self.monitor:
                 continue
-            self.adb.set(adb)
             self.serials.configure(values=options)
-            if error:
-                self.connection.set(error)
+            if device is None:
+                self.connection.set(message)
+                if self.device is not None:
+                    self.device = None
+                    self.coordinator.select(self.mode, None, self.observe.get())
+                    self.note.set("任务已暂停，重连后请按 F8 继续。")
+                continue
+            if device is self.device or device.gate.disconnected:
                 continue
             self.device = device
+            self.adb.set(adb)
             self.serial.set(device.serial)
             self.connection.set(f"{device.name} · {device.serial}")
+            self.coordinator.select(self.mode, device, self.observe.get())
+            hint = "取消「仅观察」后按 F8 开始任务。" if self.observe.get() else "按 F8 开始或继续任务。"
+            self.note.set("\n".join(filter(None, (self.import_note, "当前仅预览。" + hint))))
             self.settings["device"] = {"adb": saved_adb_path(device.adb), "serial": device.serial}
-            self.change_mode()
             if self.settings_ready:
                 try:
                     write_json(self.data / "settings.json", self.settings)
@@ -358,7 +345,7 @@ class App:
         self.detail.set(status.detail)
         self.reason.set(status.reason)
         current = self.coordinator.current
-        ready = current is not None and current.thread.is_alive()
+        ready = current is not None and not current.gate.disconnected and current.thread.is_alive()
         if ready and self.mode == "hunt" and current.runtime.resetting:
             ready = False
         self.start_button.configure(state="normal" if ready and not status.running else "disabled")
@@ -377,6 +364,7 @@ class App:
 
     def close(self):
         self.closing = True
+        self.monitor.close()
         self.coordinator.select(self.mode, None, True, force=True)
 
 

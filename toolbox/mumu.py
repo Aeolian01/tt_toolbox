@@ -5,8 +5,6 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-from threading import Event, Thread
-import time
 
 from .android import NO_WINDOW, loopback_port
 
@@ -79,39 +77,3 @@ class MuMuInstance:
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
-
-
-class MuMuRecovery:
-    def __init__(self, instance, device):
-        self.instance, self.device = instance, device
-        self.stop = Event()
-        self.restored = Event()
-        self.thread = Thread(target=self.run, name="mumu-recovery", daemon=True)
-
-    def run(self):
-        offline = False
-        next_attempt = 0.0
-        while not self.stop.is_set():
-            try:
-                online = self.device.run("get-state").strip() == b"device"
-            except OSError:
-                online = False
-            if online and offline:
-                try:
-                    self.device.verify_instance()
-                except OSError:
-                    pass  # ADB can come back before Android is ready.
-                else:
-                    offline = False
-                    self.restored.set()
-            elif not online:
-                self.restored.clear()
-                now = time.monotonic()
-                if offline and self.device.gate.enabled and now >= next_attempt:
-                    next_attempt = now + 15
-                    try:
-                        self.instance.reopen_if_stopped(self.device.gate)
-                    except (OSError, ValueError, subprocess.SubprocessError):
-                        pass
-                offline = True
-            self.stop.wait(3)

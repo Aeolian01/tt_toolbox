@@ -340,7 +340,7 @@ class Replay(unittest.TestCase):
         self.assertEqual(restored.pending, self.session.pending)
 
     def test_held_touch_can_tap_with_a_second_finger_without_releasing_sweep(self):
-        device = Mock(gate=InputGate(), adb="adb.exe", serial="emulator-5554")
+        device = Mock(gate=InputGate(), target=["adb.exe", "-t", "2"])
         touch = HeldTouch(device)
         process = Mock(returncode=0)
         process.poll.return_value = None

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
+from io import StringIO
 from pathlib import Path
 from queue import SimpleQueue
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -16,8 +18,9 @@ from hunt.session import Ledger, Pending, Session
 from hunt.worker import Status as HuntStatus
 from toolbox.android import AdbDevice, BUNDLED_ADB, find_adb, InputGate, PACKAGE, saved_adb_path
 from toolbox.local import DEFAULTS, load_settings, read_json, write_json
-from toolbox.modes import Coordinator, DeviceChoice, ModeRuntime, Status
-from toolbox.mumu import MuMuInstance, MuMuRecovery
+from toolbox.connections import ConnectionMonitor, DeviceChoice, snapshots
+from toolbox.modes import Coordinator, ModeRuntime, Status
+from toolbox.mumu import MuMuInstance
 from toolbox.navigation import HomeNavigator
 from toolbox.video import VideoFrame
 from toolbox_app import App
@@ -28,7 +31,7 @@ class FakeMode:
         self.mode, self.observe, self.saved = mode, observe, saved
         self.thread = Mock()
         self.thread.is_alive.return_value = True
-        self.gate = InputGate()
+        self.gate = InputGate(choice.gate)
         self.starts = 0
 
     def close(self):
@@ -216,31 +219,115 @@ class ConnectionTests(unittest.TestCase):
             with patch("toolbox.android.BUNDLED_ADB", missing), patch.dict("os.environ", ANDROID_HOME=folder):
                 self.assertEqual(find_adb(), str(sdk_adb))
 
-    @patch("toolbox_app.MuMuInstance.find", return_value=None)
-    @patch("toolbox_app.threading.Thread", side_effect=lambda **kwargs: Mock(start=kwargs["target"]))
-    @patch("toolbox.android.subprocess.run")
-    def test_toolbox_connects_the_typed_mumu_port_even_with_studio_online(self, run, _, find_mumu):
-        studio = b"List of devices attached\nemulator-5554\tdevice\nusb-serial\tdevice\n"
-        run.side_effect = [
-            Mock(stdout=studio),
-            Mock(stdout=b"connected to 127.0.0.1:16384\n"),
-            Mock(stdout=studio + b"127.0.0.1:16384\tdevice\nlocalhost:7555\toffline\n"),
-            Mock(stdout=b"1234567890abcdef\n"),
-        ]
-        app = Mock(connection_results=SimpleQueue())
-        app.adb.get.return_value = sys.executable
-        app.serial.get.return_value = "16384"
-        App.connect(app)
-        token, _, options, device, error = app.connection_results.get_nowait()
-        self.assertIs(token, app.connect_token)
-        self.assertEqual(options, ["emulator-5554", "127.0.0.1:16384"])
-        self.assertEqual(error, "")
-        self.assertEqual((device.name, device.serial), ("MuMu", "127.0.0.1:16384"))
-        commands = [call.args[0] for call in run.call_args_list]
-        self.assertEqual(commands[1][1:], ["connect", device.serial])
-        self.assertEqual(commands[3][1:3], ["-s", device.serial])
-        self.assertEqual(find_mumu.call_args.args[0].serial, device.serial)
+    def test_tracker_frames_include_empty_offline_and_unsupported_devices(self):
+        rows = ("emulator-5554 device transport_id:19\nlocalhost:7555 offline transport_id:20\n"
+                "usb-device device transport_id:21\n")
+        wire = f"0000{len(rows):04x}{rows}0000"
+        self.assertEqual(list(snapshots(StringIO(wire))), [{}, {"emulator-5554": "19"}, {}])
+        with self.assertRaises(OSError):
+            list(snapshots(StringIO("0005abc")))
 
+    @patch("toolbox.connections.MuMuInstance.find", return_value=None)
+    @patch("toolbox.android.subprocess.run")
+    def test_typed_mumu_port_retries_even_with_studio_online(self, run, find_mumu):
+        results = SimpleQueue()
+        monitor = ConnectionMonitor(sys.executable, "127.0.0.1:16384", results)
+        monitor.update({"emulator-5554": "1"})
+        monitor.reconcile()
+        self.assertEqual(run.call_args.args[0][1:], ["connect", "127.0.0.1:16384"])
+        monitor.reconcile()
+        self.assertEqual(run.call_count, 1)
+        monitor.update({"emulator-5554": "1", "localhost:16384": "2"})
+        run.side_effect = [Mock(stdout=b"1\n"), Mock(stdout=b"1234567890abcdef\n")]
+        monitor.reconcile()
+        self.assertEqual((monitor.choice.name, monitor.choice.serial), ("MuMu", "localhost:16384"))
+        self.assertEqual(run.call_args.args[0][1:3], ["-t", "2"])
+        self.assertEqual(find_mumu.call_args.args[0].serial, monitor.choice.serial)
+
+    @patch("toolbox.connections.AdbDevice.run", return_value=b"1")
+    @patch("toolbox.connections.AdbDevice.instance_name", return_value="Pixel")
+    def test_drop_and_fast_reattach_require_a_new_start_in_all_modes(self, identity, run):
+        for mode in ("fish", "ruins", "rally", "hunt"):
+            with self.subTest(mode=mode):
+                app = Mock(mode=mode, device=None, settings={}, settings_ready=False, import_note="",
+                           connection_results=SimpleQueue())
+                app.observe.get.return_value = False
+                app.closing = False
+                app.coordinator = Coordinator(Path("data"), FakeMode)
+                monitor = app.monitor = ConnectionMonitor(sys.executable, "", app.connection_results)
+                app.start.side_effect = lambda: App.start(app)
+                app.keys = {0x78: False, 0x77: False}
+                key_state = {0x78: 0, 0x77: 0x8000}
+                app.key_state.side_effect = key_state.__getitem__
+                monitor.update({})
+                monitor.reconcile()
+                App.apply_connections(app)
+                App.hotkeys(app)
+                self.assertIsNone(app.coordinator.current)
+                monitor.update({"emulator-5554": "1"})
+                monitor.reconcile()
+                App.apply_connections(app)
+                app.coordinator.poll(DEFAULTS)
+                first = app.coordinator.current
+                App.hotkeys(app)  # F8 held since before the emulator appeared.
+                self.assertFalse(first.gate.enabled)
+                key_state[0x77] = 0
+                App.hotkeys(app)
+                key_state[0x77] = 0x8000
+                App.hotkeys(app)
+                self.assertTrue(first.gate.enabled)
+                first.saved.fish.casts = 4
+                # Both transitions arrive before the UI or resolver get a turn.
+                monitor.update({})
+                self.assertFalse(first.gate.enabled)
+                monitor.update({"emulator-5554": "2"})
+                monitor.reconcile()
+                App.apply_connections(app)
+                self.assertFalse(first.gate.set(True))
+                first.thread.is_alive.return_value = False
+                app.coordinator.poll(DEFAULTS)
+                fresh = app.coordinator.current
+                App.hotkeys(app)
+                self.assertEqual(fresh.starts, 0)
+                self.assertFalse(fresh.gate.enabled)
+                self.assertEqual(fresh.saved.fish.casts, 4)
+                key_state[0x77] = 0
+                App.hotkeys(app)
+                key_state[0x77] = 0x8000
+                App.hotkeys(app)
+                self.assertTrue(fresh.gate.enabled)
+                self.assertFalse(first.gate.enabled)
+                monitor.close()
+                self.assertFalse(fresh.gate.enabled)
+
+    @patch("toolbox.connections.AdbDevice.run", return_value=b"1")
+    @patch("toolbox.connections.AdbDevice.instance_name", return_value="Pixel")
+    def test_ambiguous_start_and_other_devices_never_replace_selected_emulator(self, identity, run):
+        monitor = ConnectionMonitor(sys.executable, "", SimpleQueue())
+        monitor.update({"emulator-5554": "1", "emulator-5556": "2"})
+        monitor.reconcile()
+        self.assertIsNone(monitor.choice)
+        monitor.update({"emulator-5554": "1"})
+        monitor.reconcile()
+        choice = monitor.choice
+        monitor.update({"emulator-5554": "1", "emulator-5556": "2"})
+        monitor.reconcile()
+        self.assertIs(monitor.choice, choice)
+        monitor.update({"emulator-5556": "2"})
+        monitor.reconcile()
+        self.assertIsNone(monitor.choice)
+        self.assertEqual(monitor.serial, "emulator-5554")
+        self.assertTrue(choice.gate.disconnected)
+        identity.assert_called_once()
+
+    @patch("toolbox.connections.AdbDevice.run", side_effect=[b"0", b"1", b"AVD\nOK\n"])
+    def test_retries_boot_without_another_device_list_event(self, run):
+        monitor = ConnectionMonitor(sys.executable, "", SimpleQueue())
+        monitor.update({"emulator-5554": "1"})
+        monitor.reconcile()
+        self.assertIsNone(monitor.choice)
+        monitor.reconcile()
+        self.assertEqual(monitor.choice.instance, "AVD")
 
 class MuMuRecoveryTests(unittest.TestCase):
     @patch("toolbox.mumu.info")
@@ -283,45 +370,38 @@ class MuMuRecoveryTests(unittest.TestCase):
         popen.assert_called_once()
         self.assertEqual(popen.call_args.args[0][1:], ["control", "-v", "2", "launch"])
 
-    def test_retry_after_two_failed_probes_and_verify_id_before_restoring(self):
-        device = Mock(gate=InputGate())
-        device.gate.set(True)
-        device.run.side_effect = [OSError(), OSError(), OSError(), b"device", b"device"]
-        device.verify_instance.side_effect = [OSError("Android is still starting"), None]
-        instance = Mock()
-        recovery = MuMuRecovery(instance, device)
-
-        def wait(_):
-            if device.run.call_count == 1:
-                instance.reopen_if_stopped.assert_not_called()
-            if device.run.call_count == 4:
-                self.assertFalse(recovery.restored.is_set())
-            if device.run.call_count == 5:
-                recovery.stop.set()
-
-        with patch.object(recovery.stop, "wait", side_effect=wait):
-            recovery.run()
-        instance.reopen_if_stopped.assert_called_once_with(device.gate)
-        self.assertTrue(recovery.restored.is_set())
-
-    def test_fishing_restores_preview_without_starting_a_new_run(self):
-        controller = Coordinator(Path("data"), FakeMode)
-        choice = DeviceChoice(sys.executable, "127.0.0.1:16384", "MuMu-id", Mock())
-        controller.select("fish", choice, False)
-        controller.poll(DEFAULTS)
-        old = controller.current
-        old.saved.fish.casts = 4
-        old.thread.is_alive.return_value = False
-        old.recovery = Mock()
-        old.recovery.restored.is_set.return_value = True
-        controller.poll(DEFAULTS)
-        self.assertIsNot(old, controller.current)
-        self.assertEqual(controller.current.saved.fish.casts, 4)
-        self.assertEqual(controller.current.starts, 0)
-        self.assertFalse(controller.current.gate.enabled)
+    @patch("toolbox.connections.AdbDevice.connect_tcp")
+    def test_offline_relaunch_only_while_authorized_and_rate_limited(self, connect):
+        monitor = ConnectionMonitor(sys.executable, "127.0.0.1:16384", SimpleQueue())
+        monitor.mumu = Mock()
+        monitor.update({})
+        monitor.reconcile()
+        monitor.mumu.reopen_if_stopped.assert_not_called()
+        monitor.reopen_gate.set(True)
+        monitor.reconcile()
+        monitor.reconcile()
+        monitor.mumu.reopen_if_stopped.assert_called_once_with(monitor.reopen_gate)
+        monitor.next_reopen = 0
+        monitor.reopen_gate.set(False)
+        monitor.reconcile()
+        self.assertEqual(monitor.mumu.reopen_if_stopped.call_count, 1)
 
 
 class InputSafety(unittest.TestCase):
+    @patch("toolbox.android.subprocess.run")
+    def test_transport_failure_revokes_the_session_before_the_next_list_update(self, run):
+        connection = InputGate()
+        gate = InputGate(connection)
+        gate.set(True)
+        device = AdbDevice(sys.executable, "localhost:16384", gate, transport_id="3")
+        run.side_effect = subprocess.CalledProcessError(1, [], stderr=b"device not found")
+        with self.assertRaises(OSError):
+            device.run("get-state")
+        self.assertEqual(run.call_args.args[0][1:], ["-t", "3", "get-state"])
+        self.assertTrue(connection.disconnected)
+        self.assertFalse(gate.enabled)
+        self.assertFalse(gate.set(True))
+
     @patch("toolbox.android.subprocess.Popen")
     def test_pause_revokes_all_shared_input_methods(self, popen):
         gate = InputGate()

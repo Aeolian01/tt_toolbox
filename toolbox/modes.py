@@ -12,8 +12,8 @@ from hunt.worker import Worker
 from rally.runtime import Runtime as RallyRuntime
 from rally.session import Session as RallySession
 
-from .android import AdbDevice, InputGate, loopback_port
-from .mumu import MuMuInstance, MuMuRecovery
+from .android import AdbDevice, InputGate
+from .connections import DeviceChoice
 
 
 MODES = {"fish": "自动钓鱼", "ruins": "遗迹探险", "rally": "夺金总攻", "hunt": "围猎臭臭"}
@@ -26,18 +26,6 @@ RALLY_LABELS = {
     "rally_failure": "总攻未完成", "rally_failure_wait": "复核总攻失败提示",
 }
 HUNT_LABELS = {"lobby": "围猎大厅", "arena": "围猎场", "reward": "围猎奖励"}
-
-
-@dataclass(frozen=True)
-class DeviceChoice:
-    adb: str
-    serial: str
-    instance: str
-    mumu: MuMuInstance | None = field(default=None, compare=False)
-
-    @property
-    def name(self):
-        return "MuMu" if loopback_port(self.serial) is not None else self.instance
 
 
 @dataclass
@@ -66,11 +54,11 @@ def fishing_config(values, observe):
 
 
 class ModeRuntime:
-    def __init__(self, mode, choice, observe, values, saved, data):
+    def __init__(self, mode, choice: DeviceChoice, observe, values, saved, data):
         self.mode, self.observe = mode, observe
-        self.gate = InputGate()
-        device = AdbDevice(choice.adb, choice.serial, self.gate, instance=choice.instance)
-        self.recovery = MuMuRecovery(choice.mumu, device) if choice.mumu else None
+        self.gate = InputGate(choice.gate)
+        device = AdbDevice(choice.adb, choice.serial, self.gate, instance=choice.instance,
+                           transport_id=choice.transport_id)
         self.last = Status(reason="正在连接模拟器")
         if mode == "fish":
             runtime = AndroidRuntime(device, fishing_config(values, observe), values["video_delay"],
@@ -90,8 +78,6 @@ class ModeRuntime:
         self.runtime = runtime
         self.thread = runtime.thread
         self.thread.start()
-        if self.recovery:
-            self.recovery.thread.start()
 
     def start(self, values):
         runtime = self.runtime
@@ -101,7 +87,8 @@ class ModeRuntime:
             return "正在清零本轮累计，请稍候。"
         if self.status().running:
             return ""
-        self.gate.set(not self.observe)
+        if not self.gate.set(not self.observe):
+            return "模拟器已掉线，请在重连后按 F8。"
         if self.mode == "fish":
             runtime.command("start", (fishing_config(values, self.observe), values["video_delay"]))
         elif self.mode == "ruins":
@@ -123,8 +110,6 @@ class ModeRuntime:
 
     def close(self):
         self.pause()
-        if self.recovery:
-            self.recovery.stop.set()
         if self.mode == "hunt":
             self.runtime.stop.set()
         elif self.mode == "rally":
@@ -222,16 +207,12 @@ class Coordinator:
             if self.retiring.thread.is_alive():
                 return Status(reason="正在停止上一项操作并释放画面连接。")
             self.retiring = None
-        if (self.current and self.mode == "fish" and self.device.mumu
-                and not self.current.thread.is_alive() and self.current.recovery.restored.is_set()):
-            self.current.close()
-            self.current = None
         if self.current is None and self.device is not None:
             saved = self.saved.setdefault(self.device, SavedRuns())
             self.current = self.factory(self.mode, self.device, self.observe,
                                         settings.get(self.mode, {}), saved, self.data)
         if self.current is None:
-            return Status(reason="请选择模拟器，或输入 MuMu 的 ADB 端口后连接。")
+            return Status(reason="连接就绪后将自动显示预览。")
         return self.current.status()
 
     def start(self, values):

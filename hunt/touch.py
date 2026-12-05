@@ -54,7 +54,7 @@ class HeldTouch:
                 if move_only:
                     return False
                 process = subprocess.Popen(
-                    [device.adb, "-s", device.serial, "shell", "-T",
+                    [*device.target, "shell", "-T",
                      f"CLASSPATH={self.remote} app_process /system/bin TataHuntTouch"],
                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     bufsize=0, creationflags=NO_WINDOW)

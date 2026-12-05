@@ -53,7 +53,7 @@ class VideoStream:
                     if self.stop.is_set():
                         break
                     self.process = subprocess.Popen(
-                        [self.device.adb, "-s", self.device.serial, "exec-out", "sh", "-c", script],
+                        [*self.device.target, "exec-out", "sh", "-c", script],
                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
                 with self.process.stdout as output:
                     while not self.stop.is_set() and (chunk := output.read1(65536)):

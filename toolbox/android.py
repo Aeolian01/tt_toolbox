@@ -70,13 +70,14 @@ class AdbUnavailable(OSError):
 
 
 class AdbDevice:
-    def __init__(self, adb, serial, gate=None, *, instance=None):
+    def __init__(self, adb, serial, gate=None, *, instance=None, transport_id=None):
         self.adb = str(Path(adb).resolve())
         if not Path(self.adb).is_file():
             raise ValueError("模拟器连接程序不存在。")
         if not supported_serial(serial):
             raise ValueError("请选择 Android Studio 模拟器，或输入 MuMu 的本机 ADB 端口。")
         self.serial = serial
+        self.target = [self.adb, "-t", transport_id] if transport_id else [self.adb, "-s", serial]
         self.gate = gate
         self.tcp = loopback_port(serial) is not None
         self.instance = instance
@@ -99,16 +100,23 @@ class AdbDevice:
                 raise OSError("MuMu ADB 连不上，请核对模拟器端口。") from exc
 
     def run(self, *args, timeout=3):
-        command = [self.adb, "-s", self.serial, *map(str, args)]
+        # The emulator console selects its port by serial, independently of adbd.
+        target = [self.adb, "-s", self.serial] if args[0] == "emu" else self.target
+        command = [*target, *map(str, args)]
         try:
             return subprocess.run(command, capture_output=True, timeout=timeout,
                                   creationflags=NO_WINDOW, check=True).stdout
         except subprocess.TimeoutExpired as exc:
+            if self.gate:
+                self.gate.disconnect()
             raise AdbUnavailable("模拟器响应超时，已停止操作。") from exc
         except subprocess.CalledProcessError as exc:
             error = (exc.stderr or b"").lower()
-            if b"device offline" in error or b"not found" in error and b"device " in error:
-                if self.tcp:
+            if (b"device offline" in error or b"device unauthorized" in error or b"no devices" in error
+                    or b"not found" in error and (b"device " in error or b"transport" in error)):
+                if self.gate:
+                    self.gate.disconnect()
+                elif self.tcp:
                     try:
                         self.connect_tcp()
                     except OSError:
@@ -161,6 +169,8 @@ class AdbDevice:
         else:
             name = self.avd_name()
         if self.instance is not None and self.instance != name:
+            if self.gate:
+                self.gate.disconnect()
             raise OSError("该 ADB 序列号已对应另一台模拟器，请重新连接。")
         return name
 
@@ -246,7 +256,7 @@ class AdbDevice:
                 return False
             self.run(*args, timeout=timeout)
             return True
-        command = [self.adb, "-s", self.serial, *map(str, args)]
+        command = [*self.target, *map(str, args)]
         with self.gate.lock:
             if not self.gate.enabled or cancelled():
                 return False
@@ -264,10 +274,28 @@ class AdbDevice:
 
 class InputGate:
     """Serialize the permission change and the start of an ADB input command."""
-    def __init__(self):
-        self.lock = threading.Lock()
-        self.enabled = False
+    def __init__(self, connection=None):
+        self.connection = connection
+        self.lock = connection.lock if connection else threading.Lock()
+        self._enabled = False
+        self._disconnected = False
+
+    @property
+    def disconnected(self):
+        return self.connection.disconnected if self.connection else self._disconnected
+
+    @property
+    def enabled(self):
+        return self._enabled and not self.disconnected
 
     def set(self, enabled):
         with self.lock:
-            self.enabled = enabled
+            self._enabled = enabled and not self.disconnected
+            return not self.disconnected
+
+    def disconnect(self):
+        if self.connection:
+            self.connection.disconnect()
+            return
+        with self.lock:
+            self._disconnected = True
