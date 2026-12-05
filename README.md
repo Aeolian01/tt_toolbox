@@ -2,13 +2,18 @@
 
 在 Windows 上用一个窗口连接一台 Android Studio 或 MuMu 模拟器，切换《塔塔冒险队》国服的自动钓鱼、遗迹探险、夺金总攻和围猎臭臭。四个模式共用实时预览、ADB 连接和快捷键。首次打开时默认「仅观察」。
 
-**[下载最新版工具箱（ZIP）](https://github.com/Aeolian01/tt_toolbox/releases/latest/download/tt_toolbox.zip)** · [版本说明与历史下载](https://github.com/Aeolian01/tt_toolbox/releases)
+**[下载 Windows 便携版](https://github.com/Aeolian01/tt_toolbox/releases/latest)** · [版本说明与历史下载](https://github.com/Aeolian01/tt_toolbox/releases)
 
 ## Windows 便携版
 
-1. 在 **Windows 10/11 x64** 下载 Release 附件 **`tt_toolbox.zip`**，右键选择「全部解压」。
-2. 打开解压后的 `tt_toolbox` 文件夹，双击 **`start-toolbox.bat`**。便携包已包含 Python 3.13.17、Tcl/Tk、全部 Python 依赖和 ADB 37.0.3，首次启动也可离线打开窗口。
-3. 启动已安装国服游戏的模拟器。工具箱会持续监听 ADB，目标设备上线并就绪后自动显示预览。首次使用 MuMu 时可按下表指定端口。若提示另一个塔塔助手正在占用模拟器，先关闭旧窗口，再双击启动。使用围猎前按下文安装对应分辨率的校准文件。
+在 **Windows 10/11 x64** 上，从 Release 附件任选一种。两种格式都包含 Python 3.13.17、Tcl/Tk、Python 依赖和 ADB 37.0.3，首次启动也可离线打开窗口。
+
+| 下载文件 | 如何启动 |
+| --- | --- |
+| **`tt_toolbox.exe`** | 双击。首次运行会校验内置 ZIP，将程序解压到 `%LOCALAPPDATA%\TataToolbox\app\<版本号>\` 后启动。以后双击同一个 EXE 即可直接启动。 |
+| **`tt_toolbox.zip`** | 右键选择「全部解压」，打开解压后的 `tt_toolbox` 文件夹，双击 **`start-toolbox.bat`**。 |
+
+启动已安装国服游戏的模拟器。工具箱会持续监听 ADB，目标设备上线并就绪后自动显示预览。首次使用 MuMu 时可按下表指定端口。若提示另一个塔塔助手正在占用模拟器，先关闭旧窗口，再双击启动。使用围猎前按下文安装对应分辨率的校准文件。
 
 遗迹、总攻和围猎使用 Windows 的英文和简体中文 OCR（文字识别）组件。钓鱼打窝时也会用 OCR 读取成功或上限提示。Windows N 版还需要系统的媒体功能包来加载 OpenCV。
 
@@ -74,7 +79,7 @@ S 级宝物按玫红色品级标记识别，紫色为 B 级。当两个阈值会
 
 ## 升级与续跑
 
-关闭旧窗口，把新版 `tt_toolbox.zip` 完整解压到新文件夹，双击新版的 `start-toolbox.bat`。Git 用户可在干净的 `main` 分支执行 `git pull --ff-only`，再运行 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`。工具箱从同一 Windows 账户的 `%LOCALAPPDATA%\TataToolbox\` 读取设置和围猎记录。已有匹配的校准可继续使用。
+关闭旧窗口，双击新版 EXE 即可升级。每个版本使用自己的程序目录。使用 ZIP 时，把新版完整解压到新文件夹，再双击新版的 `start-toolbox.bat`。两种格式共用同一 Windows 账户下 `%LOCALAPPDATA%\TataToolbox\` 中的设置、截图、日志和围猎账本。已有匹配的校准可继续使用。Git 用户可在干净的 `main` 分支执行 `git pull --ff-only`，再运行 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`。
 
 首次启动时，工具箱会尝试从相邻旧助手目录导入设置、围猎校准和账本。以后使用工具箱自己的数据目录。钓鱼、遗迹和总攻的本轮计数保留到工具箱退出。围猎账本写入磁盘，重开后应连接原模拟器，核对记录并按 **F8** 继续。
 
@@ -110,10 +115,14 @@ S 级宝物按玫红色品级标记识别，紫色为 B 级。当两个阈值会
 <details>
 <summary>维护者：构建 Windows 便携包</summary>
 
+在 GitHub 的 **Actions → Windows 便携版发布 → Run workflow** 选择分支并填写版本标签。测试通过后，工作流创建带 `tt_toolbox.exe` 和 `tt_toolbox.zip` 的 Release 草稿。检查附件，再点 **Publish release** 对外发布。
+
 在 Windows x64 上用 Python 3.13 构建。将官方 `python-3.13.17-amd64.zip` 和围猎 r3 校准 ZIP 放在项目目录的上一级，执行下列命令。脚本校验这两个文件，从 Git 的当前提交读取项目文件和依赖版本。可加 `--wheels 目录` 使用本地 wheel 离线构建。[Python 运行包](https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip) · [围猎 r3](https://github.com/Aeolian01/tt_toolbox/releases/download/hunt-calibration-1080x2400/hunt-calibration-1080x2400-r3.zip)
 
 ```powershell
 py -3.13 tools/build_portable.py --runtime ../python-3.13.17-amd64.zip --calibration ../hunt-calibration-1080x2400-r3.zip --output ../tt_toolbox.zip
+py -3.13 tools/build_sfx.py --zip ../tt_toolbox.zip --version v1.0 --output ../tt_toolbox.exe
+py -3.13 tools/verify_portable.py --zip ../tt_toolbox.zip --exe ../tt_toolbox.exe --version v1.0
 ```
 
 </details>

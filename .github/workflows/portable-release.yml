@@ -52,19 +52,20 @@ jobs:
           Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
           gh release download hunt-calibration-1080x2400 --repo $env:GITHUB_REPOSITORY --pattern hunt-calibration-1080x2400-r3.zip --dir $env:RUNNER_TEMP
 
-      - name: 构建便携包
+      - name: 构建便携 ZIP 和自解压 EXE
         run: |
           python tools/build_portable.py --runtime "$env:RUNNER_TEMP/python.zip" --calibration "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip" --output "$env:RUNNER_TEMP/tt_toolbox.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/build_sfx.py --zip "$env:RUNNER_TEMP/tt_toolbox.zip" --version $env:RELEASE_TAG --output "$env:RUNNER_TEMP/tt_toolbox.exe"
 
-      - name: 用便携包内的 Python 运行测试
+      - name: 验证首次解压、重复启动和便携环境
         run: |
-          Expand-Archive -LiteralPath "$env:RUNNER_TEMP/tt_toolbox.zip" -DestinationPath "$env:RUNNER_TEMP/verify"
-          Set-Location -LiteralPath "$env:RUNNER_TEMP/verify/tt_toolbox"
-          .\runtime\python.exe -B -m unittest discover -s tests
+          python tools/verify_portable.py --zip "$env:RUNNER_TEMP/tt_toolbox.zip" --exe "$env:RUNNER_TEMP/tt_toolbox.exe" --version $env:RELEASE_TAG
 
-      - name: 创建草稿并附上 ZIP
+      - name: 创建草稿并附上 EXE 和 ZIP
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $zip = "$env:RUNNER_TEMP/tt_toolbox.zip"
-          gh release create $env:RELEASE_TAG $zip --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --draft --generate-notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
+          $exe = "$env:RUNNER_TEMP/tt_toolbox.exe"
+          gh release create $env:RELEASE_TAG $exe $zip --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --draft --generate-notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
