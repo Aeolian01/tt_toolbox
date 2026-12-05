@@ -95,7 +95,7 @@ S 级宝物按玫红色品级标记识别，紫色为 B 级。当两个阈值会
 | --- | --- |
 | `settings.json`、`hunt/session.json` | 工具设置、围猎账本。升级时保留。 |
 | `captures/` | 点击「保存画面」后生成的预览截图。 |
-| `logs/recognition/{fish,ruins,rally,hunt}/` | 每次持续识别异常保存首张完整画面，每个模式保留最近 40 张。PNG 的 `reason` 和 `captured` 字段记录原因和时间。正常等待与预算用尽不触发异常截图。 |
+| `logs/recognition/{fish,ruins,rally,hunt}/` | 每次持续识别异常保存首张完整画面，每个模式保留最近 40 张。PNG 的 `reason` 和 `captured` 字段记录原因和时间。正常等待与预算用尽不触发异常截图。围猎显示「等待识别萨满状态」时只复核画面，不自动保存截图。 |
 | `logs/rally.jsonl` | 按时间或匿名场次编号查看总攻申请回显、跳过原因和连接变化。 |
 | `logs/hunt.jsonl`、`logs/hunt-exits/` | 围猎预算、预留、退场与大厅结算。200 倍退场截图保留最近 40 张。余额复读裁图在 `logs/recognition/hunt-balance.png`。 |
 

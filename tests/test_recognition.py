@@ -389,6 +389,27 @@ class RecognitionTests(unittest.TestCase):
             self.assertNotIn("截图", messages[-1])
             device.tap.assert_not_called()
 
+    def test_hunt_rechecks_shaman_without_saving_or_reporting_a_capture(self):
+        session = HuntSession("device", room=200)
+        scene = HuntScene("arena", 200, coins=99999, locks=5, shaman=None)
+        action, shaman = session.decision(scene)
+        self.assertIsNone(action)
+        _, inventory = session.decision(HuntScene("arena", 200, coins=99999, locks=None))
+        pixels = np.zeros((8, 6, 3), np.uint8)
+        watch = RecognitionWatch()
+        with TemporaryDirectory() as folder:
+            watch.sample_dir = Path(folder)
+            self.assertFalse(watch.observe(shaman, 100, pixels))
+            self.assertTrue(watch.probe(108))
+            self.assertIn("30 秒", watch.observe(shaman, 130, pixels))
+            self.assertEqual(list(watch.sample_dir.iterdir()), [])
+            self.assertIn("截图已保存", watch.observe(inventory, 131, pixels))
+            name = self.check_capture(watch.sample_dir, pixels, "等待读取锁定库存")
+            hint = watch.observe(shaman, 132, pixels)
+            self.assertIn("等待识别萨满状态", hint)
+            self.assertNotIn("截图", hint)
+            self.assertEqual([file.name for file in watch.sample_dir.iterdir()], [name])
+
     def test_hunt_distinguishes_unreadable_fields_from_budget_and_spawn_waits(self):
         session = HuntSession("device", room=200)
         for scene, blocked in (

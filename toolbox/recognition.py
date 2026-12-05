@@ -13,9 +13,10 @@ from .local import write_bytes
 class RecognitionWait(str):
     """A decision blocked on visual evidence, displayed as its normal status text."""
 
-    def __new__(cls, reason, *, frame=None):
+    def __new__(cls, reason, *, frame=None, save_sample=True):
         wait = super().__new__(cls, reason)
         wait.frame = frame
+        wait.save_sample = save_sample
         return wait
 
 
@@ -66,8 +67,12 @@ class RecognitionWatch:
         elapsed = now - self.since
         if confirming and elapsed < self.RETRY_AFTER:
             return ""
-        if isinstance(issue, RecognitionWait) and issue.frame is not None:
-            frame = issue.frame
+        if isinstance(issue, RecognitionWait):
+            if not issue.save_sample:
+                frame = None
+                self.sample_note = None
+            elif issue.frame is not None:
+                frame = issue.frame
         if frame is not None and self.sample_note is None and self.sample_dir is not None:
             try:
                 if self.foreground is not None and not self.foreground():

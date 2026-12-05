@@ -419,7 +419,7 @@ class Session:
                 return "exit", "锁定已耗尽且效果结束，回 1 倍场补充"
             if not scene.shaman:
                 if scene.shaman is None:
-                    return None, RecognitionWait("等待识别萨满状态")
+                    return None, RecognitionWait("等待识别萨满状态", save_sample=False)
                 return None, "等待确认萨满出现"
             if scene.lock_active is not False:
                 reason = "等待核对现有锁定状态"
