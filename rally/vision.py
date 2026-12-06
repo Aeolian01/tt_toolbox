@@ -12,6 +12,7 @@ import numpy as np
 
 from toolbox.navigation import home_gold
 from toolbox.ocr import line_options, read_texts, text_options
+from toolbox.rewards import grouped_reward_target, has_gacha_results, reward_button_boxes, reward_row
 
 
 SCREEN_SIZE = (432, 960)
@@ -242,6 +243,8 @@ class Detector:
 
     def read(self, frame, *, pending_list_key=None):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        if rewards := self.grouped_rewards(frame):
+            return rewards
         if failure := self.rally_failure(frame, gray):
             return failure
         result = self.battle_result(frame, gray)
@@ -265,6 +268,15 @@ class Detector:
         if gold := home_gold(gray, self.templates["home-play"], self.templates["home-gold"]):
             return Scene("home", action_point=gold)
         return Scene("unknown")
+
+    def grouped_rewards(self, frame):
+        row, hsv, green = reward_row(frame)
+        buttons = reward_button_boxes(green)
+        if buttons and has_gacha_results(frame):
+            paired, point = grouped_reward_target(self.ocr, row, hsv, green, buttons)
+            if paired:
+                return Scene("grouped_rewards", action_point=point)
+        return None
 
     def detail_anchors(self, gray):
         back = self.anchor(gray, "detail-back", .86)

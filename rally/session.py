@@ -42,7 +42,7 @@ class Action:
                 and (self.list_buttons is None or self.list_buttons == (scene.invites, scene.uncertain))
                 and (self.kind != "apply" or scene.allows_detail(self.detail_key, retry=self.retry)
                      and scene.confirms_participate_at(self.point))
-                and (self.kind not in {"open_gold", "open_chat"} or self.point == scene.action_point)
+                and (self.kind not in {"open_gold", "open_chat", "open_all"} or self.point == scene.action_point)
                 and (self.kind != "switch_faction" or self.point == scene.faction_channel)
                 and (self.kind != "scroll_channels" or scene.faction_channel is None)
                 and (self.kind not in {"back", "close_list", "uncover_result"} or self.point == scene.close)
@@ -62,6 +62,7 @@ class Session:
         self.result_since = None
         self.result_sent_at = None
         self.result_back_at = None
+        self.rewards_opened = False
         self.reset_list_scan()
         self.reset_channel_scan()
 
@@ -90,10 +91,14 @@ class Session:
         self.result_since = None
         self.result_sent_at = None
         self.result_back_at = None
+        self.rewards_opened = False
         self.reset_list_scan()
         self.reset_channel_scan()
 
     def record(self, action, now):
+        if action.kind == "open_all":
+            self.rewards_opened = True
+            return
         if action.kind == "dismiss_result":
             self.result_sent_at = now
             return
@@ -156,9 +161,17 @@ class Session:
     def step(self, scene, now, log=no_log):
         self.observe_detail(scene, log)
         state = scene.kind
-        if state in RESULT_DIALOGS or state in {"result_wait", "result_covered", "rally_failure_wait"}:
+        if state in RESULT_DIALOGS or state in {
+            "grouped_rewards", "result_wait", "result_covered", "rally_failure_wait",
+        }:
             if self.result_since is None:
                 self.result_since = now
+            if state == "grouped_rewards":
+                if self.rewards_opened:
+                    return None, "已点开启全部，等待奖励弹窗关闭。"
+                if scene.action_point is None:
+                    return None, RecognitionWait("正在核对扭蛋奖励按钮。")
+                return Action("open_all", state, scene.action_point), "开启全部扭蛋奖励。"
             if state == "result_covered":
                 if scene.close is not None and (
                     self.result_back_at is None or now - self.result_back_at >= RESULT_RETRY_DELAY
@@ -166,6 +179,7 @@ class Session:
                     return Action("uncover_result", state, scene.close), "关闭遮挡结算的总攻详情。"
                 return None, "等待总攻详情关闭。"
             if state in RESULT_DIALOGS and scene.close is not None:
+                self.rewards_opened = False
                 if self.result_sent_at is None:
                     message = "关闭总攻未完成提示。" if state == "rally_failure" else "关闭总攻战斗结果。"
                     return Action("dismiss_result", state, scene.close), message
@@ -184,6 +198,7 @@ class Session:
             self.result_since = None
             self.result_sent_at = None
             self.result_back_at = None
+            self.rewards_opened = False
         self.skipped = {key: expiry for key, expiry in self.skipped.items() if expiry > now}
         if self.pending is not None:
             pending = self.pending

@@ -172,6 +172,8 @@ class Runtime:
                 self.log("申请", 场次=target, 页面=action.source, 结果="已发送，等待游戏确认")
             elif action.kind == "uncover_result":
                 self.log("结算弹窗", 状态="已点详情返回，等待显示确定按钮")
+            elif action.kind == "open_all":
+                self.log("扭蛋奖励", 状态="已点开启全部，等待关闭")
             elif action.kind == "dismiss_result":
                 if action.source == "rally_failure":
                     self.log("总攻失败弹窗", 标题="总攻未完成", 状态="已点确定，等待关闭")
@@ -219,7 +221,8 @@ class Runtime:
                     previous = None
                     message = recovery
                 elif popup := self.game.startup_popup(frame, size, now, can_navigate,
-                                                      in_activity=scene.kind not in {"unknown", "home"}):
+                                                      in_activity=scene.kind not in {"unknown", "home"},
+                                                      handled_by_activity=scene.kind == "grouped_rewards"):
                     previous = None
                     self.watch.reset()
                     message = popup

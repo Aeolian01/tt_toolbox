@@ -405,6 +405,29 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
         self.ocr.read_lines.assert_called_once()
 
+    def test_grouped_rewards_take_priority_and_require_both_button_labels(self):
+        self.place("result-title", 129, 165)
+        self.place("result-rank", 28, 463)
+        for center in ((216, 203), (90, 353), (340, 353), (115, 550), (315, 550)):
+            cv2.circle(self.frame, center, 45, (230, 190, 175), -1)
+        self.frame[851:901, 21:207] = (49, 216, 136)
+        self.frame[851:901, 225:411] = (33, 217, 255)
+        group = [("再开一组", (45, 12, 142, 37))]
+        open_all = [("开启全部", (45, 12, 142, 37))]
+        self.ocr.read_lines.return_value = [group, [], open_all, []]
+        scene = self.detector.read(self.frame)
+        action, _ = Session().step(scene, 1)
+        self.assertEqual((action.source, action.kind, action.point), ("grouped_rewards", "open_all", (318, 876)))
+        self.assertTrue(action.valid_for(scene))
+        for labels in ([[], [], open_all, []], [group, [], group, []]):
+            self.ocr.read_lines.return_value = labels
+            changed = self.detector.read(self.frame)
+            self.assertFalse(action.valid_for(changed))
+            self.assertIsNone(Session().step(changed, 1)[0])
+        self.frame[:700] = 0
+        self.ocr.read_lines.return_value = [group, [], open_all, []]
+        self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
+
     def test_one_read_can_locate_confirm_after_an_ambiguous_read(self):
         self.place("result-title", 129, 165)
         self.place("result-rank", 28, 463)
@@ -732,6 +755,26 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.run.step(MAP, 3)[0].kind, "open_chat")
         self.assertEqual(self.run.step(result, 4)[0].kind, "dismiss_result")
         self.assertEqual(self.run.count, 0)
+
+    def test_open_all_runs_once_per_reward_sheet_and_preserves_the_pending_application(self):
+        row = Invite("list:row", (336, 420), True)
+        select = Action("select", "list", row.point, row)
+        self.run.record(select, 1)
+        result = Scene("battle_result", close=(216, 735))
+        confirm, _ = self.run.step(result, 2)
+        self.run.record(confirm, 2)
+        rewards = Scene("grouped_rewards", action_point=(318, 876))
+        action, _ = self.run.step(rewards, 3)
+        self.assertFalse(action.valid_for(result))
+        self.assertFalse(action.valid_for(Scene("grouped_rewards", action_point=(318, 850))))
+        self.run.record(action, 3)
+        self.run.step(Scene("unknown"), 4)
+        self.assertIsNone(self.run.step(rewards, 20)[0])
+        self.assertIs(self.run.pending, select)
+        self.assertEqual(self.run.count, 0)
+        self.run.step(Scene("list", applied=frozenset({row.key}), close=(216, 936)), 21)
+        self.assertEqual(self.run.count, 1)
+        self.assertEqual(self.run.step(rewards, 22)[0], action)
 
     def test_overlapping_result_is_revealed_then_dismissed_with_application_still_pending(self):
         row = Invite("list:row", (336, 420), True)
