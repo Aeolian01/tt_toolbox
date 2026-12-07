@@ -23,6 +23,7 @@ RALLY_LABELS = {
     "detail": "总攻详情", "applied": "已申请", "unknown": "未识别画面",
     "battle_result": "总攻完成", "result_wait": "复核总攻结果",
     "grouped_rewards": "夺金扭蛋奖励",
+    "daily_report": "昨日战报",
     "result_covered": "总攻详情遮挡结算",
     "rally_failure": "总攻未完成", "rally_failure_wait": "复核总攻失败提示",
 }

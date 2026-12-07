@@ -10,7 +10,7 @@ import unicodedata
 import cv2
 import numpy as np
 
-from toolbox.navigation import home_gold
+from toolbox.navigation import home_gold, locate
 from toolbox.ocr import line_options, read_texts, text_options
 from toolbox.rewards import grouped_reward_target, has_gacha_results, reward_button_boxes, reward_row
 
@@ -41,7 +41,11 @@ RESULT_ANCHORS = {
 }
 RESULT_SCALES = ((.88, .88), (.94, .94), (1, 1), (1.06, 1.06), (1.12, 1.12),
                  (1, .94), (1, 1.06))
-RESULT_DIALOGS = frozenset(("battle_result", "rally_failure"))
+RESULT_TARGETS = {
+    "battle_result": "总攻结算的确定按钮",
+    "rally_failure": "总攻未完成提示的确定按钮",
+    "daily_report": "昨日战报下方的空白处",
+}
 ANCHORS = {
     "map-battle": (12, 716, 262, 950),
     "map-chat": (238, 642, 432, 900),
@@ -119,7 +123,7 @@ class Scene:
                                     and self.confirms_result_at(previous.close))
 
     def confirms_result_at(self, point):
-        return self.kind in RESULT_DIALOGS and (
+        return self.kind in RESULT_TARGETS and (
             point_in_box(point, self.confirm_text) if self.confirm_text else self.close == point)
 
 
@@ -207,7 +211,8 @@ def button_text_shape(button):
 class Detector:
     def __init__(self, ocr):
         self.ocr = ocr
-        names = (*ANCHORS, *LIST_ANCHORS, *RESULT_ANCHORS, "chat-rally", "home-play", "home-gold")
+        names = (*ANCHORS, *LIST_ANCHORS, *RESULT_ANCHORS, "chat-rally", "home-play", "home-gold",
+                 "daily-report-title", "daily-report-continue")
         self.templates = {
             name: cv2.imdecode(np.frombuffer((ASSETS / f"{name}.png").read_bytes(), np.uint8),
                                cv2.IMREAD_GRAYSCALE)
@@ -243,6 +248,8 @@ class Detector:
 
     def read(self, frame, *, pending_list_key=None):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        if report := self.daily_report(gray):
+            return report
         if rewards := self.grouped_rewards(frame):
             return rewards
         if failure := self.rally_failure(frame, gray):
@@ -268,6 +275,19 @@ class Detector:
         if gold := home_gold(gray, self.templates["home-play"], self.templates["home-gold"]):
             return Scene("home", action_point=gold)
         return Scene("unknown")
+
+    def daily_report(self, gray):
+        title = locate(gray, self.templates["daily-report-title"], (65, 70, 367, 275), .87, lit=True)
+        if title is None:
+            return None
+        prompt = self.templates["daily-report-continue"]
+        hint = locate(gray, prompt, (95, 815, 337, 945), .86)
+        if hint is not None and abs(hint[0] - title[0]) <= 24:
+            # The dark space beside the hint is outside the report and its page controls.
+            x, y = hint[0] - prompt.shape[1] // 2 - 16, hint[1] + 14
+            if gray[y-5:y+6, x-6:x+7].max() < 65:
+                return Scene("daily_report", close=(x, y))
+        return Scene("daily_report")
 
     def grouped_rewards(self, frame):
         row, hsv, green = reward_row(frame)

@@ -405,6 +405,28 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
         self.ocr.read_lines.assert_called_once()
 
+    def test_daily_report_requires_lit_title_continue_hint_and_clear_tap_area(self):
+        self.place("daily-report-continue", 164, 894)
+        self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
+        self.place("daily-report-title", 113, 137)
+        report = self.detector.read(self.frame)
+        self.assertEqual(report, Scene("daily_report", close=(148, 916)))
+        action, _ = Session().step(report, 1)
+        self.assertTrue(action.valid_for(report))
+
+        self.frame[911:922, 142:155] = 220
+        self.assertFalse(action.valid_for(self.detector.read(self.frame)))
+        self.frame[890:] = 0
+        waiting = self.detector.read(self.frame)
+        self.assertEqual(waiting, Scene("daily_report"))
+        self.assertIsNone(Session().step(waiting, 2)[0])
+        self.place("daily-report-continue", 172, 882)
+        moved = self.detector.read(self.frame)
+        self.assertEqual(moved.close, (156, 904))
+        self.assertFalse(action.valid_for(moved))
+        self.frame[130:200] //= 3
+        self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
+
     def test_grouped_rewards_take_priority_and_require_both_button_labels(self):
         self.place("result-title", 129, 165)
         self.place("result-rank", 28, 463)

@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 
 from toolbox.recognition import RecognitionWait
 from .diagnostics import no_log
-from .vision import DETAILS, RESULT_DIALOGS, DetailKey, Invite, Scene
+from .vision import DETAILS, RESULT_TARGETS, DetailKey, Invite, Scene
 
 NAVIGATION_DESTINATIONS = {
     "open_gold": {"map", "chat", "chat_channels"}, "open_chat": {"chat", "chat_channels"},
@@ -161,7 +161,7 @@ class Session:
     def step(self, scene, now, log=no_log):
         self.observe_detail(scene, log)
         state = scene.kind
-        if state in RESULT_DIALOGS or state in {
+        if state in RESULT_TARGETS or state in {
             "grouped_rewards", "result_wait", "result_covered", "rally_failure_wait",
         }:
             if self.result_since is None:
@@ -178,13 +178,15 @@ class Session:
                 ):
                     return Action("uncover_result", state, scene.close), "关闭遮挡结算的总攻详情。"
                 return None, "等待总攻详情关闭。"
-            if state in RESULT_DIALOGS and scene.close is not None:
+            if state in RESULT_TARGETS:
+                target = RESULT_TARGETS[state]
+                if scene.close is None:
+                    return None, RecognitionWait(f"正在核对{target}。")
                 self.rewards_opened = False
-                if self.result_sent_at is None:
-                    message = "关闭总攻未完成提示。" if state == "rally_failure" else "关闭总攻战斗结果。"
-                    return Action("dismiss_result", state, scene.close), message
-                if now - self.result_sent_at >= RESULT_RETRY_DELAY:
-                    return Action("dismiss_result", state, scene.close, retry=True), "重新核对并关闭总攻结果。"
+                retry = self.result_sent_at is not None
+                if retry and now - self.result_sent_at < RESULT_RETRY_DELAY:
+                    return None, f"等待弹窗关闭，已点{target}。"
+                return Action("dismiss_result", state, scene.close, retry=retry), f"点击{target}。"
             if self.result_sent_at is not None:
                 return None, "已点确定，等待总攻结果关闭。"
             return None, RecognitionWait("正在复核总攻结果和确定按钮。")

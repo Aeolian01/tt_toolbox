@@ -177,6 +177,8 @@ class Runtime:
             elif action.kind == "dismiss_result":
                 if action.source == "rally_failure":
                     self.log("总攻失败弹窗", 标题="总攻未完成", 状态="已点确定，等待关闭")
+                elif action.source == "daily_report":
+                    self.log("昨日战报", 状态="已点空白处，等待关闭")
                 else:
                     self.log("结算弹窗", 状态="已点确定，等待关闭")
         elif target is not None:
@@ -222,7 +224,7 @@ class Runtime:
                     message = recovery
                 elif popup := self.game.startup_popup(frame, size, now, can_navigate,
                                                       in_activity=scene.kind not in {"unknown", "home"},
-                                                      handled_by_activity=scene.kind == "grouped_rewards"):
+                                                      handled_by_activity=scene.kind in {"grouped_rewards", "daily_report"}):
                     previous = None
                     self.watch.reset()
                     message = popup
