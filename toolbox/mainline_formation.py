@@ -50,6 +50,12 @@ class RosterChanged(UnrecognizedUnits):
     """A live card contradicts the roster used to select this lineup."""
 
 
+class DragNotApplied(FormationError):
+    def __init__(self, message, frame, scene):
+        super().__init__(message)
+        self.frame, self.scene = frame, scene
+
+
 @dataclass
 class RosterPage:
     strips: tuple[np.ndarray, ...]
@@ -433,18 +439,20 @@ class Editor:
         if self.roster.first is not None and not same_rack(self.roster.first, frame):
             self.roster.reset()
             raise FormationError("布阵首屏与核对阵容时不同，请重新核对塔塔列表。")
-        for page in range(PAGES):
-            frame = self.place_visible(frame, sprites, remaining, verified, omitted, page=page)
+        for sweep in range(2):
+            if sweep:
+                frame = self.first_page(frame, for_placement=True)
+            for page in range(PAGES):
+                frame = self.place_visible(frame, sprites, remaining, verified, omitted, page=page)
+                if not remaining:
+                    break
+                fresh = self.scroll(RIGHT)
+                if same_rack(frame, fresh):
+                    frame = fresh
+                    break
+                frame = fresh
             if not remaining:
                 break
-            fresh = self.scroll(RIGHT)
-            if same_rack(frame, fresh):
-                frame = fresh
-                break
-            frame = fresh
-        if remaining:
-            frame = self.first_page(frame, for_placement=True)
-            frame = self.place_visible(frame, sprites, remaining, verified, omitted)
         if remaining:
             if self.reused_roster:
                 self.roster.reset()
@@ -501,8 +509,6 @@ class Editor:
         viewport = self.roster.pages[page] if page is not None and page < len(self.roster.pages) else None
         # A fresh match can find a previously missing unit in a short lineup.
         cached = None if self.reused_roster and omitted else viewport
-        same_page = cached is not None and all(
-            patch_delta(saved, fresh) < 6 for saved, fresh in zip(cached.strips, rack_strips(frame), strict=True))
         while remaining:
             cards = {}
             if cached is not None:
@@ -511,8 +517,10 @@ class Editor:
                     card, patch = cached.cards[family]
                     if np.array_equal(patch, card_patch(frame, card.point)):
                         cards[family] = Card(family, card.point, False)
-                if (not targets and same_page and remaining.keys() <=
-                        {family for viewport in self.roster.pages for family in viewport.cards}):
+                if (not targets and remaining.keys() <=
+                        {family for viewport in self.roster.pages for family in viewport.cards}
+                        and all(patch_delta(saved, fresh) < 6 for saved, fresh in
+                                zip(cached.strips, rack_strips(frame), strict=True))):
                     break
             if not cards:
                 cards = self.portraits.cards(frame, sprites, self.io.native_frame)
@@ -533,9 +541,34 @@ class Editor:
         return frame
 
     def place(self, frame, card, cell, count, sprites):
+        try:
+            return self.drag_card(frame, card, cell, count, sprites)
+        except DragNotApplied as exc:
+            self.io.report(exc.frame, exc.scene, "上阵人数和目标格未变化，正在重新定位卡片并补拖一次。")
+            frame, card = self.relocate_card(exc.frame, card.family, sprites)
+            return self.drag_card(frame, card, cell, count, sprites, lift=True)
+
+    def relocate_card(self, frame, family, sprites):
+        card = self.portraits.cards(frame, sprites, self.io.native_frame).get(family)
+        if card is not None and not card.selected:
+            return frame, card
+        frame = self.first_page(frame, for_placement=True)
+        for _ in range(PAGES):
+            card = self.portraits.cards(frame, sprites, self.io.native_frame).get(family)
+            if card is not None and not card.selected:
+                return frame, card
+            fresh = self.scroll(RIGHT)
+            if same_rack(frame, fresh):
+                break
+            frame = fresh
+        raise UnrecognizedUnits({family})
+
+    def drag_card(self, frame, card, cell, count, sprites, *, lift=False):
         target = BOARD_POINTS[cell]
         before = board_patch(frame, cell)
         portrait = card_patch(frame, card.point)
+        unchanged = 0
+        last_frame = last_scene = None
 
         def guard(fresh, scene):
             return (not card.selected and not card_selected(fresh, card.point) and scene.count == count
@@ -543,6 +576,10 @@ class Editor:
                     and patch_delta(before, board_patch(fresh, cell)) < 12)
 
         def deployed(fresh, scene):
+            nonlocal unchanged, last_frame, last_scene
+            last_frame, last_scene = fresh, scene
+            if scene.count == count and patch_delta(before, board_patch(fresh, cell)) < 12:
+                unchanged += 1
             if scene.count != count + 1 or cell not in changed_cells(frame, fresh):
                 return False
             if card_selected(fresh, card.point):
@@ -551,13 +588,21 @@ class Editor:
             match = self.portraits.identify(board_portrait(fresh, self.io.native_frame, cell), sprites)
             return match is not None and match[0] == card.family
 
-        self.io.swipe(card.point, target, guard=guard)
+        drag = self.io.lift_drag if lift else self.io.swipe
+        drag(card.point, target, guard=guard)
         samples = []
         # Record another animation frame before any subsequent board input.
         message = f"拖动后未确认第 {cell // 5 + 1} 行第 {cell % 5 + 1} 列（预期上阵 {count + 1}/15）。"
-        for _ in range(2):
-            fresh, _ = self.read_confirmed(deployed, message)
-            samples.append(board_patch(fresh, cell).copy())
+        try:
+            for _ in range(2):
+                fresh, _ = self.read_confirmed(deployed, message)
+                samples.append(board_patch(fresh, cell).copy())
+        except FormationError as exc:
+            if not lift and not samples and unchanged == RECOGNITION_ATTEMPTS:
+                raise DragNotApplied(message, last_frame, last_scene) from exc
+            if lift and unchanged == RECOGNITION_ATTEMPTS:
+                raise FormationError(f"补拖一次后仍未上阵。{message}") from exc
+            raise
         return fresh, samples
 
     @staticmethod

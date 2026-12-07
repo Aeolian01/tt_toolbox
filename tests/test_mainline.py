@@ -530,6 +530,33 @@ class ReplayTests(unittest.TestCase):
                     operator.swipe((120, 700), (220, 420), guard=lambda frame, scene: True)
                 self.assertFalse(runtime.live(epoch))
 
+    def test_lift_drag_moves_up_before_crossing_to_the_target(self):
+        self.worker.send = Runtime.send.__get__(self.worker)
+        self.worker.size = SIZE
+        self.worker.touch = Mock()
+        self.worker.capture = Mock(return_value=(self.frame, PREP))
+        with patch.object(self.worker.stop, "wait", return_value=False):
+            self.assertTrue(self.worker.send(self.worker.epoch, (355, 784),
+                                            lambda frame, scene: scene == PREP, (102, 579), lift=True))
+        self.assertEqual([call.args[0] for call in self.worker.touch.aim.call_args_list],
+                         [(355, 784), (355, 759), (355, 625), (102, 579)])
+        self.worker.touch.release.assert_called_once_with(wait=True)
+        self.device.swipe.assert_not_called()
+
+        def pause_on_pickup(point, cancelled, *, move_only=False):
+            if move_only:
+                self.worker.pause()
+            return True
+
+        self.worker.touch.reset_mock()
+        self.worker.touch.aim.side_effect = pause_on_pickup
+        with patch.object(self.worker.stop, "wait", return_value=False):
+            self.assertFalse(self.worker.send(self.worker.epoch, (355, 784),
+                                             lambda frame, scene: scene == PREP, (102, 579), lift=True))
+        self.assertEqual([call.args[0] for call in self.worker.touch.aim.call_args_list],
+                         [(355, 784), (355, 759)])
+        self.worker.touch.release.assert_called_once_with(wait=True)
+
     def test_bulk_clear_rechecks_the_right_button_and_deployed_count(self):
         self.worker.detector = Detector(Mock())
         frame = read_image(ASSETS / "mainline-formation.jpg")
@@ -1117,6 +1144,36 @@ class FormationTests(unittest.TestCase):
         with self.assertRaisesRegex(FormationError, "第 2 行第 4 列"):
             editor.place(before, card, cell, 6, sprites)
         io.swipe.assert_called_once()
+        io.lift_drag.assert_not_called()
+
+    @patch("toolbox.mainline_formation.card_selected", return_value=False)
+    def test_unapplied_drag_relocates_the_card_and_tries_once_with_a_lift(self, selected):
+        before = np.zeros((960, 432, 3), np.uint8)
+        moved = before.copy()
+        moved[667:825] = 45
+        placed = moved.copy()
+        cell = 20
+        board_patch(placed, cell)[:] = 180
+        io = Mock(native_frame=placed)
+        portraits = Mock()
+        editor = Editor(io, portraits)
+        old_card = Card("taptail", (355, 784), False)
+        new_card = Card("taptail", (212, 784), False)
+        expected = replace(PREP, count=8, full=False)
+        stopped = replace(expected, count=7)
+        io.read.side_effect = [(moved, stopped)] * RECOGNITION_ATTEMPTS + [(placed, expected)] * 2
+        portraits.cards.side_effect = ({}, {"taptail": new_card})
+        portraits.identify.return_value = ("taptail", 30)
+        editor.first_page = Mock(return_value=moved)
+
+        fresh, _ = editor.place(before, old_card, cell, 7, {"taptail": "taptail"})
+        self.assertIs(fresh, placed)
+        io.swipe.assert_called_once()
+        io.lift_drag.assert_called_once()
+        self.assertEqual(io.lift_drag.call_args.args, (new_card.point, BOARD_POINTS[cell]))
+        self.assertFalse(io.lift_drag.call_args.kwargs["guard"](placed, expected))
+        self.assertTrue(io.lift_drag.call_args.kwargs["guard"](moved, stopped))
+        io.clear.assert_not_called()
 
     def test_scan_requires_all_filter_and_known_count_before_clearing(self):
         for all_selected, count in ((False, 15), (True, None)):

@@ -6,6 +6,8 @@ import time
 
 import cv2
 
+from hunt.touch import HeldTouch
+
 from .android import AdbUnavailable, PACKAGE
 from .game import GameRecovery, WAIT_FOR_GAME
 from .mainline_formation import (RECOGNITION_ATTEMPTS, Editor, FormationError, Portraits, RosterCache, RosterChanged,
@@ -109,11 +111,11 @@ class BoardInput:
         runtime.publish(frame, scene, runtime.message)
         return frame, scene
 
-    def send(self, point, guard, end=None):
+    def send(self, point, guard, end=None, *, lift=False):
         def recheck(frame, scene):
             return scene.kind == "formation" and scene.stage == self.stage and guard(frame, scene)
 
-        if not self.runtime.send(self.epoch, point, recheck, end):
+        if not self.runtime.send(self.epoch, point, recheck, end, lift=lift):
             if not self.runtime.live(self.epoch):
                 raise Cancelled
             raise FormationError("操作前多次识别仍未通过，换阵已暂停。")
@@ -121,6 +123,9 @@ class BoardInput:
 
     def swipe(self, start, end, *, guard):
         self.send(start, guard, end)
+
+    def lift_drag(self, start, end, *, guard):
+        self.send(start, guard, end, lift=True)
 
     def report(self, frame, scene, message):
         self.runtime.publish(frame, scene, message)
@@ -174,6 +179,7 @@ class Runtime:
         self.lane_cache = {}
         self.portraits = Portraits(cache_dir)
         self.roster = RosterCache()
+        self.touch = HeldTouch(device)
         self.verified_board = None
         self.detector = None
         self.native_frame = None
@@ -247,7 +253,7 @@ class Runtime:
                 self.retry_recognition(frame, scene)
         return None
 
-    def send(self, epoch, point, check, end=None):
+    def send(self, epoch, point, check, end=None, *, lift=False):
         def guard():
             return self.confirm_frame(epoch, check) is not None and self.live(epoch) and self.device.foreground()
 
@@ -259,7 +265,26 @@ class Runtime:
 
         if end is None:
             return self.device.tap(native(point), cancelled, guard)
+        if lift:
+            if not guard():
+                return False
+            return self.lift_drag(native(point), native((point[0], point[1] - 25)),
+                                  native((point[0], 625)), native(end), cancelled)
         return self.device.swipe(native(point), native(end), cancelled, guard)
+
+    def lift_drag(self, start, pickup, above_rack, end, cancelled):
+        try:
+            if not self.touch.aim(start, cancelled):
+                return False
+            for point in (pickup, above_rack, end):
+                if self.stop.wait(.1) or cancelled() or not self.device.foreground():
+                    return False
+                if not self.touch.aim(point, cancelled, move_only=True):
+                    return False
+            self.stop.wait(.1)
+            return True
+        finally:
+            self.touch.release(wait=True)
 
     def click(self, epoch, frame, scene, transition, *, verify=None):
         board_unconfirmed = False
