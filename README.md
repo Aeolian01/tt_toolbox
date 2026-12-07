@@ -6,14 +6,15 @@
 
 ## Windows 便携版
 
-以下说明适用于已通过安全复核的版本。在 **Windows 10/11 x64** 上，两种格式都包含 Python 3.13.17、Tcl/Tk、Python 依赖和 ADB 37.0.3，首次启动也可离线打开窗口。
+以下说明适用于已通过安全复核的版本。在 **Windows 10/11 x64** 上，三个下载包均包含 Python 3.13.17、Tcl/Tk、Python 依赖和 ADB 37.0.3，首次启动也可离线打开窗口。
 
 | 下载文件 | 如何启动 |
 | --- | --- |
+| **`tt_toolbox.7z`** | 下载体积最小。用 7-Zip 完整解压，打开 `tt_toolbox` 文件夹，双击 **`start-toolbox.bat`**。 |
 | **`tt_toolbox-exe.zip`** | 右键选择「全部解压」，双击其中的 `tt_toolbox.exe`。首次运行会校验内置 ZIP，将程序解压到 `%LOCALAPPDATA%\TataToolbox\app\<版本号>\` 后启动。以后双击同一个 EXE 即可直接启动。 |
 | **`tt_toolbox.zip`** | 右键选择「全部解压」，打开解压后的 `tt_toolbox` 文件夹，双击 **`start-toolbox.bat`**。 |
 
-启动已安装国服游戏的模拟器。工具箱会持续监听 ADB，目标设备上线并就绪后自动显示预览。首次使用 MuMu 时可按下表指定端口。若提示另一个塔塔助手正在占用模拟器，先关闭旧窗口，再双击启动。新版 ZIP 和 EXE 均内置 1080×2400 的围猎 r3 校准，首次打开即可离线安装。
+启动已安装国服游戏的模拟器。工具箱会持续监听 ADB，目标设备上线并就绪后自动显示预览。首次使用 MuMu 时可按下表指定端口。若提示另一个塔塔助手正在占用模拟器，先关闭旧窗口，再双击启动。三个下载包均内置 1080×2400 的围猎 r3 校准，首次打开即可离线安装。
 
 遗迹、总攻、围猎和主线使用 Windows 的英文和简体中文 OCR（文字识别）组件。钓鱼打窝时也会用 OCR 读取成功或上限提示。Windows N 版还需要系统的媒体功能包来加载 OpenCV。
 
@@ -84,12 +85,12 @@ S 级宝物按玫红色品级标记识别，紫色为 B 级。当两个阈值会
 2. 首领关首战先用 Critter Formations 明确覆盖本关的阵容，备选为 Tatadex 同关站位。普通关先打现有阵容，战败后优先用 Critter Formations 本关阵容，其次按距离查该站同章前后 5 关内的普通关阵容。网站阵容都用尽或无法上阵时，普通关才按五路元素生成「通用推荐」。每关最多试两套，首领首战使用的攻略计入上限，跨站相同站位只计一次。[Critter Formations](https://critterformations.com/zh-hant/) · [五路配阵原则](https://clashcritters.com/guides/best-chapter-tatari-formations/) · [Tatadex 首领关阵容示例](https://tatadex.site/en/campaign/30-50)
 3. 需要换阵时，工具箱先点「一键下阵」，确认人数为 0/15 后再滑动识别塔塔。已经空阵时直接扫描。卡片两侧边框完整可见时才识别。同一进化线的不同阶数、普通和闪光外观算同一只塔塔。Critter Formations 列出 15 只、图鉴只认出 14 只时，缺的那格留空，其余 14 只按原位布阵。攻略本身列出 14 只时须全部核齐。「未识别塔塔」列表显示攻略名称、条目和站位，有本地缓存时附上 T2 参考图。切换备选阵容时保留记录，认出对应塔塔或进入下一关时清除。选定阵容后逐只上阵，复核站位和人数后才开战。可点「打开攻略」查看来源。按 **F9** 会停止工具箱输入，游戏内已启动的战斗可能继续。
 4. 推关中遇到里程碑奖励页时，工具箱确认「解锁！」按钮后点一次，等展示结束再关闭奖励页，继续推关。
-5. ZIP 和 EXE 均附带主线缓存，包含第 4–76 章的 Critter Formations 攻略、7 份第 30 章 Tatadex 首领攻略和 461 张图标。首次启动会将缺少的文件补到 `%LOCALAPPDATA%\TataToolbox\mainline-cache\`，保留已有文件。联网时继续更新攻略，连接失败时使用本地数据并标注「本地缓存」。
+5. 三个下载包均附带主线缓存，包含第 4–76 章的 Critter Formations 攻略、7 份第 30 章 Tatadex 首领攻略和 461 张图标。首次启动会将缺少的文件补到 `%LOCALAPPDATA%\TataToolbox\mainline-cache\`，保留已有文件。联网时继续更新攻略，连接失败时使用本地数据并标注「本地缓存」。
 6. 推关时游戏闪退到安卓桌面，或同一模拟器的安卓系统进程崩溃并重启，工具箱会重新打开游戏、核对主线画面后继续，保留当前关卡的攻略重试记录。按 **F9** 可取消恢复。普通 ADB 掉线或模拟器整机重启后，恢复预览，再按 **F8** 继续。
 
 ## 升级与续跑
 
-关闭旧窗口，双击新版 EXE 即可升级。每个版本使用自己的程序目录。使用 ZIP 时，把新版完整解压到新文件夹，再双击新版的 `start-toolbox.bat`。两种格式共用同一 Windows 账户下 `%LOCALAPPDATA%\TataToolbox\` 中的设置、截图、日志和围猎账本。已有匹配的校准可继续使用。Git 用户可在干净的 `main` 分支执行 `git pull --ff-only`，再运行 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`。
+关闭旧窗口，双击新版 EXE 即可升级。每个版本使用自己的程序目录。使用 ZIP 或 7z 目录版时，把新版完整解压到新文件夹，再双击新版的 `start-toolbox.bat`。各版本共用同一 Windows 账户下 `%LOCALAPPDATA%\TataToolbox\` 中的设置、截图、日志和围猎账本。已有匹配的校准可继续使用。Git 用户可在干净的 `main` 分支执行 `git pull --ff-only`，再运行 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`。
 
 首次启动时，工具箱会优先从相邻旧助手目录导入设置、围猎校准和账本。升级便携版时，已有围猎配置和模板会原样保留。只有配置缺失时才会尝试安装内置校准。安装校准会保留预算和账本。钓鱼、遗迹和总攻的本轮计数保留到工具箱退出。围猎账本写入磁盘，重开后应连接原模拟器，核对记录并按 **F8** 继续。
 
@@ -125,23 +126,23 @@ S 级宝物按玫红色品级标记识别，紫色为 B 级。当两个阈值会
 <details>
 <summary>维护者：构建 Windows 便携包</summary>
 
-在 GitHub 打开 **Actions → Windows 便携版发布 → Run workflow**，填写未使用的版本标签，运行一次即可。工作流构建两个 ZIP，在独立的 Windows 运行器上更新 Defender 病毒库，扫描两个 ZIP 和包内 EXE，再测试两个版本的首次启动和重复启动。全部通过后，发布任务取回同一份构建附件，核对三项 SHA-256，并将两个 ZIP 和校验值发布到该版本的正式 Release。扫描或测试失败时，工作流停止发布。
+在 GitHub 打开 **Actions → Windows 便携版发布 → Run workflow**，填写未使用的版本标签，运行一次即可。工作流构建两个 ZIP 和一个 7z，在独立的 Windows 运行器上更新 Defender 病毒库，扫描三个下载包和包内 EXE。随后逐文件核对 7z 与目录版 ZIP，并测试离线主线缓存、视频解码、首次启动和重复启动。全部通过后，发布任务核对四项 SHA-256，将三个下载包和校验值发布到正式 Release。扫描或测试失败时，工作流停止发布。
 
 更新公告是可选的。需要公告时，将 Markdown 文件和本版改动一起提交并推送到待发布分支。文件名必须与运行工作流时填写的完整标签一致，例如标签 `v2026.12.07.2` 对应 `release-notes/v2026.12.07.2.md`。Release 会先显示公告，再显示下载说明和 SHA-256。对应文件缺失、为空或只有空白时，照常发布，页面只显示下载说明和校验值。[查看公告示例](release-notes/v2026.12.07.1.md)
 
 需要在本地复核时，下载该次运行的 `windows-portable-<运行尝试次数>` 附件并解压。在已更新 Defender 病毒库的隔离 Windows 环境中执行 `./tools/scan_portable.ps1 -Directory <候选文件目录> -OfflineOnly`。已有检出需要单独查明原因并记录复核结论。
 
-在 Windows x64 上用 Python 3.13 构建。将官方 `python-3.13.17-amd64.zip` 和围猎 r3 校准 ZIP 放在项目目录的上一级，执行下列命令。脚本校验这两个文件，从 Git 的当前提交读取项目文件和依赖版本。可加 `--wheels 目录` 使用本地 wheel 离线构建。[Python 运行包](https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip) · [围猎 r3](https://github.com/Aeolian01/tt_toolbox/releases/download/hunt-calibration-1080x2400/hunt-calibration-1080x2400-r3.zip)
+在 Windows x64 上用 Python 3.13 构建。将官方 `python-3.13.17-amd64.zip` 和围猎 r3 校准 ZIP 放在项目目录的上一级，执行下列命令。脚本校验这两个文件，从 Git 的当前提交读取项目文件和依赖版本。可加 `--wheels 目录` 使用本地 wheel 离线构建。构建小体积 7z 包需要安装 7-Zip。[Python 运行包](https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip) · [围猎 r3](https://github.com/Aeolian01/tt_toolbox/releases/download/hunt-calibration-1080x2400/hunt-calibration-1080x2400-r3.zip)
 
 Actions 从当前提交的 `extras/mainline-cache/` 打包主线缓存。更新快照时，将本机 `%LOCALAPPDATA%\TataToolbox\mainline-cache\` 中的章节攻略、首领攻略和图标同步到该目录，提交后再运行发布工作流。
 
 ```powershell
-py -3.13 tools/build_portable.py --runtime ../python-3.13.17-amd64.zip --calibration ../hunt-calibration-1080x2400-r3.zip --output ../tt_toolbox.zip
+py -3.13 tools/build_portable.py --runtime ../python-3.13.17-amd64.zip --calibration ../hunt-calibration-1080x2400-r3.zip --output ../tt_toolbox.zip --compact ../tt_toolbox.7z
 py -3.13 tools/build_sfx.py --zip ../tt_toolbox.zip --version v1.0 --output ../tt_toolbox.exe
 py -3.13 -m zipfile -c ../tt_toolbox-exe.zip ../tt_toolbox.exe
 ```
 
-完成安全复核后，可用 `py -3.13 tools/verify_portable.py --zip ../tt_toolbox.zip --exe ../tt_toolbox.exe --version v1.0` 运行启动与功能测试。
+完成安全复核后，可用 `py -3.13 tools/verify_portable.py --zip ../tt_toolbox.zip --compact ../tt_toolbox.7z --exe ../tt_toolbox.exe --version v1.0` 运行启动与功能测试。
 
 </details>
 

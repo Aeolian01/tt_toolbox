@@ -2,8 +2,10 @@
 """Build tt_toolbox.zip from the committed tree and the Windows x64 runtime."""
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import sysconfig
@@ -31,6 +33,21 @@ def include_runtime(name):
             or "/" not in name and name.endswith(".dll"))
 
 
+def include_package(relative):
+    if relative.parts[0] in {"Scripts", "bin"}:
+        return False
+    # VideoStream decodes H.264 through PyAV. Vision uses template matching and SIFT.
+    if relative.match("cv2/opencv_videoio_ffmpeg*.dll") or relative.match("cv2/data/*.xml"):
+        return False
+    if relative.match("PIL/_avif.*.pyd"):
+        return False
+    return not (relative.parts[0] == "numpy" and "tests" in relative.parts)
+
+
+def seven_zip():
+    return shutil.which("7z") or str(Path(os.environ["ProgramFiles"]) / "7-Zip/7z.exe")
+
+
 def add_calibration(bundle, calibration):
     with ZipFile(calibration) as source:
         for member in source.infolist():
@@ -49,9 +66,9 @@ def build(args):
     with TemporaryDirectory(dir=args.output.parent) as folder:
         stage = Path(folder)
         archive = stage / "tt_toolbox.zip"
-        subprocess.run(["git", "archive", "--format=zip", "--prefix=" + PREFIX,
+        subprocess.run(["git", "archive", "-9", "--format=zip", "--prefix=" + PREFIX,
                         "--output=" + str(archive.resolve()), "HEAD"], cwd=ROOT, check=True)
-        with ZipFile(archive, "a", compression=ZIP_DEFLATED) as bundle:
+        with ZipFile(archive, "a", compression=ZIP_DEFLATED, compresslevel=9) as bundle:
             requirements = stage / "requirements.txt"
             requirements.write_bytes(bundle.read(PREFIX + "requirements.txt"))
             packages = stage / "packages"
@@ -69,9 +86,18 @@ def build(args):
             bundle.writestr(runtime + "python313._pth", "..\nLib\nDLLs\nLib/site-packages\n.\n")
             for file in sorted(packages.rglob("*")):
                 relative = file.relative_to(packages)
-                if file.is_file() and relative.parts[0] not in {"Scripts", "bin"}:
+                if file.is_file() and include_package(relative):
                     bundle.write(file, runtime + "Lib/site-packages/" + relative.as_posix())
             add_calibration(bundle, args.calibration)
+        if args.compact:
+            unpacked = stage / "unpacked"
+            with ZipFile(archive) as bundle:
+                bundle.extractall(unpacked)
+            compact = stage / "tt_toolbox.7z"
+            subprocess.run([seven_zip(), "a", "-t7z", "-mx=9", "-md=64m", "-mmt=2", "-ms=on",
+                            str(compact.resolve()), PREFIX.rstrip("/")], cwd=unpacked, check=True)
+            args.compact.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(compact, args.compact)
         archive.replace(args.output)
 
 
@@ -80,5 +106,6 @@ if __name__ == "__main__":
     parser.add_argument("--runtime", required=True, type=Path, help="python-3.13.17-amd64.zip")
     parser.add_argument("--calibration", required=True, type=Path, help="1080x2400 r3 calibration ZIP")
     parser.add_argument("--output", required=True, type=Path, help="destination for the finished ZIP")
+    parser.add_argument("--compact", type=Path, help="also create a solid 7z of the same directory")
     parser.add_argument("--wheels", type=Path, help="optional local directory of Windows x64 wheels")
     build(parser.parse_args())

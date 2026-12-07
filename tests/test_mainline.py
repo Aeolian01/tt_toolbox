@@ -6,9 +6,9 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-import cv2
 import numpy as np
 
+from fisher.vision import read_image
 from toolbox.android import AdbUnavailable, InputGate, PACKAGE
 from toolbox.mainline import BoardInput, Cancelled, Runtime, Session, UNLOCK_SECONDS
 from toolbox.mainline_formation import Card, Editor, FormationError, Portraits, RIGHT, board_patch
@@ -398,7 +398,7 @@ class ReplayTests(unittest.TestCase):
 
     def test_bulk_clear_rechecks_the_right_button_and_deployed_count(self):
         self.worker.detector = Detector(Mock())
-        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        frame = read_image(ASSETS / "mainline-formation.jpg")
         operator = BoardInput(self.worker, self.worker.epoch, PREP.stage)
         operator.clear(frame, 15)
         _, point, check, _ = self.worker.send.call_args.args
@@ -425,7 +425,7 @@ class ReplayTests(unittest.TestCase):
 class ScreenTests(unittest.TestCase):
     def test_uses_both_home_controls_to_recognize_the_battle_entry(self):
         detector = Detector(Mock())
-        frame = cv2.imread(str(ASSETS / "mainline-home.jpg"))
+        frame = read_image(ASSETS / "mainline-home.jpg")
         self.assertEqual(detector.read(frame), Scene("home", point=(44, 921)))
         frame[865:960, 76:184] = 0
         self.assertEqual(detector.read(frame), Scene())
@@ -433,17 +433,17 @@ class ScreenTests(unittest.TestCase):
     def test_distinguishes_boss_formation_from_ordinary_formation(self):
         detector = Detector(Mock(read=Mock(side_effect=[["30-60"], ["14/15", ""],
                                                         ["30-15"], ["15/15", ""]])))
-        boss = detector.read(cv2.imread(str(ASSETS / "mainline-boss-formation.jpg")))
+        boss = detector.read(read_image(ASSETS / "mainline-boss-formation.jpg"))
         self.assertEqual(boss, Scene("formation", (30, 60), (339, 914), count=14, boss=True))
-        self.assertEqual(detector.read(cv2.imread(str(ASSETS / "mainline-formation.jpg"))), PREP)
+        self.assertEqual(detector.read(read_image(ASSETS / "mainline-formation.jpg")), PREP)
 
     def test_map_recognizes_the_retry_button(self):
         detector = Detector(Mock())
-        frame = cv2.imread(str(ASSETS / "mainline-map-retry.jpg"))
+        frame = read_image(ASSETS / "mainline-map-retry.jpg")
         self.assertEqual(detector.read(frame), Scene("map", point=(215, 868), map_retry=True))
 
     def test_short_lineup_prompt_confirms_only_one_missing_critter(self):
-        frame = cv2.imread(str(ASSETS / "mainline-short-lineup.jpg"))
+        frame = read_image(ASSETS / "mainline-short-lineup.jpg")
         ocr = Mock(read=Mock(return_value=["还可以上阵 1 只塔塔 是否仍要继续？"]))
         detector = Detector(ocr)
         self.assertEqual(detector.read(frame), SHORT_LINEUP)
@@ -455,18 +455,18 @@ class ScreenTests(unittest.TestCase):
         for name, kind in (("formation", "formation"), ("battle", "battle"), ("boss", "battle"),
                            ("map", "map"), ("defeat", "defeat")):
             with self.subTest(name=name):
-                image = cv2.imread(str(ASSETS / f"mainline-{name}.jpg"))
+                image = read_image(ASSETS / f"mainline-{name}.jpg")
                 self.assertEqual(image.shape[1::-1], SIZE)
                 self.assertEqual(detector.read(image).kind, kind)
-        self.assertTrue(detector.read(cv2.imread(str(ASSETS / "mainline-formation.jpg"))).full)
+        self.assertTrue(detector.read(read_image(ASSETS / "mainline-formation.jpg")).full)
         detector.ocr.read.side_effect = [["30-20"], ["14/15", ""]]
-        partial = detector.read(cv2.imread(str(ASSETS / "mainline-partial.jpg")))
+        partial = detector.read(read_image(ASSETS / "mainline-partial.jpg"))
         self.assertEqual(partial.count, 14)
         self.assertFalse(partial.full)
         self.assertEqual(detector.read(np.zeros((960, 432, 3), np.uint8)).kind, "unknown")
 
     def test_deployed_count_uses_digits_and_rejects_conflicting_reads(self):
-        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        frame = read_image(ASSETS / "mainline-formation.jpg")
         detector = Detector(Mock())
         detector.ocr.read.side_effect = [["30-15"], ["13/15", ""]]
         scene = detector.read(frame)
@@ -487,7 +487,7 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(detector.victory(image), Scene())
 
     def test_boss_victory_requires_the_right_continue_button(self):
-        frame = cv2.imread(str(ASSETS / "mainline-boss-victory.jpg"))
+        frame = read_image(ASSETS / "mainline-boss-victory.jpg")
         detector = Detector(Mock(read_lines=Mock(return_value=([], []))))
         self.assertEqual(detector.victory(frame), Scene("victory", point=(339, 906)))
         frame[879:934, 297:381] = 0
@@ -496,7 +496,7 @@ class ScreenTests(unittest.TestCase):
     def test_milestone_distinguishes_unlock_reward_animation_and_close(self):
         detector = Detector(Mock(read=Mock(return_value=["解 锁 ！", ""])))
         def screen(name):
-            return cv2.imread(str(ASSETS / f"mainline-{name}.jpg"))
+            return read_image(ASSETS / f"mainline-{name}.jpg")
 
         waiting = screen("milestone")
         self.assertEqual(detector.read(waiting), Scene("unlock", point=(331, 648)))
@@ -509,7 +509,7 @@ class ScreenTests(unittest.TestCase):
 
 class FormationTests(unittest.TestCase):
     def test_dark_line_inside_card_uses_neighbor_to_confirm_borders(self):
-        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        frame = read_image(ASSETS / "mainline-formation.jpg")
         frame[753:816, 101:103] = 0
         portrait = frame[760:810, 87:143].copy()
         portraits = Portraits()
@@ -524,7 +524,7 @@ class FormationTests(unittest.TestCase):
                 self.assertEqual(card.point if card else None, (114, 784) if neighbors else None)
 
     def test_faded_edge_card_is_read_on_the_overlapping_page(self):
-        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        frame = read_image(ASSETS / "mainline-formation.jpg")
         first_card = frame[681:731, 16:72]
         faded = frame.copy()
         faded[674:737, :16] = 255
@@ -543,7 +543,7 @@ class FormationTests(unittest.TestCase):
         io.clear.assert_not_called()
 
     def test_scroll_waits_for_the_roster_to_stop(self):
-        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        frame = read_image(ASSETS / "mainline-formation.jpg")
         moving = np.roll(frame, 33, axis=1)
         io = Mock()
         editor = Editor(io, Mock())
@@ -553,7 +553,7 @@ class FormationTests(unittest.TestCase):
         io.swipe.assert_called_once()
 
     def test_close_scores_for_one_family_keep_the_card_but_another_family_is_ambiguous(self):
-        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        frame = read_image(ASSETS / "mainline-formation.jpg")
         portraits = Portraits()
         sprites = {"solaflora": "buddi", "heliabloom": "buddi", "charflutter": "ashlarva"}
         portraits.matches = Mock(return_value=[(24, "heliabloom"), (23, "solaflora"), (15, "charflutter")])

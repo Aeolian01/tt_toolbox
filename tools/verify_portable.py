@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Exercise both release assets under a disposable Windows user-data path."""
 import argparse
+import filecmp
 import hashlib
 import os
 from pathlib import Path
@@ -9,6 +10,8 @@ from tempfile import TemporaryDirectory
 import time
 import _winapi
 from zipfile import ZipFile
+
+from build_portable import seven_zip
 
 
 def wait_for_probe_exit(pid):
@@ -31,6 +34,8 @@ def check_gui_launch(root, data, env, command):
     entry.rename(root / "packaged_app.py")
     entry.write_text(
         "import os\n"
+        "from base64 import b64decode\n"
+        "from av import CodecContext\n"
         "import tkinter as tk\n"
         "from pathlib import Path\n"
         "from unittest.mock import patch\n"
@@ -46,6 +51,11 @@ def check_gui_launch(root, data, env, command):
         "    app = App(root, key_state=lambda key: 0)\n"
         "root.update_idletasks()\n"
         "assert root.title() == TITLE and app.observe.get()\n"
+        # Decode a 32x32 grey H.264 frame using the same path as the emulator preview.
+        "codec = CodecContext.create('h264', 'r')\n"
+        "sample = b64decode('AAAAAWdkAAqs2UloQAAAAwBAAAAMg8SJZYAAAAABaOvjyyLAAAAAAWWIhAAr//7Y5/MhHNA1VLNWIX8=')\n"
+        "frames = [f for p in codec.parse(sample) + codec.parse(b'') for f in codec.decode(p)] + codec.decode(None)\n"
+        "assert len(frames) == 1 and frames[0].to_ndarray(format='bgr24').shape == (32, 32, 3)\n"
         "profile = Profile(DATA / 'hunt/profile.json')\n"
         "assert profile.size == (1080, 2400) and profile.verified and profile.verified_1x\n"
         "cache = DATA / 'mainline-cache'\n"
@@ -103,12 +113,20 @@ def check_gui_launch(root, data, env, command):
         raise ValueError("Relaunch failed to preserve or refill the mainline cache")
 
 
-def verify_zip(archive):
+def verify_zip(archive, compact=None):
     with TemporaryDirectory(prefix="Tata ZIP 验证 ") as folder:
         stage = Path(folder)
         with ZipFile(archive) as bundle:
             bundle.extractall(stage)
         root = stage / "tt_toolbox"
+        if compact:
+            with TemporaryDirectory(prefix="Tata 7z ") as folder_7z:
+                output = Path(folder_7z)
+                subprocess.run([seven_zip(), "x", "-y", str(compact.resolve()), "-o" + str(output)], check=True)
+                expected = {p.relative_to(stage) for p in root.rglob("*") if p.is_file()}
+                actual = {p.relative_to(output) for p in output.rglob("*") if p.is_file()}
+                if actual != expected or not all(filecmp.cmp(stage / p, output / p, shallow=False) for p in expected):
+                    raise ValueError("The compact 7z files differ from the release ZIP")
         user = stage / "user"
         env = dict(os.environ, LOCALAPPDATA=str(user))
         check_gui_launch(root, user / "TataToolbox", env, ["cmd.exe", "/d", "/c", "start-toolbox.bat"])
@@ -152,10 +170,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path)
     parser.add_argument("--zip", type=Path, required=True)
+    parser.add_argument("--compact", type=Path)
     parser.add_argument("--version")
     args = parser.parse_args()
     if bool(args.exe) != bool(args.version):
         parser.error("--exe and --version must be supplied together")
-    verify_zip(args.zip)
+    verify_zip(args.zip, args.compact)
     if args.exe:
         verify(args.exe, args.zip, args.version)

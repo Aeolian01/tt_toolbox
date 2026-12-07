@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
+from fisher.vision import read_image
 from toolbox.mainline import MissingPlacement, Runtime
 from toolbox.mainline_formation import FormationError, Portraits, UnrecognizedUnits
 from toolbox.mainline_guides import (Guide, LANE_GUIDE, TATADEX, fetch_chapter, reviewed_chapter,
@@ -156,7 +157,7 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(parser.guides[-1].url, TATADEX + "/en/campaign/30-50")
 
     def test_all_five_lanes_required_and_board_icons_excluded(self):
-        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        frame = read_image(ASSETS / "mainline-formation.jpg")
         self.assertEqual(enemy_lanes(frame), LANES)
         frame[:, 275:300] = 255
         self.assertIsNone(enemy_lanes(frame))
@@ -190,7 +191,7 @@ class GuideRoutingTests(unittest.TestCase):
         self.worker.begin()
         self.worker.portraits.load = Mock()
         self.worker.send = Mock(return_value=True)
-        self.frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        self.frame = read_image(ASSETS / "mainline-formation.jpg")
         self.scene = Scene("formation", (30, 50), (339, 914), True, 15, boss=True)
 
     def observe(self, scene):

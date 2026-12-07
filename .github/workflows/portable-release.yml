@@ -56,9 +56,9 @@ jobs:
           Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
           gh release download hunt-calibration-1080x2400 --repo $env:GITHUB_REPOSITORY --pattern hunt-calibration-1080x2400-r3.zip --dir $env:RUNNER_TEMP
 
-      - name: 构建含主线缓存的便携 ZIP 和自解压 EXE
+      - name: 构建含主线缓存的便携 ZIP、7z 和自解压 EXE
         run: |
-          python tools/build_portable.py --runtime "$env:RUNNER_TEMP/python.zip" --calibration "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip" --output "$env:RUNNER_TEMP/tt_toolbox.zip"
+          python tools/build_portable.py --runtime "$env:RUNNER_TEMP/python.zip" --calibration "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip" --output "$env:RUNNER_TEMP/tt_toolbox.zip" --compact "$env:RUNNER_TEMP/tt_toolbox.7z"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/build_sfx.py --zip "$env:RUNNER_TEMP/tt_toolbox.zip" --version $env:RELEASE_TAG --output "$env:RUNNER_TEMP/tt_toolbox.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -72,6 +72,7 @@ jobs:
           path: |
             ${{ runner.temp }}/tt_toolbox-exe.zip
             ${{ runner.temp }}/tt_toolbox.zip
+            ${{ runner.temp }}/tt_toolbox.7z
           if-no-files-found: error
           compression-level: 0
 
@@ -82,6 +83,7 @@ jobs:
       exe_hash: ${{ steps.scan.outputs.exe_hash }}
       exe_zip_hash: ${{ steps.scan.outputs.exe_zip_hash }}
       zip_hash: ${{ steps.scan.outputs.zip_hash }}
+      compact_hash: ${{ steps.scan.outputs.compact_hash }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -91,7 +93,7 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.artifact_id }}
           path: ${{ runner.temp }}/reviewed
 
-      - name: 更新 Defender 病毒库并扫描两个 ZIP 和包内 EXE
+      - name: 更新 Defender 病毒库并扫描发布包和包内 EXE
         id: scan
         run: |
           Update-MpSignature -UpdateSource MMPC -ErrorAction Stop
@@ -101,6 +103,7 @@ jobs:
           "exe_hash=$($hashes['tt_toolbox.exe'])" >> $env:GITHUB_OUTPUT
           "exe_zip_hash=$($hashes['tt_toolbox-exe.zip'])" >> $env:GITHUB_OUTPUT
           "zip_hash=$($hashes['tt_toolbox.zip'])" >> $env:GITHUB_OUTPUT
+          "compact_hash=$($hashes['tt_toolbox.7z'])" >> $env:GITHUB_OUTPUT
 
       - uses: actions/setup-python@v7
         with:
@@ -108,7 +111,7 @@ jobs:
           architecture: x64
       - name: 验证首次解压、离线主线缓存和重复启动
         run: |
-          python tools/verify_portable.py --zip "$env:RUNNER_TEMP/reviewed/tt_toolbox.zip" --exe "$env:RUNNER_TEMP/reviewed/tt_toolbox.exe" --version $env:RELEASE_TAG
+          python tools/verify_portable.py --zip "$env:RUNNER_TEMP/reviewed/tt_toolbox.zip" --compact "$env:RUNNER_TEMP/reviewed/tt_toolbox.7z" --exe "$env:RUNNER_TEMP/reviewed/tt_toolbox.exe" --version $env:RELEASE_TAG
 
   publish:
     needs: [build, verify]
@@ -119,6 +122,7 @@ jobs:
       EXE_HASH: ${{ needs.verify.outputs.exe_hash }}
       EXE_ZIP_HASH: ${{ needs.verify.outputs.exe_zip_hash }}
       ZIP_HASH: ${{ needs.verify.outputs.zip_hash }}
+      COMPACT_HASH: ${{ needs.verify.outputs.compact_hash }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -129,14 +133,14 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.artifact_id }}
           path: ${{ runner.temp }}/reviewed
 
-      - name: 发布正式 Release 并附上两个 ZIP
+      - name: 发布正式 Release 并附上三个便携包
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if (git tag --list $env:RELEASE_TAG) { throw "标签 $env:RELEASE_TAG 已存在。" }
           $directory = "$env:RUNNER_TEMP/reviewed"
           ./tools/expand_launcher.ps1 -Directory $directory
-          ./tools/check_reviewed_assets.ps1 -Directory $directory -ExeHash $env:EXE_HASH -ExeZipHash $env:EXE_ZIP_HASH -ZipHash $env:ZIP_HASH
+          ./tools/check_reviewed_assets.ps1 -Directory $directory -ExeHash $env:EXE_HASH -ExeZipHash $env:EXE_ZIP_HASH -ZipHash $env:ZIP_HASH -CompactHash $env:COMPACT_HASH
           $notes = "$env:RUNNER_TEMP/release-notes.md"
           $announcementPath = Join-Path 'release-notes' "$env:RELEASE_TAG.md"
           $announcement = if (Test-Path -LiteralPath $announcementPath -PathType Leaf) {
@@ -147,9 +151,10 @@ jobs:
               $announcement.TrimEnd()
               ""
             }
-            "Windows x64。两个版本均内置 Python、ADB、1080×2400 围猎 r3 校准和主线攻略与图标缓存。", "",
+            "Windows x64。各版本均内置 Python、ADB、1080×2400 围猎 r3 校准和主线攻略与图标缓存。", "",
+            "- 小体积目录版：用 7-Zip 解压 tt_toolbox.7z，双击 start-toolbox.bat。",
             "- 启动版：解压 tt_toolbox-exe.zip，双击 tt_toolbox.exe。",
             "- 目录版：完整解压 tt_toolbox.zip，双击 start-toolbox.bat。", "",
             "SHA-256", "", "- tt_toolbox-exe.zip — $env:EXE_ZIP_HASH", "- 包内 tt_toolbox.exe — $env:EXE_HASH",
-            "- tt_toolbox.zip — $env:ZIP_HASH") | Set-Content -LiteralPath $notes -Encoding utf8
-          gh release create $env:RELEASE_TAG "$directory/tt_toolbox-exe.zip" "$directory/tt_toolbox.zip" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
+            "- tt_toolbox.zip — $env:ZIP_HASH", "- tt_toolbox.7z — $env:COMPACT_HASH") | Set-Content -LiteralPath $notes -Encoding utf8
+          gh release create $env:RELEASE_TAG "$directory/tt_toolbox-exe.zip" "$directory/tt_toolbox.zip" "$directory/tt_toolbox.7z" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
