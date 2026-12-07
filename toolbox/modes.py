@@ -56,7 +56,7 @@ def fishing_config(values, observe):
 
 
 class ModeRuntime:
-    def __init__(self, mode, choice: DeviceChoice, observe, values, saved, data):
+    def __init__(self, mode, choice: DeviceChoice, observe, values, saved, data, *, after_restart=False):
         self.mode, self.observe = mode, observe
         self.gate = InputGate(choice.gate)
         device = AdbDevice(choice.adb, choice.serial, self.gate, instance=choice.instance,
@@ -79,9 +79,26 @@ class ModeRuntime:
         runtime.watch.foreground = device.foreground
         self.runtime = runtime
         self.thread = runtime.thread
+        if after_restart:
+            runtime.game.framework_restarted = True
+            self.start(values, after_restart=True)
         self.thread.start()
 
-    def start(self, values):
+    def can_recover(self):
+        if self.observe or not self.gate.requested:
+            return False
+        if self.runtime.game.framework_restarted:
+            return True  # The replacement worker is still starting.
+        if self.mode == "fish":
+            return self.runtime.recovery_allowed() or self.runtime.connection_interrupted
+        if self.mode == "ruins":
+            return self.runtime.recovery_allowed()
+        if self.mode == "rally":
+            return self.runtime.enabled.is_set()
+        return self.runtime.allowed() or (self.runtime.request is not None and not self.runtime.resetting
+                                          and self.runtime.game.last_focus is not None)
+
+    def start(self, values, *, after_restart=False):
         runtime = self.runtime
         if self.mode == "hunt" and self.observe:
             return "取消勾选「仅观察」后，可按 F8 开始或继续围猎。"
@@ -92,11 +109,12 @@ class ModeRuntime:
         if not self.gate.set(not self.observe):
             return "模拟器已掉线，请在重连后按 F8。"
         if self.mode == "fish":
-            runtime.command("start", (fishing_config(values, self.observe), values["video_delay"]))
+            runtime.command("recover" if after_restart else "start",
+                            (fishing_config(values, self.observe), values["video_delay"]))
         elif self.mode == "ruins":
             runtime.command("start", (values["budget"], values["retreat_below"], values["s_retreat_below"]))
         elif self.mode == "rally":
-            runtime.begin()
+            runtime.begin(after_restart=after_restart)
         else:
             runtime.begin(values["budget"], values["stock"], False, values["exit_seconds"])
         return ""
@@ -189,8 +207,17 @@ class Coordinator:
         self.mode, self.device, self.observe = "fish", None, True
         self.current = self.retiring = None
         self.saved = {}
+        self.resume_from = None
+
+    def connection_lost(self):
+        if self.current and self.current.can_recover():
+            self.resume_from = self.device
+        self.select(self.mode, None, self.observe)
 
     def select(self, mode, device, observe, force=False):
+        if (force or (mode, observe) != (self.mode, self.observe)
+                or device and self.resume_from and not device.framework_restarted_since(self.resume_from)):
+            self.resume_from = None
         if not force and (mode, device, observe) == (self.mode, self.device, self.observe):
             return
         self.mode, self.device, self.observe = mode, device, observe
@@ -206,7 +233,9 @@ class Coordinator:
         if self.current is None and self.device is not None:
             saved = self.saved.setdefault(self.device, SavedRuns())
             self.current = self.factory(self.mode, self.device, self.observe,
-                                        settings.get(self.mode, {}), saved, self.data)
+                                        settings.get(self.mode, {}), saved, self.data,
+                                        after_restart=self.resume_from is not None)
+            self.resume_from = None
         if self.current is None:
             return Status(reason="连接就绪后将自动显示预览。")
         return self.current.status()
@@ -217,5 +246,6 @@ class Coordinator:
         return self.current.start(values)
 
     def pause(self):
+        self.resume_from = None
         if self.current:
             self.current.pause()

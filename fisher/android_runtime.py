@@ -57,6 +57,7 @@ class AndroidRuntime:
         self.messages = queue.Queue(maxsize=8)
         self.thread = threading.Thread(target=self.run, name="fishing-controller", daemon=True)
         self.active = False
+        self.connection_interrupted = False
         self.reason = "正在连接模拟器…"
         self.scene = None
         self.frame = None
@@ -88,6 +89,7 @@ class AndroidRuntime:
     def command(self, name, value=None):
         if name in ("pause", "disconnect"):
             self.cancel.set()  # Immediate: do not wait for the worker queue.
+            self.connection_interrupted = False
         if name == "disconnect":
             self.stop.set()
         self.commands.put((name, value))
@@ -167,26 +169,27 @@ class AndroidRuntime:
                 self.completed_rounds = 0
                 self.open_round = False
                 self.reason = "已新建钓鱼轮次，按 F8 开始。"
-            elif name == "start" and not self.stop.is_set():
-                if not self.focus_ok(now):
-                    self.pause("请在模拟器中打开塔塔冒险队，再点开始。")
-                    continue
-                if self.frame is None or now-self.frame.received_at > .35:
-                    self.pause("画面尚未就绪，请稍后再试。")
-                    continue
+            elif name in ("start", "recover") and not self.stop.is_set():
                 navigation = None
-                if self.scene is None or self.scene.observation.state == "UNKNOWN":
-                    if self.frame.image is not None:
-                        navigation = self.navigator.step(self.frame.image, self.size, now, lambda: False)
-                    if navigation is None and find_popup_target(self.frame.image, self.size) is None:
-                        reason = "请打开游戏主页或钓鱼界面，再点开始。"
-                        hint = self.watch.observe(reason, now, self.frame.image)
-                        self.pause(hint or reason, reset_watch=False)
+                if name == "start":
+                    if not self.focus_ok(now):
+                        self.pause("请在模拟器中打开塔塔冒险队，再点开始。")
                         continue
+                    if self.frame is None or now-self.frame.received_at > .35:
+                        self.pause("画面尚未就绪，请稍后再试。")
+                        continue
+                    if self.scene is None or self.scene.observation.state == "UNKNOWN":
+                        if self.frame.image is not None:
+                            navigation = self.navigator.step(self.frame.image, self.size, now, lambda: False)
+                        if navigation is None and find_popup_target(self.frame.image, self.size) is None:
+                            reason = "请打开游戏主页或钓鱼界面，再点开始。"
+                            hint = self.watch.observe(reason, now, self.frame.image)
+                            self.pause(hint or reason, reset_watch=False)
+                            continue
                 if not self.active:
                     self.navigator.reset()
                     issue = navigation if isinstance(navigation, RecognitionWait) else None
-                    hint = self.watch.observe(issue, now, self.frame.image)
+                    hint = self.watch.observe(issue, now, self.frame.image if self.frame else None)
                     previous = self.controller
                     last_press, pending_ack = previous.last_press, previous.pending_ack
                     shot_target = previous.shot_target if previous.state == "TIMING" and previous.shot_locked else None
@@ -493,6 +496,9 @@ class AndroidRuntime:
                         last_ui = now
                 self.stop.wait(.005)
         except Exception as exc:
+            if isinstance(exc, OSError) and self.recovery_allowed() and self.device.gate is not None:
+                self.connection_interrupted = True
+                self.device.gate.disconnect()
             self.pause(str(exc))
             self.emit("error", str(exc))
         finally:

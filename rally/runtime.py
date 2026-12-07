@@ -53,8 +53,9 @@ class Runtime:
         self.enabled.clear()
         self.stop.set()
 
-    def begin(self):
-        self.recheck.set()
+    def begin(self, *, after_restart=False):
+        if not after_restart:
+            self.recheck.set()
         self.enabled.set()
 
     def capture(self, size):
@@ -273,6 +274,8 @@ class Runtime:
 
     def run(self):
         self.log("监听启动", 仅观察=self.observe)
+        if self.game.framework_restarted:
+            self.log("安卓系统进程重启", 状态="恢复总攻监听", 累计=self.session.count)
         try:
             self.reconnect()
         finally:

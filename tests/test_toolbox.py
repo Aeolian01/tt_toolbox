@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 from queue import SimpleQueue
@@ -19,7 +20,7 @@ from hunt.worker import Status as HuntStatus
 from toolbox.android import AdbDevice, BUNDLED_ADB, find_adb, InputGate, PACKAGE, saved_adb_path
 from toolbox.local import DEFAULTS, load_settings, read_json, write_json
 from toolbox.connections import ConnectionMonitor, DeviceChoice, snapshots
-from toolbox.modes import Coordinator, ModeRuntime, Status
+from toolbox.modes import Coordinator, ModeRuntime, SavedRuns, Status
 from toolbox.mumu import MuMuInstance
 from toolbox.navigation import HomeNavigator
 from toolbox.video import VideoFrame
@@ -27,12 +28,18 @@ from toolbox_app import App
 
 
 class FakeMode:
-    def __init__(self, mode, choice, observe, values, saved, data):
+    def __init__(self, mode, choice, observe, values, saved, data, *, after_restart=False):
         self.mode, self.observe, self.saved = mode, observe, saved
         self.thread = Mock()
         self.thread.is_alive.return_value = True
         self.gate = InputGate(choice.gate)
         self.starts = 0
+        self.running = False
+        if after_restart:
+            self.start(values)
+
+    def can_recover(self):
+        return self.running
 
     def close(self):
         self.pause()
@@ -42,9 +49,11 @@ class FakeMode:
 
     def start(self, values):
         self.starts += 1
+        self.running = not self.observe
         self.gate.set(not self.observe)
 
     def pause(self):
+        self.running = False
         self.gate.set(False)
 
 
@@ -208,8 +217,118 @@ class Switching(unittest.TestCase):
         controller.poll(DEFAULTS)
         self.assertEqual(controller.current.saved.fish.casts, 0)
 
+    def test_only_interrupted_task_on_same_device_and_boot_resumes(self):
+        old = replace(self.device, framework=(b"boot", 842))
+        for case in ("restart", "same pid", "other device", "reboot", "unknown", "paused",
+                     "F9 offline", "F9 reconnected", "switch mode", "observe", "reload"):
+            with self.subTest(case=case):
+                controller = Coordinator(Path("data"), FakeMode)
+                observe = case == "observe"
+                controller.select("rally", old, observe)
+                controller.poll(DEFAULTS)
+                previous = controller.current
+                controller.start({})
+                previous.saved.rally.count = 13
+                if case == "paused":
+                    controller.pause()
+                controller.connection_lost()
+                if case == "F9 offline":
+                    controller.pause()
+                fresh = replace(old, framework=(b"boot", 56552), gate=InputGate())
+                if case == "same pid":
+                    fresh = replace(fresh, framework=old.framework)
+                elif case == "other device":
+                    fresh = replace(fresh, instance="another")
+                elif case == "reboot":
+                    fresh = replace(fresh, framework=(b"second boot", 123))
+                elif case == "unknown":
+                    fresh = replace(fresh, framework=None)
+                controller.select("hunt" if case == "switch mode" else "rally", fresh, observe,
+                                  force=case == "reload")
+                if case == "F9 reconnected":
+                    controller.pause()
+                controller.poll(DEFAULTS)
+                self.assertIsNone(controller.current)
+                previous.thread.is_alive.return_value = False
+                controller.poll(DEFAULTS)
+                controller.poll(DEFAULTS)
+                self.assertEqual(controller.current.starts, int(case == "restart"))
+                self.assertEqual(controller.current.saved.rally.count, 0 if case == "other device" else 13)
+
+    @patch("threading.Thread.start")
+    def test_recovered_modes_start_from_desktop_without_a_previous_game_frame(self, start_thread):
+        with TemporaryDirectory() as data:
+            for mode in ("fish", "ruins", "rally", "hunt"):
+                with self.subTest(mode=mode):
+                    worker = ModeRuntime(mode, self.device, False, DEFAULTS.get(mode, {}), SavedRuns(),
+                                         Path(data), after_restart=True)
+                    runtime = worker.runtime
+                    if mode == "fish":
+                        runtime._commands(10)
+                        self.assertTrue(runtime.recovery_allowed())
+                    elif mode == "ruins":
+                        runtime._commands(None)
+                        self.assertTrue(runtime.recovery_allowed())
+                    elif mode == "rally":
+                        self.assertTrue(runtime.live())
+                    else:
+                        self.assertIs(runtime.command.get_nowait()[0], runtime.request)
+                    game = runtime.game
+                    game.device = Mock(launcher_package="home")
+                    game.device.game_running.return_value = False
+                    exited = Mock()
+                    allowed = lambda: worker.gate.enabled
+                    game.update("home", 10, allowed, exited)
+                    game.device.launch_game.assert_not_called()
+                    game.update("home", 12, allowed, exited)
+                    game.device.launch_game.assert_called_once()
+                    exited.assert_called_once_with(10)
+                    worker.pause()
+                    self.assertTrue(game.device.launch_game.call_args.args[0]())
+                    game.update("home", 32, allowed, exited)
+                    game.device.launch_game.assert_called_once()
+
 
 class ConnectionTests(unittest.TestCase):
+    @patch("toolbox.connections.AdbDevice.instance_name", return_value="Pixel")
+    def test_framework_restart_with_and_without_transport_loss(self, identity):
+        boot_id = b"00000000-0000-4000-8000-000000000001"
+        for drops in (False, True):
+            with self.subTest(drops=drops):
+                pid = b"842"
+                windows_ready = False
+
+                def shell(device, *args):
+                    if "wm" in args:
+                        return b"Physical size: 1080x2400" if windows_ready else b"Can't find service: window"
+                    if "resolve-activity" in args:
+                        return b"app.home/.Launcher"
+                    return b"1" if "getprop" in args else pid + b"\n" + boot_id
+
+                with patch.object(AdbDevice, "run", shell):
+                    results = SimpleQueue()
+                    monitor = ConnectionMonitor(sys.executable, "emulator-5554", results)
+                    monitor.update({"emulator-5554": "1"})
+                    monitor.reconcile()
+                    previous = results.get_nowait()[3]
+                    self.assertEqual(previous.framework, (boot_id, 842))
+                    monitor.reopen_gate.set(True)
+                    if drops:
+                        monitor.update({})
+                        monitor.update({"emulator-5554": "2"})
+                    pid = b""  # The new system_server is not visible yet.
+                    monitor.reconcile()
+                    self.assertTrue(previous.gate.disconnected)
+                    self.assertIsNone(monitor.choice)
+                    pid = b"56552"
+                    with self.assertRaises(ValueError):
+                        monitor.reconcile()
+                    self.assertIsNone(monitor.choice)
+                    windows_ready = True
+                    monitor.reconcile()
+                    self.assertTrue(monitor.choice.framework_restarted_since(previous))
+                    self.assertEqual(monitor.choice.transport_id, "2" if drops else "1")
+
     def test_bundled_adb_moves_with_the_toolbox_and_external_choices_survive(self):
         self.assertEqual(find_adb(), str(BUNDLED_ADB))
         self.assertEqual(saved_adb_path(str(BUNDLED_ADB)), "")
@@ -242,7 +361,7 @@ class ConnectionTests(unittest.TestCase):
         monitor.reconcile()
         self.assertEqual(run.call_count, 1)
         monitor.update({"emulator-5554": "1", "localhost:16384": "2"})
-        run.side_effect = [Mock(stdout=b"1\n"), Mock(stdout=b"1234567890abcdef\n")]
+        run.side_effect = [Mock(stdout=b"1\n"), Mock(stdout=b"1234567890abcdef\n"), Mock(stdout=b"")]
         monitor.reconcile()
         self.assertEqual((monitor.choice.name, monitor.choice.serial), ("MuMu", "localhost:16384"))
         self.assertEqual(run.call_args.args[0][1:3], ["-t", "2"])
@@ -324,7 +443,7 @@ class ConnectionTests(unittest.TestCase):
         self.assertTrue(choice.gate.disconnected)
         identity.assert_called_once()
 
-    @patch("toolbox.connections.AdbDevice.run", side_effect=[b"0", b"1", b"AVD\nOK\n"])
+    @patch("toolbox.connections.AdbDevice.run", side_effect=[b"0", b"1", b"AVD\nOK\n", b""])
     def test_retries_boot_without_another_device_list_event(self, run):
         monitor = ConnectionMonitor(sys.executable, "", SimpleQueue())
         monitor.update({"emulator-5554": "1"})

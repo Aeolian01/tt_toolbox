@@ -181,6 +181,14 @@ class AdbDevice:
     def foreground(self):
         return self.focused_app() == PACKAGE
 
+    def framework_process(self):
+        # A new system_server in the same kernel boot identifies a framework restart.
+        query = "pidof system_server; cat /proc/sys/kernel/random/boot_id 2>/dev/null || true"
+        fields = self.run("shell", query).split()
+        if len(fields) == 2 and fields[0].isdigit() and re.fullmatch(rb"[0-9a-f-]{36}", fields[1]):
+            return fields[1], int(fields[0])
+        return None
+
     def focused_app(self):
         text = self.run("shell", "dumpsys", "window").decode(errors="replace")
         return focused_package(text)
@@ -287,6 +295,11 @@ class InputGate:
     @property
     def enabled(self):
         return self._enabled and not self.disconnected
+
+    @property
+    def requested(self):
+        """Remember the user's input request even after the transport was revoked."""
+        return self._enabled
 
     def set(self, enabled):
         with self.lock:

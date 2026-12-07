@@ -18,6 +18,11 @@ class DeviceChoice:
     mumu: MuMuInstance | None = field(default=None, compare=False)
     transport_id: str | None = field(default=None, compare=False)
     gate: InputGate = field(default_factory=InputGate, compare=False)
+    framework: tuple[bytes, int] | None = field(default=None, compare=False)
+
+    def framework_restarted_since(self, previous):
+        return (self == previous and self.framework is not None and previous.framework is not None
+                and self.framework[0] == previous.framework[0] and self.framework[1] != previous.framework[1])
 
     @property
     def name(self):
@@ -54,6 +59,7 @@ class ConnectionMonitor:
         self.online = None
         self.error = "正在监听模拟器"
         self.choice = self.last_report = None
+        self.previous_choice = None
         self.reopen_gate = InputGate()  # Only authorizes the verified MuMu process to relaunch.
         self.mumu = None
         self.next_reopen = self.next_connect = 0.
@@ -116,10 +122,20 @@ class ConnectionMonitor:
             self.results.put((self, self.adb, report[0], choice, message))
 
     def reconcile(self):
+        choice = self.choice
+        if choice and choice.framework and not choice.gate.disconnected:
+            device = AdbDevice(choice.adb, choice.serial, choice.gate, transport_id=choice.transport_id)
+            try:
+                framework = device.framework_process()
+            except OSError:
+                return  # A transport error revokes the gate; reconcile it on the next pass.
+            if framework != choice.framework:
+                choice.gate.disconnect()
         with self.lock:
             online, error = self.online, self.error
             choice = self.choice
             if choice and choice.gate.disconnected:
+                self.previous_choice = choice
                 self.choice = None
                 self.next_reopen = time.monotonic() + 3
                 self.report(online or {}, None, "模拟器连接中断，正在等待重连")
@@ -154,8 +170,18 @@ class ConnectionMonitor:
             self.report(online, None, f"等待 {serial} 完成安卓启动")
             return
         instance = device.instance_name()
+        framework = device.framework_process()
+        previous = self.previous_choice
+        if (framework is None and self.reopen_gate.enabled and previous and previous.framework
+                and previous.instance == instance):
+            self.report(online, None, f"等待 {serial} 的安卓系统服务就绪")
+            return
         mumu = MuMuInstance.find(device) if device.tcp else None
-        choice = DeviceChoice(device.adb, serial, instance, mumu, transport_id)
+        choice = DeviceChoice(device.adb, serial, instance, mumu, transport_id, framework=framework)
+        if previous and choice.framework_restarted_since(previous) and self.reopen_gate.enabled:
+            # The PID appears before the window and package services are ready for the workers.
+            device.dimensions()
+            device.resolve_activity("HOME")
         with self.lock:
             if self.stop.is_set() or self.online is not online:
                 return

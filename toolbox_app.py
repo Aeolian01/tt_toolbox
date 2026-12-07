@@ -298,8 +298,9 @@ class App:
                 self.connection.set(message)
                 if self.device is not None:
                     self.device = None
-                    self.coordinator.select(self.mode, None, self.observe.get())
-                    self.note.set("任务已暂停，重连后请按 F8 继续。")
+                    self.coordinator.connection_lost()
+                    self.note.set("正在重连并核对安卓系统进程。" if self.coordinator.resume_from
+                                  else "任务已暂停，重连后请按 F8 继续。")
                 continue
             if device is self.device or device.gate.disconnected:
                 continue
@@ -309,7 +310,12 @@ class App:
             self.connection.set(f"{device.name} · {device.serial}")
             self.coordinator.select(self.mode, device, self.observe.get())
             hint = "取消「仅观察」后按 F8 开始任务。" if self.observe.get() else "按 F8 开始或继续任务。"
-            self.note.set("\n".join(filter(None, (self.import_note, "当前仅预览。" + hint))))
+            if self.coordinator.resume_from:
+                self.monitor.reopen_gate.set(True)
+                hint = "安卓系统进程已重启，正在恢复原任务。按 F9 可取消。"
+            else:
+                hint = "当前仅预览。" + hint
+            self.note.set("\n".join(filter(None, (self.import_note, hint))))
             self.settings["device"] = {"adb": saved_adb_path(device.adb), "serial": device.serial}
             if self.settings_ready:
                 try:

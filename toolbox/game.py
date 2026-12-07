@@ -22,6 +22,7 @@ class GameRecovery:
         self.missing_since = None
         self.interrupted = False
         self.recovering = False
+        self.framework_restarted = False
         self.next_launch = 0.
         self.check_popups = check_popups
         self.previous_target = None
@@ -39,6 +40,10 @@ class GameRecovery:
         if not allowed():
             self.reset()
             return None if focus == PACKAGE else WAIT_FOR_GAME
+        if self.framework_restarted:
+            game_exited(now)
+            self.framework_restarted = False
+            self.recovering = True
         if focus == PACKAGE:
             if self.recovering or self.interrupted:
                 self.check_popups = True
