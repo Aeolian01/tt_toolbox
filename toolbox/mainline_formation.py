@@ -269,6 +269,15 @@ def board_patch(frame, cell):
     return frame[y - 10:y + 13, x - 14:x + 14]
 
 
+def board_portrait(frame, native, cell):
+    source = frame if native is None else native
+    sy, sx = (n / s for n, s in zip(source.shape[:2], frame.shape[:2], strict=True))
+    x, y = BOARD_POINTS[cell]
+    # The drag target is at the sprite's feet. Keep its whole portrait within this cell.
+    return source[round((y - 40) * sy):round((y + 12) * sy),
+                  round((x - 25) * sx):round((x + 25) * sx)]
+
+
 def card_patch(frame, point):
     x, y = point
     return frame[y - 14:y + 20, x - 23:x + 23]
@@ -455,8 +464,6 @@ class Editor:
     @staticmethod
     def unconfirmed_cells(empty, verified, guide, sprites, portraits, frame, native):
         changed = changed_cells(empty, frame)
-        source = frame if native is None else native
-        sy, sx = (n / s for n, s in zip(source.shape[:2], frame.shape[:2], strict=True))
         unresolved = []
         for cell, unit in enumerate(guide.board):
             if unit is None:
@@ -466,11 +473,7 @@ class Editor:
             if samples and cell in changed:
                 if any(same_placement(sample, patch) for sample in samples):
                     continue
-                x, y = BOARD_POINTS[cell]
-                # Cover the whole sprite inside its own cell, above the drag target at its feet.
-                portrait = source[round((y - 40) * sy):round((y + 12) * sy),
-                                  round((x - 25) * sx):round((x + 25) * sx)]
-                match = portraits.identify(portrait, sprites)
+                match = portraits.identify(board_portrait(frame, native, cell), sprites)
                 if match is not None and match[0] == unit.family:
                     # Keep both post-drag samples and the latest confirmed animation frame.
                     samples[2:] = [patch.copy()]
@@ -525,11 +528,11 @@ class Editor:
                 break
             family = min(available, key=remaining.__getitem__)
             cell = remaining[family]
-            frame, verified[cell] = self.place(frame, cards[family], cell, len(verified))
+            frame, verified[cell] = self.place(frame, cards[family], cell, len(verified), sprites)
             del remaining[family]
         return frame
 
-    def place(self, frame, card, cell, count):
+    def place(self, frame, card, cell, count, sprites):
         target = BOARD_POINTS[cell]
         before = board_patch(frame, cell)
         portrait = card_patch(frame, card.point)
@@ -540,14 +543,20 @@ class Editor:
                     and patch_delta(before, board_patch(fresh, cell)) < 12)
 
         def deployed(fresh, scene):
-            return (scene.count == count + 1 and card_selected(fresh, card.point)
-                    and cell in changed_cells(frame, fresh))
+            if scene.count != count + 1 or cell not in changed_cells(frame, fresh):
+                return False
+            if card_selected(fresh, card.point):
+                return True
+            # After a drag the source card may move out of view. Confirm its identity on the board.
+            match = self.portraits.identify(board_portrait(fresh, self.io.native_frame, cell), sprites)
+            return match is not None and match[0] == card.family
 
         self.io.swipe(card.point, target, guard=guard)
         samples = []
         # Record another animation frame before any subsequent board input.
+        message = f"拖动后未确认第 {cell // 5 + 1} 行第 {cell % 5 + 1} 列（预期上阵 {count + 1}/15）。"
         for _ in range(2):
-            fresh, _ = self.read_confirmed(deployed, "拖动后多次识别仍未确认目标塔塔和站位。")
+            fresh, _ = self.read_confirmed(deployed, message)
             samples.append(board_patch(fresh, cell).copy())
         return fresh, samples
 

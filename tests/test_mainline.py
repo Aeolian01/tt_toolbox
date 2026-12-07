@@ -949,7 +949,7 @@ class FormationTests(unittest.TestCase):
                 units = guide.units[2:]
             return {u.family: Card(u.family, (43, 705), False) for u in units}
 
-        def place(frame, card, cell, count):
+        def place(frame, card, cell, count, sprites):
             self.assertEqual(count, len(placed))
             self.assertEqual(card.family, guide.board[cell].family)
             placed.append(cell)
@@ -1082,10 +1082,40 @@ class FormationTests(unittest.TestCase):
         io.read.side_effect = ((empty, before), (placed, after), (placed, replace(after, count=None)),
                                (placed, after))
         editor = Editor(io, Mock())
-        frame, samples = editor.place(empty, Card("one", (43, 705), False), 0, 0)
+        frame, samples = editor.place(empty, Card("one", (43, 705), False), 0, 0, {"one": "one"})
         self.assertIs(frame, placed)
         self.assertEqual(len(samples), 2)
         self.assertEqual(io.retry_recognition.call_count, 2)
+        io.swipe.assert_called_once()
+
+    @patch("toolbox.mainline_formation.card_selected", return_value=False)
+    def test_drag_confirmation_uses_the_board_if_the_source_check_is_gone(self, selected):
+        before = np.zeros((960, 432, 3), np.uint8)
+        after = before.copy()
+        cell = 8
+        board_patch(after, cell)[:] = 180
+        native = np.repeat(np.repeat(after, 2, axis=0), 2, axis=1)
+        io = Mock(native_frame=native)
+        portraits = Mock()
+        editor = Editor(io, portraits)
+        card = Card("one", (43, 705), False)
+        sprites = {"one": "one", "two": "two"}
+        scene = replace(PREP, count=7, full=False)
+        io.read.return_value = after, scene
+        portraits.identify.return_value = card.family, 30
+
+        self.assertIs(editor.place(before, card, cell, 6, sprites)[0], after)
+        io.swipe.assert_called_once()
+        io.retry_recognition.assert_not_called()
+        x, y = BOARD_POINTS[cell]
+        patch, requested = portraits.identify.call_args.args
+        self.assertEqual(requested, sprites)
+        np.testing.assert_array_equal(patch, native[(y - 40) * 2:(y + 12) * 2, (x - 25) * 2:(x + 25) * 2])
+
+        io.swipe.reset_mock()
+        portraits.identify.return_value = "two", 30
+        with self.assertRaisesRegex(FormationError, "第 2 行第 4 列"):
+            editor.place(before, card, cell, 6, sprites)
         io.swipe.assert_called_once()
 
     def test_scan_requires_all_filter_and_known_count_before_clearing(self):
