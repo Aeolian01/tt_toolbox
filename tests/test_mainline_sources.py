@@ -333,7 +333,7 @@ class GuideRoutingTests(unittest.TestCase):
         self.assertIn(exact.units[-1].name, self.worker.status.message)
 
     @patch("toolbox.mainline.Editor")
-    def test_changed_lane_after_preflight_preserves_board(self, edit):
+    def test_changed_lane_after_preflight_stops_before_placement(self, edit):
         scene = replace(self.scene, stage=(30, 53), boss=False)
         self.worker.set_stage(scene.stage)
         self.worker.chapter_cache[30] = ()

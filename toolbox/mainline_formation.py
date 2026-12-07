@@ -160,14 +160,8 @@ class Portraits:
             spans = [(left, right) for left, right in zip(borders, borders[1:])
                      if 61 <= right - left <= 64 and right < 398]
             if spans:
-                left, right = spans[0]
-                # The edge fade can hide the left border of the first visible card.
-                edge_right = borders[0]
-                edge_left = edge_right - (right - left)
-                if 8 <= edge_left < 18 and 8 <= left - edge_right <= 11:
-                    spans.insert(0, (edge_left, edge_right))
-                # Dimmed artwork can add a dark vertical line between the real borders.
-                # Recover a split card only when its gap to a confirmed neighbour also fits.
+                # A dark line inside the artwork can split a full card. Require both visible
+                # borders and the expected gap to a neighbour before accepting such a card.
                 neighbors = tuple(spans)
                 for left, right in combinations(borders, 2):
                     if (61 <= right - left <= 64 and right < 398 and (left, right) not in neighbors
@@ -240,7 +234,7 @@ def changed_cells(before, after, threshold=21):
 
 
 class Editor:
-    """Work from fresh guarded frames. No board input occurs during roster preflight."""
+    """Scan the undeployed roster, then verify each placement on fresh guarded frames."""
     def __init__(self, io, portraits):
         self.io = io
         self.portraits = portraits
@@ -266,9 +260,16 @@ class Editor:
 
     def scan(self, sprites):
         families = set(sprites.values())
-        frame, _ = self.io.read()
+        frame, scene = self.io.read()
         if not self.io.all_selected(frame):
             raise FormationError("请在上阵页选择「全部」塔塔后按 F8。")
+        if scene.count is None:
+            raise FormationError("读不出上阵塔塔数量。")
+        if scene.count:
+            self.io.clear(frame, scene.count)
+            frame, scene = self.io.read()
+            if scene.count != 0:
+                raise FormationError("一键下阵后未确认人数为 0/15，请检查上阵页。")
         frame = self.first_page(frame)
         found = set()
         for _ in range(PAGES):
@@ -283,13 +284,8 @@ class Editor:
 
     def apply(self, guide, sprites):
         empty, scene = self.io.read()
-        if scene.count is None:
-            raise FormationError("读不出上阵塔塔数量。")
-        if scene.count:
-            self.io.clear(empty, scene.count)
-            empty, scene = self.io.read()
         if scene.count != 0:
-            raise FormationError("一键下阵后未确认人数为 0/15，请检查上阵页。")
+            raise FormationError("布阵前未确认人数为 0/15，请检查上阵页。")
         remaining = {unit.family: cell for cell, unit in enumerate(guide.board) if unit is not None}
         expected_count = len(guide.units)
         verified = {}

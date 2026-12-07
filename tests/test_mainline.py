@@ -350,7 +350,7 @@ class ReplayTests(unittest.TestCase):
 
     @patch("toolbox.mainline.Editor")
     @patch("toolbox.mainline.fetch_chapter")
-    def test_no_verified_lineup_preserves_board_and_lists_missing_units(self, fetch, editor):
+    def test_no_verified_lineup_skips_placement_and_lists_missing_units(self, fetch, editor):
         fetch.return_value = (lineup(),)
         self.session.stage = self.session.failed = PREP.stage
         self.worker.portraits.load = Mock()
@@ -523,19 +523,24 @@ class FormationTests(unittest.TestCase):
                 card = portraits.cards(frame, {"bubbit": "droppit"}).get("droppit")
                 self.assertEqual(card.point if card else None, (114, 784) if neighbors else None)
 
-    def test_recovers_a_visible_card_with_its_left_border_faded(self):
+    def test_faded_edge_card_is_read_on_the_overlapping_page(self):
         frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        first_card = frame[681:731, 16:72]
+        faded = frame.copy()
+        faded[674:737, :16] = 255
+        shifted = np.roll(frame, 71, axis=1)
+        portraits = Portraits()
+        portraits.matches = Mock(side_effect=lambda crop, sprites: [(24, "surgehoof")]
+                                 if np.array_equal(crop, first_card) else [])
         sprites = {"surgehoof": "zapuni"}
-        for shift, expected in ((0, (43, 705)), (-9, None)):
-            with self.subTest(shift=shift):
-                faded = np.roll(frame, shift, axis=1)
-                faded[674:737, :18] = 255
-                first_card = faded[681:731, 16 + shift:72 + shift]
-                portraits = Portraits()
-                portraits.matches = Mock(side_effect=lambda crop, sprites: [(24, "surgehoof")]
-                                         if np.array_equal(crop, first_card) else [])
-                card = portraits.cards(faded, sprites).get("zapuni")
-                self.assertEqual(card.point if card else None, expected)
+        io = Mock(native_frame=None)
+        io.read.return_value = faded, replace(PREP, count=0, full=False)
+        editor = Editor(io, portraits)
+        editor.first_page = Mock(return_value=faded)
+        editor.scroll = Mock(return_value=shifted)
+        self.assertEqual(editor.scan(sprites), {"zapuni"})
+        editor.scroll.assert_called_once_with(RIGHT)
+        io.clear.assert_not_called()
 
     def test_scroll_waits_for_the_roster_to_stop(self):
         frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
@@ -602,6 +607,8 @@ class FormationTests(unittest.TestCase):
                 io.swipe.side_effect = swipe
                 editor = Editor(io, portraits)
                 guide = lineup(count=size)
+                self.assertEqual(editor.scan(guide.matching_sprites), set(guide.matching_sprites.values()))
+                self.assertEqual(count, 0)
                 if wrong_target:
                     with self.assertRaises(FormationError):
                         editor.apply(guide, guide.matching_sprites)
@@ -616,12 +623,33 @@ class FormationTests(unittest.TestCase):
                         self.assertTrue(np.all(board_patch(frame, cell) == grass))
                 io.clear.assert_called_once()
 
-    def test_formation_waits_for_zero_before_swiping_cards(self):
+    def test_scan_waits_for_zero_before_swiping_or_matching_cards(self):
         frame = np.zeros((960, 432, 3), np.uint8)
         io = Mock()
         io.read.side_effect = [(frame, PREP), (frame, replace(PREP, full=False, count=1))]
+        portraits = Mock()
+        with self.assertRaisesRegex(FormationError, "0/15"):
+            Editor(io, portraits).scan(lineup().matching_sprites)
+        io.clear.assert_called_once()
+        io.swipe.assert_not_called()
+        portraits.cards.assert_not_called()
+
+    def test_scan_requires_all_filter_and_known_count_before_clearing(self):
+        for all_selected, count in ((False, 15), (True, None)):
+            with self.subTest(all_selected=all_selected, count=count):
+                io = Mock()
+                io.read.return_value = Mock(), replace(PREP, count=count)
+                io.all_selected.return_value = all_selected
+                with self.assertRaises(FormationError):
+                    Editor(io, Mock()).scan(lineup().matching_sprites)
+                io.clear.assert_not_called()
+                io.swipe.assert_not_called()
+
+    def test_placement_stops_if_board_changed_after_scan(self):
+        io = Mock()
+        io.read.return_value = Mock(), replace(PREP, count=1, full=False)
         guide = lineup()
         with self.assertRaisesRegex(FormationError, "0/15"):
             Editor(io, Mock()).apply(guide, guide.matching_sprites)
-        io.clear.assert_called_once()
+        io.clear.assert_not_called()
         io.swipe.assert_not_called()

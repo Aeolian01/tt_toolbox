@@ -126,7 +126,8 @@ class BoardInput:
         point = button(frame)
         if point is None:
             raise FormationError("未确认右下角「一键下阵」按钮。")
-        self.send(point, lambda fresh, scene: scene.count == count and button(fresh) == point)
+        self.send(point, lambda fresh, scene: scene.count == count and self.all_selected(fresh)
+                  and button(fresh) == point)
 
     def all_selected(self, frame, _=None):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
