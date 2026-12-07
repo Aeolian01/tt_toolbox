@@ -66,16 +66,23 @@ def integer_digit_count(crop):
     return len(glyphs)
 
 
-def _decimal_layout(ink):
-    """Locate the digits and decimal dot in the lobby's abbreviated label."""
+def _decimal_layout(ink, *, allow_whole=False):
+    """Locate the digits around the dot in a 万 label."""
     _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
     parts = sorted(stats[1:, :4].tolist())
     height = max((h for _, _, _, h in parts), default=0)
     if height < 8:
         return None
     glyphs = [part for part in parts if part[3] >= height * .58]
-    if not 3 <= len(glyphs) <= 6:
+    if not 2 <= len(glyphs) <= 6:
         return None
+    if allow_whole and len(parts) == len(glyphs) <= 4:
+        *digits, (x, _, w, h) = glyphs
+        if (0 < digits[0][0] <= ink.shape[0] * .65 and x+w < ink.shape[1]
+                and all(0 < top < top+height < ink.shape[0] for _, top, _, height in glyphs)
+                and w >= 1.13 * max(g[2] for g in digits)
+                and h >= .92 * max(g[3] for g in digits)):
+            return (len(digits), 0), glyphs
     # The last tall glyph is the 万 suffix. The dot sits on the digit baseline.
     baseline = max(y + h for _, y, _, h in glyphs[:-1])
     shapes = set()
@@ -91,6 +98,18 @@ def _decimal_layout(ink):
     if len(shapes) == 1:
         return shapes.pop(), glyphs
     return None
+
+
+def arena_wan_shape(crop):
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    whole = None
+    for threshold in (170, 145):
+        layout = _decimal_layout(cv2.inRange(gray, threshold, 255), allow_whole=True)
+        if layout is not None:
+            if layout[0][1]:
+                return layout[0]
+            whole = layout[0]
+    return whole
 
 
 @cache
@@ -157,7 +176,7 @@ def read_lobby_balance(image, region, texts, ocr):
     return balance if balance is not None else read_lobby_digits(gray)
 
 
-def read_balance(texts, *, decimal_shape=None, integer_digits=None):
+def read_balance(texts, *, decimal_shape=None, integer_digits=None, verify_whole_wan=False):
     """Prefer a complete 万 label to digits that may have lost that suffix."""
     integers = []
     for text in texts:
@@ -181,6 +200,8 @@ def read_balance(texts, *, decimal_shape=None, integer_digits=None):
         text = "".join(text.split()).replace("·", ".")
         text = re.sub(r"(?<=[0-9])[,、。](?=[0-9])", ".", text)
         match = re.fullmatch(r"[)」》《]*(\d{1,3})(?:\.(\d{1,2}))?万", text, re.ASCII)
+        if match and verify_whole_wan and match[2] is None and decimal_shape is None:
+            continue
         if match and (decimal_shape is None or decimal_shape == (len(match[1]), len(match[2] or ""))):
             units = int(match[1]) * 10000
             fraction = int((match[2] or "").ljust(2, "0")) * BALANCE_STEP

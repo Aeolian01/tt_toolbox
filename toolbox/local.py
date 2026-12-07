@@ -20,7 +20,7 @@ DEFAULTS = {
              "require_cast_luck": False, "min_cast_luck": 8,
              "max_casts": 20, "latency": 60, "video_delay": 60},
     "ruins": {"budget": 20, "retreat_below": 30, "s_retreat_below": 60},
-    "hunt": {"budget": 20000, "stock": 5, "room_cap": 5000},
+    "hunt": {"budget": 20000, "stock": 5},
 }
 
 
@@ -68,7 +68,7 @@ def setting_values(group, source):
         "latency": (0, 250), "video_delay": (0, 250),
         "budget": (1, 999999999 if group == "hunt" else 99999999),
         "retreat_below": (0, 100), "s_retreat_below": (0, 100),
-        "stock": (1, 999), "room_cap": (200, 999999999),
+        "stock": (1, 999),
     }
     for key, default in DEFAULTS[group].items():
         value = source.get(key, default)

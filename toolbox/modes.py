@@ -7,7 +7,7 @@ import queue
 from fisher.android_runtime import AndroidRuntime, FishingProgress, android_config
 from fisher.ruins import Expedition, LABELS as RUINS_LABELS
 from fisher.ruins_runtime import RuinsRuntime
-from hunt.session import ROOM_CAP
+from hunt.session import ROOM_LOCK_SECONDS
 from hunt.worker import Worker
 from rally.runtime import Runtime as RallyRuntime
 from rally.session import Session as RallySession
@@ -24,6 +24,7 @@ RALLY_LABELS = {
     "battle_result": "总攻完成", "result_wait": "复核总攻结果",
     "grouped_rewards": "夺金扭蛋奖励",
     "daily_report": "昨日战报",
+    "score_boost": "积分获取提升",
     "result_covered": "总攻详情遮挡结算",
     "rally_failure": "总攻未完成", "rally_failure_wait": "复核总攻失败提示",
 }
@@ -98,7 +99,7 @@ class ModeRuntime:
         elif self.mode == "rally":
             runtime.begin()
         else:
-            runtime.begin(values["budget"], values["stock"], False, values.get("room_cap", ROOM_CAP))
+            runtime.begin(values["budget"], values["stock"], False)
         return ""
 
     def pause(self):
@@ -126,7 +127,7 @@ class ModeRuntime:
             self.runtime.command("new", values["budget"])
         elif self.mode == "hunt":
             self.gate.set(False)
-            self.runtime.reset_round(values["budget"], values["stock"], values.get("room_cap", ROOM_CAP))
+            self.runtime.reset_round(values["budget"], values["stock"])
         return ""
 
     def status(self):
@@ -169,11 +170,10 @@ class ModeRuntime:
             return Status(RALLY_LABELS.get(status.state, "总攻详情"), status.message,
                           f"已确认申请 {status.count} 次", status.frame, runtime.enabled.is_set())
         scene = status.scene
-        cap = f" / {status.room_cap:,}" if status.room == 200 else ""
-        counts = f"累计 {status.spent:,}"
+        counts = f"已确认累计 {status.spent:,}" if status.spend_incomplete else f"累计 {status.spent:,}"
         if status.resumable:
             counts += " / 无上限" if status.budget is None else f" / {status.budget:,}"
-        counts += f" · 本房 {status.room_spent:,}{cap}"
+        counts += f" · 首次开锁后最多 {ROOM_LOCK_SECONDS} 秒退场"
         if status.reserved:
             counts += f" · 待确认 {status.reserved:,}"
         multiplier = f"{scene.multiplier} 倍" if scene.multiplier else "倍率待识别"
@@ -182,8 +182,6 @@ class ModeRuntime:
         reason = status.reason
         if status.last_exit_reason is not None:
             reason += f"\n上房退场 · {status.last_exit_reason}"
-            if status.last_room_debit is not None:
-                reason += f" · 实扣 {status.last_room_debit:,} 金猎币"
         return Status(HUNT_LABELS.get(scene.screen, "围猎画面待识别"), reason, counts,
                       status.image, runtime.allowed(),
                       f"{multiplier} · 锁定库存 {stock} · 金猎币 {coins}")

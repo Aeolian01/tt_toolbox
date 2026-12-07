@@ -80,14 +80,14 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.clicks, [SWEEP])
         self.feed(replace(ROOM_1, coins=89999, locks=5))
         self.assertEqual(self.clicks[-1], (30, 30))
-        self.assertEqual((self.session.spent, self.session.room_spent), (0, 0))
+        self.assertEqual(self.session.spent, 0)
         self.assertIn("解锁", self.feed(replace(LOBBY, room_200_locked=True)))
         self.assertEqual(self.clicks, [SWEEP, (30, 30)])
         self.feed(LOBBY)
         self.assertEqual(self.clicks[-1], (50, 50))
-        self.assertEqual(self.session.room_spent, 0)
+        self.assertTrue(self.session.lobby_seen)
         self.feed(replace(ROOM_200, locks=5, shaman=False))
-        self.assertEqual(self.session.room_spent, 0)
+        self.assertFalse(self.session.lobby_seen)
         self.assertEqual(self.session.spent, 0)
 
     def test_stale_sweep_reservation_does_not_block_recovery_after_missing_frames(self):
@@ -124,8 +124,8 @@ class Replay(unittest.TestCase):
         with patch("hunt.runtime.time", return_value=143):
             self.feed(replace(arena, locks=5))
         self.assertEqual(self.clicks, [SWEEP, (25, 25), SWEEP, SWEEP, (25, 25), (30, 30)])
-        self.assertEqual((self.session.spent, self.session.room_spent, self.session.pending.reserved),
-                         (0, 0, 0))
+        self.assertEqual((self.session.spent, self.session.pending.reserved),
+                         (0, 0))
 
     def test_1x_legacy_rage_reservation_recovers_without_a_second_click(self):
         session = self.session
@@ -143,21 +143,27 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.clicks, [SWEEP])
         self.assertEqual(self.session.rage_until, 120)
 
-    def test_confirmed_lock_consumption_prevents_reactivation_during_30_seconds(self):
+    def test_resume_keeps_first_deadline_and_new_room_gets_its_own_timer(self):
         self.in_200()
         with patch("hunt.runtime.time", return_value=100):
             self.feed(READY_200)
+        active = replace(ROOM_200, locks=3, coins=89800)
         with patch("hunt.runtime.time", return_value=101):
-            self.feed(replace(ROOM_200, locks=3, coins=89800))
+            self.feed(active)
         self.reload()
-        self.assertEqual(self.session.lock_until, 130)
-        ready_again = replace(READY_200, locks=3, coins=89800)
-        with patch("hunt.runtime.time", return_value=128):
-            self.feed(ready_again)
+        self.assertEqual(self.session.auto_started_at, 100)
+        with patch("hunt.runtime.time", return_value=108):
+            self.feed(active, allowed=False)
+            self.feed(Scene())
         self.assertEqual(self.clicks, [(20, 20)])
-        with patch("hunt.runtime.time", return_value=130):
-            self.feed(ready_again)
-        self.assertEqual(self.clicks, [(20, 20), (20, 20)])
+        with patch("hunt.runtime.time", return_value=109):
+            self.feed(active)
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.feed(replace(LOBBY, coins=89800))
+        with patch("hunt.runtime.time", return_value=115):
+            self.feed(replace(READY_200, locks=3, coins=89800))
+        self.assertEqual(self.clicks, [(20, 20), (30, 30), (50, 50), (20, 20)])
+        self.assertEqual(self.session.auto_started_at, 115)
 
     def test_1x_sweep_directions_follow_fresh_targets_and_rage_waits_for_one(self):
         old_aim = Reading(ROOM_1, {"sweep": SWEEP}, "arena")
@@ -330,13 +336,13 @@ class Replay(unittest.TestCase):
         self.assertTrue(worker.profile.read.call_args.kwargs["read_lobby_coins"])
 
     def test_game_exit_preserves_a_pending_200x_lock_and_real_debits(self):
-        self.in_200(spent=800, room_spent=200, auto_balance=90000,
+        self.in_200(spent=800, auto_balance=90000,
                     pending=Pending("lock", opening_locks=4, opening_coins=90200, sent_at=99))
         worker = Worker(Mock(), self.path.parent)
         worker.controller = self.controller
         worker.game_exited(100)
         restored = Ledger(self.path).load()
-        self.assertEqual((restored.spent, restored.room_spent, restored.auto_balance), (800, 200, 90000))
+        self.assertEqual((restored.spent, restored.auto_balance), (800, 90000))
         self.assertEqual(restored.pending, self.session.pending)
 
     def test_held_touch_can_tap_with_a_second_finger_without_releasing_sweep(self):
@@ -401,8 +407,8 @@ class Replay(unittest.TestCase):
         self.assertIsNotNone(worker.action_block("enter_200", Scene("lobby", 200)))
         self.assertIsNone(worker.action_block("select_lower", Scene("lobby", 200)))
 
-    def test_carousel_confirms_changes_before_entering_and_preserves_room_spend(self):
-        self.in_200(room_spent=750, spent=750)
+    def test_carousel_confirms_changes_before_entering_and_preserves_total_spend(self):
+        self.in_200(spent=750)
         high = Scene("lobby", 200, locks=0)
         self.feed(high)
         self.reload()
@@ -412,9 +418,9 @@ class Replay(unittest.TestCase):
         self.feed(Scene("lobby", 100))
         self.feed(Scene("lobby", 1))
         self.assertEqual(self.clicks, [(41, 41), (41, 41), (40, 40)])
-        self.assertEqual(self.session.room_spent, 750)
+        self.assertEqual(self.session.spent, 750)
         self.feed(replace(ROOM_1, coins=None, coins_abbreviated="46.19万", locks=0))
-        self.assertEqual((self.session.spent, self.session.room_spent), (750, 0))
+        self.assertEqual(self.session.spent, 750)
         self.assertEqual(self.clicks[-1], SWEEP)
 
     def test_carousel_switches_toward_200_without_entering_the_wrong_room(self):
@@ -463,7 +469,7 @@ class Replay(unittest.TestCase):
         self.feed(replace(ROOM_200, locks=3, coins=89600))
         self.feed(replace(ROOM_200, locks=3, coins=89400))
         self.assertEqual(self.clicks, [(20, 20)])
-        self.assertEqual((self.session.spent, self.session.room_spent), (600, 600))
+        self.assertEqual(self.session.spent, 600)
 
     def test_kill_during_auto_fire_exits_and_preserves_final_spend(self):
         self.in_200()
@@ -583,15 +589,32 @@ class Replay(unittest.TestCase):
         self.assertIsNone(self.session.decision(replace(frame, reticle_stable=True, shaman=True), 104)[0])
         self.assertIn("连续读到准星", self.session.decision(replace(frame, reticle_stable=True), 104)[1])
 
-    def test_timed_exit_uses_calibrated_rate_without_counting_estimates_as_debits(self):
-        self.in_200(room_cap=5000, auto_balance=90000, auto_started_at=100, shaman_locked_at=102)
-        waiting = replace(ROOM_200, coins=None, shaman=False, lock_on_shaman=False, reticle_mode=True,
-                          auto_spend_rate=700, auto_stop_margin=2600)
-        self.assertIsNone(self.session.decision(waiting, 103.4)[0])
-        self.assertEqual(self.session.decision(waiting, 103.5), ("exit", "已到单房定时退场点，场上无萨满"))
-        other = replace(waiting, shaman=True)
-        self.assertEqual(self.session.decision(other, 105), (None, "已到单房退场点，场上还有萨满，继续复核"))
+    def test_fixed_exit_deadline_is_independent_of_rate_and_target(self):
+        self.in_200(auto_balance=90000, auto_started_at=100)
+        for rate in (None, 200, 700):
+            for other in (None, False, True):
+                with self.subTest(rate=rate, other=other):
+                    scene = replace(ROOM_200, auto_spend_rate=rate, other_shaman=other)
+                    self.assertIsNone(self.session.decision(scene, 107.99)[0])
+                    self.assertEqual(self.session.decision(scene, 108), ("exit", "首次开锁已满 8 秒，退出 200 倍场"))
         self.assertEqual(self.session.spent, 0)
+
+    def test_timer_starts_when_the_first_lock_tap_is_sent(self):
+        self.in_200()
+        with patch("hunt.runtime.time", return_value=100) as clock:
+            def tap(point):
+                clock.return_value = 101
+                return self.tap(point)
+
+            self.feed(READY_200, tap=tap)
+            self.reload()
+            active = replace(ROOM_200, locks=3)
+            clock.return_value = 108.9
+            self.feed(active)
+            self.assertEqual(self.clicks, [(20, 20)])
+            clock.return_value = 109
+            self.feed(active)
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
 
     def test_canceled_lock_does_not_start_the_retreat_timer(self):
         self.in_200()
@@ -613,8 +636,8 @@ class Replay(unittest.TestCase):
         with patch("hunt.runtime.time", return_value=102.5):
             self.assertIn("正在复核萨满准星", self.feed(hidden))
         self.assertEqual(self.clicks, [(20, 20)])
-        with patch("hunt.runtime.time", return_value=103.5):
-            self.assertIn("单房定时退场点", self.session.decision(hidden, 103.5)[1])
+        with patch("hunt.runtime.time", return_value=108):
+            self.assertIn("首次开锁已满 8 秒", self.session.decision(hidden, 108)[1])
             self.feed(hidden)
         self.assertEqual(self.clicks, [(20, 20), (30, 30)])
 
@@ -657,7 +680,7 @@ class Replay(unittest.TestCase):
         self.assertIsNone(watch.consume(100.2))
 
     def test_video_exit_uses_confirmed_button_without_requesting_another_original(self):
-        self.in_200(room_cap=5000, auto_balance=90000, auto_started_at=100)
+        self.in_200(auto_balance=90000, auto_started_at=100)
         scene = replace(ROOM_200, shaman=False, lock_on_shaman=False, reticle_mode=True,
                         auto_spend_rate=700, auto_stop_margin=2600)
         log = self.path.parent / "hunt.jsonl"
@@ -666,7 +689,7 @@ class Replay(unittest.TestCase):
         image = np.full((12, 8, 3), 29, np.uint8)
         self.controller.update(Reading(scene, {"exit": (30, 30)}, "arena", exit_from_video=True, exit_image=image))
         refresh = Mock(side_effect=AssertionError("unexpected native capture"))
-        with patch("hunt.runtime.time", return_value=103.5):
+        with patch("hunt.runtime.time", return_value=108):
             self.controller.step(refresh, self.tap, lambda: True, refresh_exit=refresh)
         self.assertEqual(self.clicks, [(30, 30)])
         entry = json.loads(log.read_text(encoding="utf-8"))
@@ -675,17 +698,17 @@ class Replay(unittest.TestCase):
         np.testing.assert_array_equal(saved, image)
 
     def test_timed_native_exit_can_recheck_without_another_balance_ocr(self):
-        self.in_200(room_cap=3000, auto_balance=253100, auto_started_at=100, auto_balance_step=100)
+        self.in_200(auto_balance=253100, auto_started_at=100, auto_balance_step=100)
         scene = replace(ROOM_200, shaman=False, lock_on_shaman=False, reticle_mode=True,
                         coins=None, coins_quantized=251300, auto_spend_rate=600,
                         auto_stop_margin=500, auto_total_margin=2600)
-        with patch("hunt.runtime.time", return_value=104.23):
+        with patch("hunt.runtime.time", return_value=108.23):
             self.feed(scene, fresh=replace(scene, coins_quantized=None, locks=None))
         self.assertEqual(self.clicks, [(30, 30)])
         self.assertEqual(self.session.spent, 1800)
 
     def test_older_video_balance_does_not_trigger_early_exit(self):
-        self.in_200(room_cap=5000, auto_balance=307800, auto_balance_step=100, auto_started_at=100)
+        self.in_200(auto_balance=307800, auto_balance_step=100, auto_started_at=100)
         scene = replace(ROOM_200, coins=None, coins_quantized=306800, reticle_mode=True,
                         auto_spend_rate=600, auto_stop_margin=500, auto_total_margin=2600)
         fresh = Reading(scene, {"exit": (30, 30)}, "arena", balance_captured_at=102.5)
@@ -707,33 +730,28 @@ class Replay(unittest.TestCase):
             self.controller.step(refresh, self.tap, lambda: True)
         self.assertEqual(self.clicks, [(30, 30)])
 
-    def test_missing_reticle_during_auto_fire_waits_for_timer_and_clear_arena(self):
-        self.in_200(room_cap=5000, auto_balance=88600, auto_started_at=100, spent=1400, room_spent=1400)
+    def test_missing_reticle_during_auto_fire_waits_until_fixed_deadline(self):
+        self.in_200(auto_balance=88600, auto_started_at=100, spent=1400, auto_start_spent=1400)
         pending = replace(ROOM_200, coins=88600, shaman=True, lock_on_shaman=False, reticle_mode=True,
                           auto_spend_rate=700, auto_stop_margin=2600)
-        self.assertEqual(self.session.decision(pending, 103.31), (None, "正在复核萨满准星"))
-        self.assertEqual(self.session.decision(pending, 103.6), (None, "已到单房退场点，场上还有萨满，继续复核"))
-        only_opening = replace(pending, other_shaman=False)
-        self.assertEqual(self.session.decision(only_opening, 103.6), ("exit", "已到单房定时退场点，场上无其他萨满"))
-        clear = replace(pending, shaman=False)
-        self.assertEqual(self.session.decision(clear, 103.6), ("exit", "已到单房定时退场点，场上无萨满"))
+        for other in (None, True, False):
+            scene = replace(pending, other_shaman=other)
+            self.assertEqual(self.session.decision(scene, 107.9), (None, "正在复核萨满准星"))
+            self.assertEqual(self.session.decision(scene, 108)[0], "exit")
 
-    def test_tighter_room_margin_keeps_independent_total_budget_reserve(self):
-        self.in_200(budget=7500, room_cap=5000, auto_balance=90000, auto_started_at=100)
-        scene = replace(ROOM_200, shaman=False, lock_on_shaman=False, reticle_mode=True,
-                        auto_spend_rate=600, auto_stop_margin=500, auto_total_margin=2600)
-        self.assertIsNone(self.session.decision(scene, 107.4)[0])
-        self.assertIn("单房定时退场点", self.session.decision(scene, 107.6)[1])
-        self.assertEqual(self.session.decision(replace(scene, shaman=True), 108.2),
-                         ("exit", "总预算剩余达到退场预留"))
+    def test_total_budget_can_trigger_a_protective_exit_before_deadline(self):
+        self.in_200(budget=6600, auto_balance=90000, auto_started_at=100)
+        scene = replace(ROOM_200, auto_spend_rate=600, auto_stop_margin=500, auto_total_margin=2600)
+        self.assertIsNone(self.session.decision(scene, 106.6)[0])
+        self.assertEqual(self.session.decision(scene, 106.7), ("exit", "总预算剩余达到退场预留"))
 
-    def test_room_protection_is_bounded_even_with_another_shaman_and_a_large_total_budget(self):
-        self.in_200(budget=20000, room_cap=5000, auto_balance=90000, auto_started_at=100)
+    def test_fixed_deadline_applies_even_with_another_shaman_and_a_large_total_budget(self):
+        self.in_200(budget=20000, auto_balance=90000, auto_started_at=100)
         scene = replace(ROOM_200, other_shaman=True, reticle_mode=True,
                         auto_spend_rate=600, auto_stop_margin=500, auto_total_margin=2600)
         self.assertIsNone(self.session.decision(scene, 107.6)[0])
         self.assertEqual(self.session.decision(scene, 108.1),
-                         ("exit", "已到单房预算保护额度，退出 200 倍场"))
+                         ("exit", "首次开锁已满 8 秒，退出 200 倍场"))
 
     def test_one_unknown_video_frame_keeps_first_clear_observation(self):
         watch = PortraitWatch.__new__(PortraitWatch)
@@ -808,7 +826,7 @@ class Replay(unittest.TestCase):
                          ("exit", "准星已切换目标，场内无其他萨满，退出 200 倍场"))
 
     def test_calibrated_balance_counts_debits_in_the_same_display_units_after_restart(self):
-        self.in_200(budget=20000, room_cap=5000)
+        self.in_200(budget=20000)
         opening = replace(READY_200, coins=None, coins_quantized=456200, auto_stop_margin=2600)
         self.feed(opening)
         self.assertEqual(self.session.auto_balance_step, 100)
@@ -816,7 +834,7 @@ class Replay(unittest.TestCase):
         self.reload()
         ongoing = replace(ROOM_200, coins=None, coins_quantized=454000, locks=3, auto_stop_margin=2600)
         self.feed(ongoing)
-        self.assertEqual(self.session.room_spent, 2200)
+        self.assertEqual(self.session.spent, 2200)
         self.assertEqual(self.clicks, [(20, 20)])
         self.feed(replace(ongoing, coins_quantized=453800, shaman=False, lock_on_shaman=False))
         self.assertEqual(self.clicks, [(20, 20), (30, 30)])
@@ -824,7 +842,7 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.session.auto_balance, 453800)
         self.feed(replace(LOBBY, coins=None, coins_quantized=452600))
         self.assertIsNone(self.session.auto_balance)
-        self.assertEqual(self.session.room_spent, 3600)
+        self.assertEqual(self.session.spent, 3600)
 
     def test_pending_exit_settles_when_the_lobby_switches_to_integer_coins(self):
         self.in_200(budget=18000, spent=3400, auto_balance=10900, auto_balance_step=100,
@@ -836,7 +854,6 @@ class Replay(unittest.TestCase):
         self.assertIsNone(self.session.auto_balance)
         self.assertIsNone(self.session.pending)
         self.assertTrue(self.session.lobby_seen)
-        self.assertEqual(self.session.last_room_debit, 3200)
         self.assertEqual(self.session.spent, 6600)
         self.controller.reconcile(self.controller.stable, 112)
         self.assertEqual(self.session.spent, 6600)
@@ -851,7 +868,7 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.session.spent, 2400)
 
     def test_bad_arena_balance_followed_by_20_33_wan_in_lobby_settles_after_restart(self):
-        self.in_200(budget=None, room_spent=800, spent=2400, auto_balance=203900, auto_balance_step=100,
+        self.in_200(budget=None, spent=2400, auto_balance=203900, auto_balance_step=100,
                     pending=Pending("exit"))
         wrong = replace(ROOM_200, coins=None, coins_quantized=103300)
         frame = Reading(wrong, {}, "arena", exit_from_video=True, balance_captured_at=50)
@@ -859,17 +876,55 @@ class Replay(unittest.TestCase):
             self.controller.update(frame)
             self.controller.step(lambda: frame, self.tap, lambda: True)
         saved = Ledger(self.path).load()
-        self.assertEqual((saved.spent, saved.room_spent, saved.auto_balance), (2400, 800, 203900))
+        self.assertEqual((saved.spent, saved.auto_balance), (2400, 203900))
         self.assertEqual(saved.pending.action, "exit")
         self.reload()
         lobby = replace(LOBBY, multiplier=200, coins_quantized=203300, coins_abbreviated="20.33万")
         self.feed(lobby, buttons={})
         self.feed(lobby, buttons={})
-        self.assertEqual((self.session.spent, self.session.last_room_debit), (3000, 1400))
+        self.assertEqual(self.session.spent, 3000)
         self.assertIsNone(self.session.auto_balance)
         self.assertIsNone(self.session.pending)
         self.assertTrue(self.session.lobby_seen)
         self.assertEqual(self.clicks, [])
+
+    def test_unlimited_round_resumes_from_an_old_ledger_with_a_conflicting_lobby_balance(self):
+        self.in_200(budget=None, spent=19600, auto_balance=730000, auto_balance_step=100,
+                    auto_started_at=100, pending=Pending("exit", sent_at=105))
+        self.controller.ledger.save(self.session)
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        data.update(room_spent=0, room_cap=5700, last_room_debit=2800)
+        self.path.write_text(json.dumps(data), encoding="utf-8")
+        self.reload()
+        lobby = replace(LOBBY, multiplier=200, coins_quantized=464700)
+        self.feed(lobby)
+        self.assertEqual(self.clicks, [(50, 50)])
+        self.reload()
+        self.assertIsNone(self.session.auto_balance)
+        self.assertTrue(self.session.spend_incomplete)
+        self.assertEqual(self.session.spent, 19600)
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertFalse({"room_spent", "room_cap", "last_room_debit"} & saved.keys())
+        worker = Worker(Mock(), self.path.parent)
+        worker.controller = self.controller
+        self.assertIn("新一轮", worker.begin_session(object(), 20000, 5, False, self.session.device))
+
+    def test_conflicting_lobby_balance_keeps_the_ledger_and_logs_once_per_reading(self):
+        self.in_200(budget=40000, spent=19600, auto_balance=730000, auto_balance_step=100,
+                    pending=Pending("exit", sent_at=100))
+        log = HuntLog(self.path.parent / "hunt.jsonl")
+        self.addCleanup(log.close)
+        lobby = replace(LOBBY, multiplier=200, coins_quantized=464700)
+        for seconds in (12, 13, 535):
+            reason = self.feed(lobby, buttons={})
+            self.assertIn("上次记录 730,000，大厅 464,700，差额 265,300", reason)
+            log.wait(self.session, lobby, f"{reason} · 已连续 {seconds} 秒未确认")
+        self.assertEqual((self.session.spent, self.session.pending.action), (19600, "exit"))
+        self.assertEqual(self.clicks, [])
+        updated = replace(lobby, coins_quantized=464500)
+        log.wait(self.session, updated, self.feed(updated, buttons={}))
+        records = [json.loads(line) for line in log.path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([r["游戏余额"] for r in records], [464700, 464500])
 
     def test_native_reread_after_a_bad_video_balance_avoids_a_spurious_exit(self):
         self.in_200(auto_balance=203900, auto_balance_step=100)
@@ -882,10 +937,10 @@ class Replay(unittest.TestCase):
         self.controller.step(reread, self.tap, lambda: True)
         reread.assert_called_once()
         self.assertEqual(self.clicks, [])
-        self.assertEqual((self.session.spent, self.session.room_spent, self.session.auto_balance), (200, 200, 203700))
+        self.assertEqual((self.session.spent, self.session.auto_balance), (200, 203700))
 
     def test_large_lobby_debit_requires_two_distinct_captures_and_is_booked_once(self):
-        self.in_200(budget=None, room_cap=200000, spent=600, room_spent=400, auto_balance=303300,
+        self.in_200(budget=None, spent=600, auto_balance=303300,
                     auto_balance_step=100, pending=Pending("exit", sent_at=100))
         lobby = Reading(replace(LOBBY, multiplier=200, coins_quantized=203300), {}, "lobby",
                         balance_captured_at=100)
@@ -907,32 +962,32 @@ class Replay(unittest.TestCase):
         step(replace(lobby, balance_captured_at=101))
         step(replace(lobby, balance_captured_at=102))
         saved = Ledger(self.path).load()
-        self.assertEqual((saved.spent, saved.room_spent, saved.last_room_debit), (100600, 100400, 100400))
+        self.assertEqual(saved.spent, 100600)
         self.assertIsNone(saved.auto_balance)
         self.assertIsNone(saved.pending)
         self.assertTrue(saved.lobby_seen)
         self.assertEqual(self.clicks, [])
 
-    def test_room_allowance_triggers_recheck_and_an_unrelated_balance_cannot_confirm_it(self):
-        self.in_200(room_cap=1000, auto_balance=10000)
+    def test_large_debit_triggers_recheck_and_an_unrelated_balance_cannot_confirm_it(self):
+        self.in_200(auto_balance=10000)
 
         def read(coins, at):
             frame = Reading(replace(ROOM_200, coins=coins), {}, "arena", balance_captured_at=at)
             self.controller.reconcile(frame)
 
         read(9200, 10)
-        self.assertEqual(self.session.room_spent, 800)
-        read(8200, 11)
-        read(8000, 12)
+        self.assertEqual(self.session.spent, 800)
+        read(4200, 11)
+        read(4000, 12)
         read(None, 13)
-        self.assertEqual((self.session.room_spent, self.session.auto_balance), (800, 9200))
-        read(8000, 14)
-        self.assertEqual(self.session.room_spent, 800)
-        read(8000, 15)
-        self.assertEqual((self.session.room_spent, self.session.auto_balance), (2000, 8000))
+        self.assertEqual(self.session.auto_balance, 9200)
+        read(4000, 14)
+        self.assertEqual(self.session.spent, 800)
+        read(4000, 15)
+        self.assertEqual(self.session.auto_balance, 4000)
 
     def test_active_exit_uses_fast_fresh_read_and_waits_if_another_shaman_appears(self):
-        self.in_200(spent=5000, room_spent=5000, auto_balance=90000)
+        self.in_200(spent=5000, auto_balance=90000)
         clear = replace(ROOM_200, shaman=False, lock_on_shaman=False)
         stable = Reading(clear, {"exit": (30, 30)}, "arena")
         self.controller.update(stable)
@@ -975,7 +1030,7 @@ class Replay(unittest.TestCase):
         for outcome in ("kill", "left"):
             with self.subTest(outcome=outcome):
                 self.clicks.clear()
-                self.in_200(room_spent=400, spent=500)
+                self.in_200(spent=500)
                 other = replace(ROOM_200, shaman=False, lock_on_shaman=False)
                 self.feed(replace(other, shaman_outcome=outcome))
                 self.assertEqual(self.clicks, [])
@@ -988,20 +1043,20 @@ class Replay(unittest.TestCase):
                     continue
                 self.assertEqual(self.clicks, [(30, 30)])
                 self.feed(Scene())
-                self.assertEqual(self.session.room_spent, 400)
+                self.assertEqual(self.session.spent, 500)
                 self.feed(replace(LOBBY, locks=4))
                 self.assertEqual(self.clicks[-1], (50, 50))
-                self.assertEqual(self.session.room_spent, 400)
+                self.assertEqual(self.session.spent, 500)
                 self.feed(other)
-                self.assertEqual(self.session.room_spent, 0)
+                self.assertFalse(self.session.lobby_seen)
                 self.assertEqual(self.session.spent, 500)
 
     def test_budget_exit_accepts_changing_fresh_balance_and_reconciles_final_debit(self):
-        self.in_200(room_spent=4200, spent=4200)
+        self.in_200(spent=4200)
         self.feed(READY_200)
         absent = replace(ROOM_200, shaman=False, lock_on_shaman=False)
         self.feed(replace(absent, coins=89600), fresh=replace(absent, coins=89400))
-        self.assertEqual((self.session.spent, self.session.room_spent), (4800, 4800))
+        self.assertEqual(self.session.spent, 4800)
         self.assertEqual(self.clicks, [(20, 20), (30, 30)])
         self.reload()
         self.feed(replace(LOBBY, coins_abbreviated="8.92万"))
@@ -1009,9 +1064,8 @@ class Replay(unittest.TestCase):
         self.feed(replace(LOBBY, coins=89200))
         self.assertIsNone(self.session.auto_balance)
         self.assertEqual(self.session.spent, 5000)
-        self.assertEqual(self.session.room_spent, 5000)
         self.feed(replace(ROOM_200, shaman=False, lock_active=False, lock_on_shaman=False))
-        self.assertEqual((self.session.spent, self.session.room_spent), (5000, 0))
+        self.assertEqual(self.session.spent, 5000)
 
     def test_lock_requires_headroom_for_exit(self):
         for kwargs, scene, reason in (
@@ -1093,19 +1147,18 @@ class Replay(unittest.TestCase):
             self.assertEqual(self.clicks, [])
             self.assertIsNone(self.session.pending)
 
-    def test_room_threshold_waits_for_shaman_and_blocks_starting_another_lock(self):
-        self.in_200(room_cap=600)
-        self.feed(READY_200)
-        self.feed(replace(ROOM_200, coins=89200, locks=3))
-        self.assertEqual(self.clicks, [(20, 20)])
+    def test_confirmed_end_exits_early_without_starting_another_lock(self):
+        self.in_200()
+        with patch("hunt.runtime.time", return_value=100):
+            self.feed(READY_200)
+        with patch("hunt.runtime.time", return_value=102):
+            self.feed(replace(ROOM_200, coins=89200, locks=3))
         inactive = replace(READY_200, coins=89200, locks=3)
-        self.feed(inactive)
-        self.session.lock_until = 0
-        self.assertIn("本房预算", self.feed(inactive))
-        self.assertEqual(self.clicks, [(20, 20)])
-        self.feed(replace(inactive, shaman=False))
+        with patch("hunt.runtime.time", return_value=103):
+            self.feed(inactive)
         self.assertEqual(self.clicks, [(20, 20), (30, 30)])
-        self.assertEqual((self.session.spent, self.session.room_spent), (800, 800))
+        self.assertEqual(self.session.room_exit_reason, "已确认锁定效果结束，退出 200 倍场")
+        self.assertEqual(self.session.spent, 800)
 
     def test_total_budget_guard_exits_during_auto_fire_with_shaman_present(self):
         self.in_200(budget=1000)
@@ -1115,24 +1168,24 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.session.spent, 600)
 
     def test_unlimited_budget_enters_and_locks_after_passing_old_budget(self):
-        self.in_200(budget=None, spent=50000, room_cap=5000)
+        self.in_200(budget=None, spent=50000)
         self.assertEqual(self.session.decision(replace(LOBBY, multiplier=200))[0], "enter_200")
         self.feed(READY_200)
         self.assertEqual(self.clicks, [(20, 20)])
         self.reload()
         self.assertIsNone(self.session.budget)
         self.feed(replace(ROOM_200, coins=89400, locks=3))
-        self.assertEqual((self.session.spent, self.session.room_spent), (50600, 600))
+        self.assertEqual(self.session.spent, 50600)
         self.assertEqual(self.clicks, [(20, 20)])
-        self.assertIn("本房预算", self.session.lock_block(READY_200, pending_debit=4000))
+        self.assertIsNone(self.session.lock_block(READY_200))
         self.assertIn("余额不足", self.session.lock_block(replace(READY_200, coins=400)))
 
-    def test_unlimited_firing_exits_for_room_or_wallet_and_logs_actual_spend(self):
+    def test_unlimited_firing_exits_on_deadline_or_low_wallet_and_logs_total(self):
         scene = replace(ROOM_200, other_shaman=True, reticle_mode=True,
                         auto_spend_rate=600, auto_stop_margin=500, auto_total_margin=2600)
         self.in_200(budget=None, spent=50000, auto_start_spent=50000, auto_started_at=100,
-                    auto_balance=90000, room_cap=5000)
-        self.assertEqual(self.session.decision(scene, 108.1), ("exit", "已到单房预算保护额度，退出 200 倍场"))
+                    auto_balance=90000)
+        self.assertEqual(self.session.decision(scene, 108.1), ("exit", "首次开锁已满 8 秒，退出 200 倍场"))
         self.session.auto_balance = 3200
         scene = replace(scene, coins=3200)
         self.assertEqual(self.session.decision(scene, 101), ("exit", "游戏余额达到退场预留"))
@@ -1148,7 +1201,7 @@ class Replay(unittest.TestCase):
 
     def test_resume_switches_budget_without_clearing_debits_or_reservations(self):
         pending = Pending("shot", 90000, 200)
-        self.in_200(budget=20000, spent=18000, room_spent=800, pending=pending)
+        self.in_200(budget=20000, spent=18000, pending=pending)
         worker = Worker(Mock(), self.path.parent)
         worker.controller = self.controller
 
@@ -1161,22 +1214,22 @@ class Replay(unittest.TestCase):
         self.assertIsNone(self.session.budget)
         self.assertIsNone(resume(18200))
         saved = Ledger(self.path).load()
-        self.assertEqual((saved.budget, saved.spent, saved.room_spent, saved.pending), (18200, 18000, 800, pending))
+        self.assertEqual((saved.budget, saved.spent, saved.pending), (18200, 18000, pending))
 
     def test_disconnect_reopen_and_delayed_debit_count_exactly_once(self):
-        self.in_200(room_spent=800, spent=1000)
+        self.in_200(spent=1000)
         self.feed(READY_200)
         self.controller.disconnected()
         self.reload()
         self.feed(ROOM_200, allowed=False)
         self.feed(ROOM_200)
-        self.assertEqual((self.session.spent, self.session.room_spent), (1000, 800))
+        self.assertEqual(self.session.spent, 1000)
         self.assertEqual(self.clicks, [(20, 20)])
         charged = replace(ROOM_200, coins=89400)
         for _ in range(3):
             self.feed(charged, buttons={})
         self.reload()
-        self.assertEqual((self.session.spent, self.session.room_spent), (1600, 1400))
+        self.assertEqual(self.session.spent, 1600)
         self.assertEqual(self.clicks, [(20, 20)])
 
     def test_last_shot_after_lock_ends_cannot_fund_another_lock(self):
@@ -1188,10 +1241,10 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.clicks, [(30, 30)])
         for _ in range(2):
             self.feed(replace(inactive, coins=89200), buttons={})
-        self.assertEqual((self.session.spent, self.session.room_spent), (800, 800))
+        self.assertEqual(self.session.spent, 800)
         self.reload()
         self.feed(replace(LOBBY, coins=89200), buttons={})
-        self.assertEqual((self.session.spent, self.session.last_room_debit), (800, 800))
+        self.assertEqual(self.session.spent, 800)
         self.assertIsNone(self.session.auto_balance)
 
     def test_unreadable_or_inconsistent_balance_cannot_replace_a_finished_lock_baseline(self):
@@ -1204,9 +1257,9 @@ class Replay(unittest.TestCase):
                 self.feed(replace(inactive, coins=coins))
                 self.assertNotIn((20, 20), self.clicks)
                 self.feed(replace(LOBBY, coins=89000), buttons={})
-                self.assertEqual(self.session.last_room_debit, 1000)
+                self.assertEqual(self.session.spent, 1000)
 
-    def test_cancelled_second_lock_keeps_the_previous_locks_final_debit(self):
+    def test_cancelled_early_exit_keeps_the_final_debit_baseline(self):
         self.in_200(auto_balance=90000)
         inactive = replace(READY_200, coins=89400)
         self.feed(inactive, buttons={})
@@ -1215,10 +1268,10 @@ class Replay(unittest.TestCase):
         cancelled.assert_called_once()
         self.reload()
         self.feed(replace(LOBBY, coins=89200), buttons={})
-        self.assertEqual(self.session.last_room_debit, 800)
+        self.assertEqual(self.session.spent, 800)
 
     def test_new_round_discards_an_unconfirmed_final_debit_in_the_same_room(self):
-        self.in_200(auto_balance=90000, spent=1200, room_spent=800)
+        self.in_200(auto_balance=90000, spent=1200)
         worker = Worker(Mock(), self.path.parent)
         worker.controller = self.controller
         inactive = replace(READY_200, coins=89400)
@@ -1251,16 +1304,16 @@ class Replay(unittest.TestCase):
         with patch("hunt.runtime.time", return_value=100):
             self.feed(READY_200)
         self.reload()
-        with patch("hunt.runtime.time", return_value=100 + ACTION_TIMEOUT - 1):
+        with patch("hunt.runtime.time", return_value=107.99):
             self.feed(READY_200)
         self.assertEqual(self.clicks, [(20, 20)])
-        with patch("hunt.runtime.time", return_value=100 + ACTION_TIMEOUT):
+        with patch("hunt.runtime.time", return_value=108):
             self.feed(READY_200)
         self.assertEqual(self.clicks, [(20, 20), (30, 30)])
 
     def test_worker_resume_uses_new_frames_and_keeps_the_pending_shot(self):
         pending = Pending("shot", 90000, 200)
-        initial = Session("emulator-5554/Pixel", spent=1000, room_spent=800, room=200, pending=pending)
+        initial = Session("emulator-5554/Pixel", spent=1000, room=200, pending=pending)
         Ledger(self.path).save(initial)
         device = Mock(serial="emulator-5554")
         device.instance_name.return_value = "Pixel"
@@ -1283,7 +1336,7 @@ class Replay(unittest.TestCase):
         self.assertTrue(statuses[3].running)
         device.tap.assert_not_called()
         self.assertEqual(Ledger(self.path).load().pending, pending)
-        self.assertEqual((statuses[3].spent, statuses[3].room_spent), (1000, 800))
+        self.assertEqual(statuses[3].spent, 1000)
 
     def test_paused_worker_reconciles_game_auto_fire_without_input(self):
         initial = Session("emulator-5554/Pixel", room=200, target=200, auto_balance=90000)
@@ -1330,12 +1383,12 @@ class Replay(unittest.TestCase):
             worker.run()
         worker.reading.assert_called_once_with(device)
         saved = Ledger(self.path).load()
-        self.assertEqual((saved.spent, saved.last_room_debit, saved.pending), (10000, 10000, None))
+        self.assertEqual((saved.spent, saved.pending), (10000, None))
         device.tap.assert_not_called()
 
     def test_new_round_clears_all_records_before_recognition_and_remains_paused(self):
-        initial = Session("emulator-5554/Pixel", budget=40000, spent=23000, room_spent=800,
-                          room=200, target=200, last_exit_reason="测试退场原因", last_room_debit=3800,
+        initial = Session("emulator-5554/Pixel", budget=40000, spent=23000,
+                          room=200, target=200, last_exit_reason="测试退场原因",
                           pending=Pending("exit", sent_at=100), auto_balance=90000)
         Ledger(self.path).save(initial)
         device = Mock(serial="emulator-5554", instance="Pixel")
@@ -1346,11 +1399,11 @@ class Replay(unittest.TestCase):
         worker.profile = Mock(verified=True)
 
         def read(device):
-            self.assertEqual(Ledger(self.path).load(), Session(initial.device, None, 10, room_cap=3000))
+            self.assertEqual(Ledger(self.path).load(), Session(initial.device, None, 10))
             return Reading(Scene(), {}), True
 
         worker.reading = read
-        worker.reset_round(None, 10, 3000)
+        worker.reset_round(None, 10)
         reset_request = worker.request
         worker.begin(40000, 10, False)
         self.assertIs(worker.request, reset_request)
@@ -1362,7 +1415,7 @@ class Replay(unittest.TestCase):
         with patch.object(worker.stop, "wait", side_effect=wait):
             worker.run()
         session = Ledger(self.path).load()
-        self.assertEqual(session, Session(initial.device, None, 10, room_cap=3000))
+        self.assertEqual(session, Session(initial.device, None, 10))
         self.assertFalse(worker.status.running)
         self.assertIn("已清零", worker.status.reason)
         device.tap.assert_not_called()
@@ -1384,7 +1437,7 @@ class Replay(unittest.TestCase):
         device.tap.assert_not_called()
 
     def test_exit_reason_survives_restart_and_settlement_is_logged_once(self):
-        self.in_200(budget=20000, spent=19200, room_spent=1800, auto_balance=90000)
+        self.in_200(budget=20000, spent=19200, auto_balance=90000)
         log_path = self.path.parent / "hunt.jsonl"
         diagnostics = HuntLog(log_path)
         self.addCleanup(diagnostics.close)
@@ -1398,13 +1451,13 @@ class Replay(unittest.TestCase):
         lobby = replace(LOBBY, multiplier=200, coins=89200)
         self.feed(lobby)
         self.feed(lobby)
-        self.assertEqual((self.session.last_exit_reason, self.session.last_room_debit),
-                         ("总预算剩余达到退场预留", 2600))
+        self.assertEqual(self.session.last_exit_reason, "总预算剩余达到退场预留")
         entries = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual([entry["事件"] for entry in entries], ["退场指令已发送", "回大厅结算"])
-        self.assertEqual((entries[0]["本房已扣"], entries[0]["总预算剩余"], entries[0]["总预算退场预留"]),
-                         (1800, 800, 2600))
-        self.assertEqual((entries[1]["本房实扣"], entries[1]["本次补记"]), (2600, 800))
+        self.assertEqual([entry["事件"] for entry in entries], ["退场指令已发送", "已回围猎大厅"])
+        self.assertEqual((entries[0]["总预算剩余"], entries[0]["总预算退场预留"]), (800, 2600))
+        self.assertEqual(entries[1]["累计已扣"], 20000)
+        for entry in entries:
+            self.assertFalse({"本房已扣", "本房实扣", "单房额度"} & entry.keys())
 
     def test_budget_block_logs_its_values_without_logging_each_poll(self):
         self.in_200(budget=20000, spent=19200)
@@ -1477,7 +1530,7 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.session.auto_balance, 90000)
 
     def test_repeated_reward_and_legacy_pending_claim_never_send_a_click(self):
-        self.in_200(room_spent=800, spent=1000)
+        self.in_200(spent=1000)
         reward = Scene("reward", 200, reward="shaman_reward")
         self.assertIn("手动关闭", self.feed(reward))
         self.session.pending = Pending("reward", reward="shaman_reward", sent_at=1)
@@ -1490,7 +1543,7 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.clicks, [])
         self.feed(replace(ROOM_200, shaman=False))
         self.assertIsNone(self.session.pending)
-        self.assertEqual((self.session.spent, self.session.room_spent), (1000, 800))
+        self.assertEqual(self.session.spent, 1000)
 
     def test_pause_observe_missing_control_and_changed_lock_send_nothing(self):
         self.in_200()
@@ -1507,7 +1560,7 @@ class Replay(unittest.TestCase):
         self.reload()
         self.assertIsNone(self.session.pending)
         self.assertIsNone(self.session.auto_balance)
-        self.assertEqual((self.session.spent, self.session.room_spent), (0, 0))
+        self.assertEqual(self.session.spent, 0)
         self.assertEqual(self.clicks, [])
 
     def test_pause_during_fresh_frame_verification_makes_no_click(self):

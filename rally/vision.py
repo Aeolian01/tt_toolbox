@@ -45,6 +45,7 @@ RESULT_TARGETS = {
     "battle_result": "总攻结算的确定按钮",
     "rally_failure": "总攻未完成提示的确定按钮",
     "daily_report": "昨日战报下方的空白处",
+    "score_boost": "积分获取提升卡片上方的空白处",
 }
 ANCHORS = {
     "map-battle": (12, 716, 262, 950),
@@ -212,7 +213,7 @@ class Detector:
     def __init__(self, ocr):
         self.ocr = ocr
         names = (*ANCHORS, *LIST_ANCHORS, *RESULT_ANCHORS, "chat-rally", "home-play", "home-gold",
-                 "daily-report-title", "daily-report-continue")
+                 "daily-report-title", "daily-report-continue", "score-boost-title")
         self.templates = {
             name: cv2.imdecode(np.frombuffer((ASSETS / f"{name}.png").read_bytes(), np.uint8),
                                cv2.IMREAD_GRAYSCALE)
@@ -248,6 +249,8 @@ class Detector:
 
     def read(self, frame, *, pending_list_key=None):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        if boost := self.score_boost(frame, gray):
+            return boost
         if report := self.daily_report(gray):
             return report
         if rewards := self.grouped_rewards(frame):
@@ -275,6 +278,22 @@ class Detector:
         if gold := home_gold(gray, self.templates["home-play"], self.templates["home-gold"]):
             return Scene("home", action_point=gold)
         return Scene("unknown")
+
+    def score_boost(self, frame, gray):
+        title = locate(gray, self.templates["score-boost-title"], (120, 365, 370, 515), .89, lit=True)
+        if title is None:
+            return None
+        x, y = title
+        heading = frame[y-150:y-68, x-132:x+76]
+        gold = cv2.inRange(cv2.cvtColor(heading, cv2.COLOR_BGR2HSV), (10, 55, 140), (44, 255, 255))
+        days = button_labels(read_texts(self.ocr, [("zh-Hans-CN", 255 - gold)]))
+        if not any(re.fullmatch(r"第[1-9][0-9]*天", day) for day in days):
+            return None
+        # Tap the gap between the day heading and the card once the confetti clears it.
+        x, y = x - 29, y - 51
+        if gray[y-5:y+6, x-6:x+7].max() < 95:
+            return Scene("score_boost", close=(x, y))
+        return Scene("score_boost")
 
     def daily_report(self, gray):
         title = locate(gray, self.templates["daily-report-title"], (65, 70, 367, 275), .87, lit=True)

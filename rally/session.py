@@ -60,6 +60,7 @@ class Session:
         self.count = 0
         self.list_origin = None
         self.result_since = None
+        self.result_source = None
         self.result_sent_at = None
         self.result_back_at = None
         self.rewards_opened = False
@@ -89,6 +90,7 @@ class Session:
         self.target_detail_key = None
         self.list_origin = None
         self.result_since = None
+        self.result_source = None
         self.result_sent_at = None
         self.result_back_at = None
         self.rewards_opened = False
@@ -100,6 +102,7 @@ class Session:
             self.rewards_opened = True
             return
         if action.kind == "dismiss_result":
+            self.result_source = action.source
             self.result_sent_at = now
             return
         if action.kind == "uncover_result":
@@ -183,7 +186,7 @@ class Session:
                 if scene.close is None:
                     return None, RecognitionWait(f"正在核对{target}。")
                 self.rewards_opened = False
-                retry = self.result_sent_at is not None
+                retry = self.result_source == state
                 if retry and now - self.result_sent_at < RESULT_RETRY_DELAY:
                     return None, f"等待弹窗关闭，已点{target}。"
                 return Action("dismiss_result", state, scene.close, retry=retry), f"点击{target}。"
@@ -198,6 +201,7 @@ class Session:
             if self.result_sent_at is not None:
                 log("结算弹窗", 状态="已关闭，恢复监听", 页面=state)
             self.result_since = None
+            self.result_source = None
             self.result_sent_at = None
             self.result_back_at = None
             self.rewards_opened = False

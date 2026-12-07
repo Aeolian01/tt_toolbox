@@ -25,8 +25,7 @@ FIELDS = {
              ("min_cast_luck", "抛竿最低幸运等级（1～99）")),
     "ruins": (("budget", "火把预算"), ("retreat_below", "无 S 宝物撤退胜率（%）"),
               ("s_retreat_below", "有 S 宝物撤退胜率（%）")),
-    "hunt": (("budget", "200 倍总预算（金猎币）"), ("room_cap", "200 倍单房换房额度"),
-             ("stock", "目标锁定库存")),
+    "hunt": (("budget", "200 倍总预算（金猎币）"), ("stock", "目标锁定库存")),
 }
 
 
@@ -273,7 +272,7 @@ class App:
         current = self.coordinator.current
         if not current or current.status().running or self.mode == "rally":
             return
-        prompt = ("清空围猎本轮全部记录，包括本房消耗、待确认扣费和上房记录？清空后保持暂停。"
+        prompt = ("清空围猎本轮全部记录，包括累计消耗、待确认扣费和上房记录？清空后保持暂停。"
                   if self.mode == "hunt" else "开始新一轮并重置本功能的本轮计数？")
         if not messagebox.askyesno(TITLE, prompt, parent=self.root):
             return

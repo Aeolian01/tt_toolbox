@@ -145,21 +145,20 @@ class HomeNavigationTests(unittest.TestCase):
         self.assertEqual(ruins.find(self.render(ruins, "camp", "generic")), ("wait", None))
 
 class Switching(unittest.TestCase):
-    def test_hunt_shows_applied_total_and_room_limits(self):
+    def test_hunt_shows_applied_total_and_exit_time(self):
         mode = ModeRuntime.__new__(ModeRuntime)
         mode.mode = "hunt"
         for budget, expected in ((None, "无上限"), (60000, "60,000")):
-            mode.runtime = Mock(status=HuntStatus("", spent=51000, room=200, room_spent=600,
+            mode.runtime = Mock(status=HuntStatus("", spent=51000,
                                                   budget=budget, resumable=True))
-            self.assertEqual(mode.status().counts, f"累计 51,000 / {expected} · 本房 600 / 5,000")
+            self.assertEqual(mode.status().counts, f"累计 51,000 / {expected} · 首次开锁后最多 8 秒退场")
 
     def test_hunt_shows_previous_exit_under_current_status_in_the_next_room(self):
         mode = ModeRuntime.__new__(ModeRuntime)
         mode.mode = "hunt"
-        mode.runtime = Mock(status=HuntStatus("等待确认萨满出现", room=200, last_room_debit=3800,
-                                             last_exit_reason="总预算剩余达到退场预留"))
+        mode.runtime = Mock(status=HuntStatus("等待确认萨满出现", last_exit_reason="总预算剩余达到退场预留"))
         reason = mode.status().reason
-        self.assertEqual(reason.splitlines(), ["等待确认萨满出现", "上房退场 · 总预算剩余达到退场预留 · 实扣 3,800 金猎币"])
+        self.assertEqual(reason.splitlines(), ["等待确认萨满出现", "上房退场 · 总预算剩余达到退场预留"])
 
     def setUp(self):
         self.controller = Coordinator(Path("data"), FakeMode)
@@ -469,10 +468,9 @@ class Migration(unittest.TestCase):
             app.settings, _ = load_settings(data, data)
             app.tabs = Mock()
             app.tab_modes = {app.tabs.select.return_value: "hunt"}
-            fields = {key: Mock() for key in ("budget", "room_cap", "stock", "unlimited")}
+            fields = {key: Mock() for key in ("budget", "stock", "unlimited")}
             app.inputs = {"hunt": fields}
             fields["budget"].get.return_value = "25000"
-            fields["room_cap"].get.return_value = "3000"
             fields["stock"].get.return_value = "5"
             fields["unlimited"].get.return_value = False
             self.assertEqual(app.settings["hunt"]["budget"], 20000)
@@ -481,11 +479,11 @@ class Migration(unittest.TestCase):
             fields["budget"].get.return_value = ""
             app.save()
             saved, _ = load_settings(data, data)
-            self.assertEqual(saved["hunt"], {"budget": None, "room_cap": 3000, "stock": 5})
-            fields["room_cap"].get.return_value = "0"
+            self.assertEqual(saved["hunt"], {"budget": None, "stock": 5})
+            fields["stock"].get.return_value = "0"
             with self.assertRaises(ValueError):
                 app.values()
-            fields["room_cap"].get.return_value = "3000"
+            fields["stock"].get.return_value = "5"
             fields["unlimited"].get.return_value = False
             with self.assertRaisesRegex(ValueError, "总预算"):
                 app.values()
@@ -502,7 +500,7 @@ class Migration(unittest.TestCase):
                        {"budget": None, "retreat_below": 35})
             write_json(old / "settings.json", {"budget": "1200", "stock": "6"})
             ledger = Session("emulator-5554/Pixel", budget=1200, stock_goal=6,
-                             spent=200, room=200, room_spent=200,
+                             spent=200, room=200,
                              pending=Pending("shot", 10000, 200))
             Ledger(old / "session.json").save(ledger)
             before = (old / "session.json").read_bytes()
@@ -518,7 +516,7 @@ class Migration(unittest.TestCase):
             self.assertEqual(settings["fish"]["max_casts"], 44)
             self.assertNotIn("token", settings["fish"])
             self.assertEqual(settings["ruins"], {"budget": None, "retreat_below": 35, "s_retreat_below": 60})
-            self.assertEqual(settings["hunt"], {"budget": 1200, "stock": 6, "room_cap": 5000})
+            self.assertEqual(settings["hunt"], {"budget": 1200, "stock": 6})
             self.assertEqual(Ledger(target / "hunt/session.json").load(), ledger)
             self.assertEqual((target / "hunt/templates/button.png").read_bytes(), b"local template")
             self.assertEqual((target / "hunt/templates/floor.png").read_bytes(), b"local floor template")

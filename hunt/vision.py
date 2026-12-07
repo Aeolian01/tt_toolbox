@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from toolbox.ocr import read_texts, text_options
-from .coins import (BALANCE_STEP, balance_crops, enlarged_balance_crops, integer_digit_count,
+from .coins import (BALANCE_STEP, arena_wan_shape, balance_crops, enlarged_balance_crops, integer_digit_count,
                     read_balance, read_lobby_balance)
 from .session import CAROUSEL_ACTIONS, LOBBY_MULTIPLIERS, SHOT_200, Scene
 from .density import SweepFloor
@@ -49,9 +49,9 @@ def read_field(text, field):
     return read_number(text)
 
 
-def arena_coins(texts, digits, quantized):
+def arena_coins(texts, digits, quantized, shape):
     if quantized:
-        return read_balance(texts, integer_digits=digits)
+        return read_balance(texts, integer_digits=digits, decimal_shape=shape, verify_whole_wan=True)
     # Legacy profiles also support grouped integers and uncalibrated 万 labels.
     for text in texts:
         if digits and (complete := read_balance((text,), integer_digits=digits)):
@@ -831,11 +831,12 @@ class Profile:
                         balance = read_lobby_balance(image, balance_region, pair, ocr)
                     elif high_room:
                         digits = integer_digit_count(balance_crop)
-                        balance = arena_coins(pair, digits, quantized)
+                        shape = arena_wan_shape(balance_crop) if quantized and not digits else None
+                        balance = arena_coins(pair, digits, quantized, shape)
                         if balance is None and (not portrait_only or prepare_lock or scene.shaman_lock_ready):
                             extra = text_options(ocr, enlarged_balance_crops(balance_crop, self.size[0]))
                             groups = [*groups, *extra]
-                            balance = arena_coins(chain.from_iterable(groups), digits, quantized)
+                            balance = arena_coins(chain.from_iterable(groups), digits, quantized, shape)
                         if balance is None:
                             balance_texts = tuple(tuple(group) for group in groups)
                     else:

@@ -50,16 +50,17 @@ class Controller:
         previous_balance = None
         if self.balance_review is not None:
             previous_value, previous_at = self.balance_review
-            if previous_at is not None and sampled_at is not None and sampled_at > previous_at:
-                previous_balance = previous_value
+            if previous_at is not None and sampled_at is not None:
+                if scene.screen == "lobby" and sampled_at <= previous_at:
+                    return
+                if sampled_at > previous_at:
+                    previous_balance = previous_value
         returning = scene.screen == "lobby" and session.room == 200 and not session.lobby_seen
-        spent_before = session.spent
         unconfirmed = session.reconcile(scene, now, previous_balance=previous_balance)
         self.balance_review = (unconfirmed, sampled_at) if unconfirmed is not None else None
         if returning and session.lobby_seen and self.diagnostics:
             self.ledger.save(session)
-            self.diagnostics.record("回大厅结算", session, scene, 倍率=200, 原因=session.last_exit_reason,
-                                    本房实扣=session.last_room_debit, 本次补记=session.spent - spent_before)
+            self.diagnostics.record("已回围猎大厅", session, scene, 倍率=200, 原因=session.last_exit_reason)
 
     def step(self, refresh, tap, allowed, action_block=None, *, holding_aim=False, refresh_exit=None,
              portrait_prechecked=False, refresh_balance=None):
@@ -69,7 +70,8 @@ class Controller:
             return "已暂停，等待开始或继续"
         now = time()
         self.reconcile(stable, now)
-        if self.balance_review is not None and stable.scene.screen == "arena":
+        if (self.balance_review is not None and stable.scene.screen == "arena"
+                and not session.lock_time_elapsed(now)):
             # Recheck the HUD before an isolated bad balance can trigger an exit.
             stable = self.update(refresh())
             now = time()
@@ -103,8 +105,10 @@ class Controller:
                 self.checked_low_balance = stable.scene.coins
             # This native frame also rechecked the lock button and target.
             portrait_prechecked = True
-        if self.balance_review is not None and stable.scene.screen == "lobby":
-            return RecognitionWait("大厅余额显示大额扣费，正在重新截图核对")
+        if stable.scene.screen == "lobby" and session.auto_balance is not None:
+            if self.balance_review is not None:
+                return RecognitionWait("大厅余额显示大额扣费，正在重新截图核对")
+            return reason
         original = session.pending
         if action is None and original:
             action = session.retry_action(stable.scene, now)
@@ -122,7 +126,7 @@ class Controller:
         point = stable.controls.get(action)
         if point is None:
             return RecognitionWait(f"{reason}，等待复核当前按钮")
-        auto_exit = (action == "exit" and session.auto_firing
+        auto_exit = (action == "exit" and session.auto_balance is not None
                      and stable.scene.screen == "arena" and stable.scene.multiplier == 200)
         if (action == "sweep" and holding_aim
                 or auto_exit and stable.exit_from_video
@@ -190,7 +194,10 @@ class Controller:
             raise
         if allowed() and tap(point):
             sent_at = session.pending.sent_at = time()
-            if action == "rage":
+            if action == "lock":
+                # The reservation also carries a fallback time if ADB loses its reply.
+                session.auto_started_at = sent_at
+            elif action == "rage":
                 session.reconcile(confirmed.scene, sent_at)
             self.ledger.save(session)
             if self.diagnostics:

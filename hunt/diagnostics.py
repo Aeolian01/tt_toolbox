@@ -8,7 +8,7 @@ import cv2
 
 from toolbox.diagnostics import LocalLog
 from toolbox.local import write_png
-from .session import BALANCE_WAIT, LOW_BALANCE_BLOCK, TOTAL_BUDGET_BLOCK
+from .session import BALANCE_WAIT, LOBBY_SETTLEMENT, LOW_BALANCE_BLOCK, TOTAL_BUDGET_BLOCK
 
 
 def capture_order(path):
@@ -30,13 +30,10 @@ class HuntLog(LocalLog):
             "总预算": session.budget if session.budget is not None else "无上限",
             "累计已扣": session.spent,
             "总预算剩余": session.remaining_budget,
-            "单房额度": session.room_cap,
-            "本房已扣": session.room_spent,
             "场上有萨满": scene.shaman,
             "场上有其他萨满": scene.other_shaman,
         }
         if scene.auto_stop_margin is not None:
-            fields["单房退场预留"] = scene.auto_stop_margin
             if session.budget is not None:
                 fields["总预算退场预留"] = scene.auto_total_margin or scene.auto_stop_margin
         if session.auto_balance is not None:
@@ -85,13 +82,15 @@ class HuntLog(LocalLog):
     def wait(self, session, scene, reason):
         if self.last_wait == BALANCE_WAIT and BALANCE_WAIT not in reason:
             self.last_wait = None
-        if reason in {TOTAL_BUDGET_BLOCK, "本房预算不足以开启自动开火", LOW_BALANCE_BLOCK}:
+        if reason in {TOTAL_BUDGET_BLOCK, LOW_BALANCE_BLOCK}:
             event = "开锁受限"
-        elif "等待完整余额确认锁定的最后扣费" in reason:
-            event = "等待大厅结算"
+            key = reason, session.budget, session.spent
+        elif LOBBY_SETTLEMENT in reason:
+            event = LOBBY_SETTLEMENT
+            key = (event, session.auto_started_at, session.auto_balance, scene.coins, scene.coins_quantized,
+                   scene.coins_abbreviated, session.spent)
         else:
             return
-        key = reason, session.budget, session.spent, session.room_spent
         if self.last_wait != key:
             self.last_wait = key
             self.record(event, session, scene, 原因=reason)

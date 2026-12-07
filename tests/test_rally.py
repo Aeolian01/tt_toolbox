@@ -427,6 +427,32 @@ class VisionTests(unittest.TestCase):
         self.frame[130:200] //= 3
         self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
 
+    def test_score_boost_requires_the_lit_card_day_heading_and_unobstructed_gap(self):
+        self.place("score-boost-title", 175, 416)
+        self.ocr.read.return_value = ["第 5 天"]
+        shown = self.detector.read(self.frame)
+        self.assertEqual(shown, Scene("score_boost", close=(216, 380)))
+        action, _ = Session().step(shown, 1)
+        self.assertTrue(action.valid_for(shown))
+
+        self.frame[377:384, 209:223] = 235
+        covered = self.detector.read(self.frame)
+        self.assertEqual(covered, Scene("score_boost"))
+        self.assertFalse(action.valid_for(covered))
+        self.assertIsNone(Session().step(covered, 2)[0])
+        self.frame[377:384, 209:223] = 0
+        for text in ("", "第5天购买"):
+            self.ocr.read.return_value = [text]
+            self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
+        self.ocr.read.return_value = ["第 6 天"]
+        self.frame[416:447] = 0
+        self.place("score-boost-title", 168, 425)
+        moved = self.detector.read(self.frame)
+        self.assertEqual(moved.close, (209, 389))
+        self.assertFalse(action.valid_for(moved))
+        self.frame[425:456] //= 3
+        self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
+
     def test_grouped_rewards_take_priority_and_require_both_button_labels(self):
         self.place("result-title", 129, 165)
         self.place("result-rank", 28, 463)
@@ -776,6 +802,23 @@ class SessionTests(unittest.TestCase):
         self.assertIsNone(self.run.step(result, 2)[0])
         self.assertEqual(self.run.step(MAP, 3)[0].kind, "open_chat")
         self.assertEqual(self.run.step(result, 4)[0].kind, "dismiss_result")
+        self.assertEqual(self.run.count, 0)
+
+    def test_daily_report_then_score_boost_dismiss_separately_and_resume_on_map(self):
+        enter = Action("open_gold", "home", HOME.action_point)
+        self.run.record(enter, 1)
+        report = Scene("daily_report", close=(148, 916))
+        boost = Scene("score_boost", close=(216, 380))
+        close_report, _ = self.run.step(report, 2)
+        self.run.record(close_report, 2)
+        self.assertFalse(close_report.valid_for(boost))
+        self.run.step(Scene("unknown"), 2.5)
+        close_boost, _ = self.run.step(boost, 3)
+        self.assertEqual(close_boost, Action("dismiss_result", "score_boost", (216, 380)))
+        self.run.record(close_boost, 3)
+        self.assertIsNone(self.run.step(boost, 4)[0])
+        self.assertIs(self.run.pending, enter)
+        self.assertEqual(self.run.step(MAP, 5)[0].kind, "open_chat")
         self.assertEqual(self.run.count, 0)
 
     def test_open_all_runs_once_per_reward_sheet_and_preserves_the_pending_application(self):

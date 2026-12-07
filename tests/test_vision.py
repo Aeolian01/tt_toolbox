@@ -311,6 +311,30 @@ class Vision(unittest.TestCase):
                 self.assertEqual(result.scene.coins, int(label))
                 ocr.read.assert_called_once()
 
+    def test_arena_checks_wan_label_layout_before_accepting_a_lock_balance(self):
+        profile = self.arena_wallet("")
+        for x in (33, 41, 53, 61):
+            self.image[116:133, x:x+5] = 235
+        self.image[130:133, 49:52] = 235
+        self.image[116:133, 70:86] = 235
+        ocr = Mock()
+        ocr.read.side_effect = lambda crops: ["73 万"] * len(crops)
+        reading = profile.read(self.image, ocr)
+        self.assertIsNone(reading.scene.coins_quantized)
+        self.assertIsNotNone(reading.balance_crop)
+
+        ocr.read.side_effect = lambda crops: ["46.73 万" if len(crops) == 6 else "73 万"] * len(crops)
+        reading = profile.read(self.image, ocr)
+        self.assertEqual(reading.scene.coins_quantized, 467300)
+        # If the leading digits disappear entirely, the suffix starts too far from the coin icon.
+        self.image[110:142, 32:53] = 0
+        ocr.read.side_effect = lambda crops: ["73 万"] * len(crops)
+        self.assertIsNone(profile.read(self.image, ocr).scene.coins_quantized)
+        # A genuine whole-wan label starts at the usual position.
+        self.image[110:142, 33:66] = self.image[110:142, 53:86].copy()
+        self.image[110:142, 66:] = 0
+        self.assertEqual(profile.read(self.image, ocr).scene.coins_quantized, 730000)
+
     def test_only_prefixes_stay_unknown_until_wider_native_crop_recovers_full_balance(self):
         profile = self.arena_wallet("5421")
         ocr = Mock()

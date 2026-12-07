@@ -19,7 +19,7 @@ from toolbox.video import VideoStream
 from .density import SweepTrack
 from .diagnostics import HuntLog
 from .runtime import Controller
-from .session import CAROUSEL_ACTIONS, Ledger, ROOM_CAP, TOTAL_BUDGET_BLOCK, Scene, Session
+from .session import CAROUSEL_ACTIONS, Ledger, TOTAL_BUDGET_BLOCK, Scene, Session
 from .sweep import NATIVE_CHECK_AGE, SweepMonitor
 from .touch import HeldTouch
 from .vision import Profile, Reading, SHAMAN_EDGES
@@ -36,12 +36,9 @@ class Status:
     running: bool = False
     resumable: bool = False
     spent: int = 0
-    room_spent: int = 0
+    spend_incomplete: bool = False
     reserved: int = 0
-    room: int | None = None
-    room_cap: int = ROOM_CAP
     last_exit_reason: str | None = None
-    last_room_debit: int | None = None
     budget: int | None = None
 
 
@@ -381,20 +378,20 @@ class Worker:
         self.status = Status("正在连接模拟器")
         self.thread = threading.Thread(target=self.run, name="hunt-worker", daemon=True)
 
-    def begin(self, budget, stock, new, room_cap=ROOM_CAP):
+    def begin(self, budget, stock, new):
         if not self.resetting:
-            self.request_run(budget, stock, new, room_cap, activate=True)
+            self.request_run(budget, stock, new, activate=True)
 
-    def reset_round(self, budget, stock, room_cap=ROOM_CAP):
+    def reset_round(self, budget, stock):
         if not self.resetting:
             self.resetting = True
-            self.request_run(budget, stock, True, room_cap, activate=False)
+            self.request_run(budget, stock, True, activate=False)
 
-    def request_run(self, budget, stock, new, room_cap, *, activate):
+    def request_run(self, budget, stock, new, *, activate):
         token = object()
         self.request = token
         self.touch.release()
-        self.command.put((token, budget, stock, new, room_cap, activate))
+        self.command.put((token, budget, stock, new, activate))
 
     def pause(self):
         self.request = None
@@ -450,17 +447,19 @@ class Worker:
             return "仅观察 · 等待核验当前国服围猎画面和控件"
         return None
 
-    def begin_session(self, token, budget, stock, new, device_key, room_cap=ROOM_CAP, *, activate=True):
+    def begin_session(self, token, budget, stock, new, device_key, *, activate=True):
         previous = self.controller.session
         if new or previous is None:
-            updated = Session(device_key, budget, stock, room_cap=room_cap)
+            updated = Session(device_key, budget, stock)
         else:
             if previous.device != device_key:
                 return "此记录属于另一台模拟器，请连接原模拟器继续"
+            if budget is not None and previous.spend_incomplete:
+                return "本轮含未确认扣费，启用总预算前请开始新一轮"
             reserved = previous.pending.reserved if previous.pending else 0
             if budget is not None and budget < previous.spent + reserved:
                 return "总预算不能低于已扣费和已预留金额"
-            updated = replace(previous, budget=budget, stock_goal=stock, room_cap=room_cap)
+            updated = replace(previous, budget=budget, stock_goal=stock)
         self.controller.ledger.save(updated)
         self.controller.session = updated
         self.active = token if activate else None
@@ -482,7 +481,7 @@ class Worker:
                    and (previous.scene.screen, previous.scene.multiplier) == ("arena", 200)
                    and session is not None and session.room == 200 and not session.lobby_seen
                    and session.pending is None and session.auto_balance is None
-                   and session.room_spent == 0 and not session.rotate and session.auto_started_at is None)
+                   and not session.rotate and session.auto_started_at is None)
         tracking = (self.allowed() and session is not None and session.room == 200 and not session.lobby_seen
                     and session.auto_firing and session.auto_started_at is not None
                     and (session.pending is None or session.pending.action == "lock")
@@ -687,12 +686,9 @@ class Worker:
         self.status = Status(
             reason, scene, self.image, self.allowed(), session is not None,
             session.spent if session else 0,
-            session.room_spent if session else 0,
+            session.spend_incomplete if session else False,
             session.pending.reserved if session and session.pending else 0,
-            session.room if session else None,
-            session.room_cap if session else ROOM_CAP,
             session.last_exit_reason if session else None,
-            session.last_room_debit if session else None,
             session.budget if session else None,
         )
 
@@ -725,12 +721,12 @@ class Worker:
                                 start_error = None
                                 self.controller.disconnected()
                     if start_request and start_request[3]:
-                        token, budget, stock, new, room_cap, activate = start_request
+                        token, budget, stock, new, activate = start_request
                         if token is self.request:
                             if device_key is None:
                                 instance = self.device.instance or self.device.instance_name()
                                 device_key = f"{self.device.serial}/{instance}"
-                            self.begin_session(token, budget, stock, new, device_key, room_cap, activate=activate)
+                            self.begin_session(token, budget, stock, new, device_key, activate=activate)
                             ledger_hold = None
                             hold = profile_hold
                             self.resetting = False
@@ -774,13 +770,13 @@ class Worker:
                         self.controller.reconcile(stable)
                         self.controller.ledger.save(session)
                     if start_request is not None:
-                        token, budget, stock, new, room_cap, activate = start_request
+                        token, budget, stock, new, activate = start_request
                         if token is not self.request:
                             start_request = None
                         elif stable.scene.screen != "unknown":
                             start_request = None
                             start_error = self.begin_session(token, budget, stock, new, device_key,
-                                                             room_cap, activate=activate)
+                                                             activate=activate)
                     session = self.controller.session
                     if foreground and not hold and not start_error and session and session.device == device_key:
                         self.update_sweep_video(device, stable)
@@ -808,7 +804,7 @@ class Worker:
                         reason = "仅观察 · 已有本轮记录，F8 继续" if session else "仅观察 · F8 开始"
                         if session and session.device == device_key and session.auto_balance is not None:
                             if stable.scene.screen == "lobby":
-                                reason = "等待完整余额确认锁定的最后扣费"
+                                reason = session.lobby_debit_wait(stable.scene)
                             elif session.auto_firing:
                                 reason = "已暂停输入 · 游戏可能仍在自动开火，请在游戏里退场"
                             elif not session.final_debit_confirmed(stable.scene):
