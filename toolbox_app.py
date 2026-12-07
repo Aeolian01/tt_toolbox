@@ -146,9 +146,13 @@ class App:
             ttk.Label(tab, text="在主线地图或上阵页按 F8。首领战前按攻略布阵，普通关先用现有阵容。",
                       wraplength=440).pack(anchor="w")
             self.guide_url = ""
-            self.guide_button = ttk.Button(tab, text="打开攻略", state="disabled",
+            actions = ttk.Frame(tab)
+            actions.pack(anchor="w", pady=(6, 0))
+            self.guide_button = ttk.Button(actions, text="打开攻略", state="disabled",
                                            command=lambda: webbrowser.open(self.guide_url))
-            self.guide_button.pack(anchor="w", pady=(6, 0))
+            self.guide_button.pack(side="left")
+            ttk.Button(actions, text="打开主线缓存文件夹", command=lambda: self.open_directory("mainline-cache")).pack(
+                side="left", padx=(5, 0))
             self.missing_rows = ()
             self.missing_images = []
             self.missing_panel = ttk.Frame(tab)

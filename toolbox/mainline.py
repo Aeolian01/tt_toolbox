@@ -118,6 +118,9 @@ class BoardInput:
     def swipe(self, start, end, *, guard):
         self.send(start, guard, end)
 
+    def report(self, frame, scene, message):
+        self.runtime.publish(frame, scene, message)
+
     def clear(self, frame, count):
         def button(image):
             gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
@@ -153,6 +156,7 @@ class Runtime:
         self.lane_cache = {}
         self.portraits = Portraits(cache_dir)
         self.roster = RosterCache()
+        self.verified_board = None
         self.detector = None
         self.native_frame = None
         self.size = None
@@ -179,6 +183,8 @@ class Runtime:
                 and epoch == self.epoch and self.device.gate.enabled)
 
     def game_exited(self, now):
+        self.roster.reset()
+        self.verified_board = None
         self.resume_until = now + RECOVERY_SECONDS
         self.previous = self.transition = self.pending_guide = self.unknown_since = None
         self.watch.reset()
@@ -257,7 +263,7 @@ class Runtime:
         if scene.count == 14:
             if self.click(epoch, frame, scene, "confirm-short", verify=verify):
                 self.pending_guide = attempt
-                self.publish(frame, scene, "已核对 14 只塔塔，等待游戏确认少一只上阵。")
+                self.publish(frame, scene, "当前已上阵 14 只，等待游戏显示少一只开战的确认框。")
             return
         self.send_fight(epoch, frame, scene, attempt, verify)
 
@@ -351,7 +357,7 @@ class Runtime:
             frame, scene = editor.io.read()
             self.lane_cache.pop((scene.stage, enemy_lanes(frame)), None)
             editor.verify_all = True
-            self.publish(frame, scene, "待上阵列表已变化，正在重新核对塔塔。")
+            self.publish(frame, scene, "正在用当前待上阵列表复核缓存结果。")
             self.arrange_from_guides(epoch, editor, frame, scene, guides)
 
     def arrange_from_guides(self, epoch, editor, frame, scene, guides):
@@ -366,7 +372,19 @@ class Runtime:
             seen.add(guide.key)
             self.session.select_source(guide.url, cached=guide.cached)
             expected_count = len(guide.units)
-            self.publish(frame, scene, f"正在核对攻略中的 {expected_count} 只塔塔。")
+            if self.verified_board is not None and self.verified_board[0] == guide.key:
+                verify = self.verified_board[1]
+                fresh, current = editor.io.read()
+                if current.count == expected_count and verify(fresh):
+                    if guide.source_url == LANE_GUIDE and enemy_lanes(fresh) != enemy_lanes(frame):
+                        raise FormationError("敌方五路预览已变化，请核对后按 F8。")
+                    self.session.recognized(unit.family for unit in guide.units)
+                    self.publish(fresh, current, "当前站位与攻略一致，沿用已上阵的塔塔。")
+                    self.start_fight(epoch, fresh, current, verify=verify, attempt=(guide.key, guide.key),
+                                     expected_count=expected_count)
+                    return
+            self.verified_board = None
+            self.publish(frame, scene, f"本关攻略使用 {expected_count} 只塔塔。")
             sprites = guide.matching_sprites
             try:
                 cached_only = guide.cached or (guide.source_url == LANE_GUIDE and bool(guides)
@@ -388,7 +406,8 @@ class Runtime:
                                                     for unit in guide.board))
                 if lineup.key in played:
                     continue
-                message = f"未确认 {names[0]}，该格留空。其余 14 只按攻略原位布阵。"
+                source = "缓存中未认出" if editor.reused_roster else "未确认"
+                message = f"{source} {names[0]}，该格留空。其余 14 只按攻略原位布阵。"
             elif names:
                 if missing is None or len(names) < len(missing[0]):
                     missing = names, guide
@@ -398,15 +417,22 @@ class Runtime:
             self.publish(self.status.frame, scene, message)
             try:
                 verify = editor.apply(lineup, sprites)
+            except RosterChanged:
+                raise
             except UnrecognizedUnits as exc:
                 self.session.note_missing(guide, exc.families)
                 raise
             fresh, current = editor.io.read()
             if not verify(fresh):
                 raise FormationError("开战前阵容复核失败，请检查站位。")
+            if current.count == len(lineup.units):
+                self.verified_board = lineup.key, verify
             self.start_fight(epoch, fresh, current, verify=verify, attempt=(guide.key, lineup.key),
                              expected_count=len(lineup.units))
             return
+        if editor.cached_missing and not editor.verify_all:
+            # Give newly acquired units on later pages a chance before declaring that no guide works.
+            raise RosterChanged(editor.cached_missing)
         if missing:
             names, guide = missing
             self.session.select_source(guide.url, cached=guide.cached)
@@ -512,6 +538,8 @@ class Runtime:
             if self.session.stage is None:
                 self.halt(epoch, frame, scene, "请先在游戏中打开主线上阵页，再按 F8。")
             elif self.click(epoch, frame, scene, scene.kind):
+                if scene.kind == "unlock":
+                    self.roster.missing_by_query.clear()
                 message = "已点击解锁，等待奖励展示结束。" if scene.kind == "unlock" else "已关闭里程碑奖励页，正在返回主线。"
                 self.publish(frame, scene, message)
         elif scene.kind == "map":
@@ -550,6 +578,7 @@ class Runtime:
         while not self.stop.is_set():
             epoch = self.epoch
             if seen_epoch != epoch:
+                self.roster.missing_by_query.clear()
                 if seen_epoch is not None:
                     self.game.reset()
                     self.resume_until = None

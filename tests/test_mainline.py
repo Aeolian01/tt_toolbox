@@ -12,7 +12,7 @@ import numpy as np
 from fisher.vision import read_image
 from toolbox.android import AdbUnavailable, InputGate, PACKAGE
 from toolbox.mainline import BoardInput, Cancelled, Runtime, Session, UNLOCK_SECONDS
-from toolbox.mainline_formation import Card, Editor, FormationError, Portraits, RIGHT, RosterCache, RosterChanged, board_patch
+from toolbox.mainline_formation import Card, Editor, FormationError, LEFT, Portraits, RIGHT, RosterCache, RosterChanged, board_patch
 from toolbox.mainline_guides import Guide, Unit, candidates, parse_chapter
 from toolbox.mainline_vision import BOARD_POINTS, Detector, Scene, SIZE
 
@@ -338,6 +338,60 @@ class ReplayTests(unittest.TestCase):
         self.assertFalse(self.worker.enabled.is_set())
 
     @patch("toolbox.mainline.Editor")
+    def test_unchanged_guide_board_skips_roster_and_drags_until_a_cell_changes(self, edit):
+        guide = lineup(stages=(15, 16, 17))
+        self.worker.chapter_cache[30] = (guide,)
+        self.worker.portraits.load = Mock()
+        editor = edit.return_value
+        editor.scan.return_value = set(guide.matching_sprites.values())
+        empty = self.frame.copy()
+        verified = {}
+        for cell in range(15):
+            board_patch(self.frame, cell)[:] = 30 + cell * 12
+            verified[cell] = (board_patch(self.frame, cell).copy(),)
+        editor.apply.return_value = lambda frame: Editor.complete(empty, verified, frame, 15)
+        for stage in (15, 16):
+            scene = replace(PREP, stage=(30, stage))
+            editor.io.read.return_value = self.frame, scene
+            self.worker.fight_with_guide(self.worker.epoch, self.frame, scene)
+            self.assertIn(guide.key, self.session.attempt_keys())
+        editor.scan.assert_called_once()
+        editor.apply.assert_called_once()
+        self.worker.portraits.load.assert_called_once()
+        guard = self.worker.send.call_args.args[2]
+        self.assertTrue(guard(self.frame, scene))
+        board_patch(self.frame, 14)[:] = 0
+        self.assertFalse(guard(self.frame, scene))
+
+        scene = replace(PREP, stage=(30, 17))
+        editor.io.read.return_value = self.frame, scene
+        editor.apply.return_value = lambda frame: True
+        self.worker.fight_with_guide(self.worker.epoch, self.frame, scene)
+        self.assertEqual(editor.scan.call_count, 2)
+        self.assertEqual(editor.apply.call_count, 2)
+
+    @patch("toolbox.mainline.Editor")
+    def test_cached_misses_cannot_rule_out_every_guide_without_rechecking(self, edit):
+        guide = lineup()
+        families = {unit.family for unit in guide.units}
+        missing = {guide.units[0].family, guide.units[1].family}
+        self.worker.chapter_cache[30] = (guide,)
+        self.worker.portraits.load = Mock()
+        self.worker.guide_candidates = Mock(return_value=(guide,))
+        editor = edit.return_value
+        editor.cached_missing = missing
+        editor.verify_all = False
+        editor.scan.side_effect = (families - missing, families)
+        editor.io.read.return_value = self.frame, PREP
+        editor.apply.return_value = lambda frame: True
+        self.worker.fight_with_guide(self.worker.epoch, self.frame, PREP)
+        self.assertEqual(editor.scan.call_count, 2)
+        self.assertTrue(editor.verify_all)
+        self.assertFalse(self.session.unrecognized)
+        editor.apply.assert_called_once_with(guide, guide.matching_sprites)
+        self.worker.send.assert_called_once()
+
+    @patch("toolbox.mainline.Editor")
     def test_stale_roster_rescans_before_starting_with_fourteen(self, edit):
         guide = lineup()
         families = {unit.family for unit in guide.units}
@@ -528,6 +582,91 @@ class ScreenTests(unittest.TestCase):
 
 
 class FormationTests(unittest.TestCase):
+    def test_final_recheck_recognizes_only_the_uncertain_cell_in_a_fresh_native_frame(self):
+        guide = lineup()
+        empty = np.zeros((960, 432, 3), np.uint8)
+        frame = empty.copy()
+        verified = {}
+        for cell in range(15):
+            board_patch(frame, cell)[:] = (50, 120, 210)
+            verified[cell] = [board_patch(frame, cell).copy()]
+        cell = 8
+        verified[cell][0][:] = (200, 100, 0)
+        native = np.repeat(np.repeat(frame, 2, axis=0), 2, axis=1)
+        io = Mock(native_frame=native)
+        io.read.return_value = frame, PREP
+        portraits = Mock()
+        portraits.identify.side_effect = (None, (guide.board[cell].family, 23))
+        editor = Editor(io, portraits)
+        self.assertFalse(editor.complete(empty, verified, frame, 15))
+        editor.recheck_board(empty, verified, guide, guide.matching_sprites)
+        self.assertTrue(editor.complete(empty, verified, frame, 15))
+        self.assertEqual(io.read.call_count, 2)
+        self.assertEqual(portraits.identify.call_count, 2)
+        x, y = BOARD_POINTS[cell]
+        np.testing.assert_array_equal(portraits.identify.call_args.args[0],
+                                      native[(y - 40) * 2:(y + 12) * 2, (x - 25) * 2:(x + 25) * 2])
+        io.swipe.assert_not_called()
+
+        verified[cell].pop()
+        portraits.identify.side_effect = None
+        portraits.identify.return_value = (guide.board[0].family, 40)
+        with self.assertRaisesRegex(FormationError, "2行4列"):
+            editor.recheck_board(empty, verified, guide, guide.matching_sprites)
+        self.assertFalse(editor.complete(empty, verified, frame, 15))
+        io.read.return_value = frame, replace(PREP, count=14, full=False)
+        portraits.identify.reset_mock()
+        with self.assertRaisesRegex(FormationError, "15/15"):
+            editor.recheck_board(empty, verified, guide, guide.matching_sprites)
+        portraits.identify.assert_not_called()
+
+    def test_complete_scan_reuses_a_miss_until_its_reference_or_roster_changes(self):
+        frame = read_image(ASSETS / "mainline-formation.jpg")
+        io = Mock(native_frame=None)
+        io.read.return_value = frame, replace(PREP, count=0)
+        portraits = Portraits()
+        portraits.cards = Mock(return_value={"one": Card("one", (43, 705), False)})
+        sprites = {"one": "one", "two": "two"}
+        editor = Editor(io, portraits)
+        editor.scroll = Mock(return_value=frame)
+        self.assertEqual(editor.scan(sprites), {"one"})
+        for _ in range(2):
+            editor = Editor(io, portraits, editor.roster)
+            editor.scroll = Mock(return_value=frame)
+            self.assertEqual(editor.scan(sprites), {"one"})
+            editor.scroll.assert_not_called()
+        portraits.cards.assert_called_once()
+        self.assertIn("缓存", io.report.call_args.args[-1])
+
+        portraits.references["two"] = (None, object())
+        self.assertEqual(editor.scan(sprites), {"one"})
+        self.assertEqual(portraits.cards.call_count, 2)
+        changed = np.roll(frame, 71, axis=1)
+        changed[:, :83] = frame[:, :83]
+        io.read.return_value = changed, replace(PREP, count=0)
+        editor.scroll.return_value = changed
+        portraits.cards.return_value = {**portraits.cards.return_value, "two": Card("two", (114, 705), False)}
+        self.assertEqual(editor.scan(sprites), {"one", "two"})
+        self.assertEqual(portraits.cards.call_count, 3)
+
+    def test_cached_short_lineup_is_reconsidered_if_the_omitted_card_appears(self):
+        guide = lineup()
+        short = replace(guide, board=(None,) + guide.board[1:])
+        missing = guide.board[0].family
+        frame = read_image(ASSETS / "mainline-formation.jpg")
+        io = Mock(native_frame=None)
+        io.read.return_value = frame, replace(PREP, count=0)
+        portraits = Portraits()
+        portraits.cards = Mock(return_value={missing: Card(missing, (43, 705), False)})
+        sprites = guide.matching_sprites
+        roster = RosterCache(frame, {u.family for u in short.units}, {portraits.query_key(sprites): {missing}})
+        editor = Editor(io, portraits, roster)
+        self.assertEqual(editor.scan(sprites), {u.family for u in short.units})
+        with self.assertRaises(RosterChanged):
+            editor.apply(short, sprites)
+        self.assertEqual([call.args for call in io.swipe.call_args_list], [LEFT, LEFT])
+        self.assertFalse(roster.missing_by_query)
+
     def test_next_stage_skips_roster_scan_and_refreshes_if_a_hidden_unit_disappeared(self):
         guide = lineup()
         sprites = guide.matching_sprites
@@ -564,6 +703,7 @@ class FormationTests(unittest.TestCase):
     def test_changed_start_of_roster_invalidates_previous_families(self):
         first = read_image(ASSETS / "mainline-formation.jpg")
         changed = np.roll(first, 71, axis=1)
+        changed[:, :83] = first[:, :83]
         roster = RosterCache(first, {"old"})
         io = Mock(native_frame=None)
         io.read.return_value = changed, replace(PREP, count=0, full=False)
@@ -658,6 +798,72 @@ class FormationTests(unittest.TestCase):
         editor.scroll.assert_called_once_with(RIGHT)
         io.clear.assert_not_called()
 
+    def test_placement_rewinds_even_with_cached_first_page_and_checks_alignment(self):
+        first = read_image(ASSETS / "mainline-formation.jpg")
+        for shift in (0, -6, -14):
+            with self.subTest(shift=shift):
+                start = np.roll(first, shift, axis=1)
+                editor = Editor(Mock(), Mock(), RosterCache(start.copy()))
+                frames = [first, first] if shift == 0 else [start, first, first, first]
+                editor.scroll = Mock(side_effect=frames)
+                self.assertIs(editor.first_page(start, for_placement=True), first)
+                self.assertEqual([c.args for c in editor.scroll.call_args_list], [(LEFT,)] * len(frames))
+
+        io, portraits = Mock(), Mock()
+        io.read.return_value = start, replace(PREP, count=0)
+        editor = Editor(io, portraits, RosterCache(start.copy()))
+        editor.scroll = Mock(return_value=start)
+        with self.assertRaisesRegex(FormationError, "最左端"):
+            editor.apply(lineup(), lineup().matching_sprites)
+        portraits.cards.assert_not_called()
+        io.swipe.assert_not_called()
+
+    def test_placement_revisits_first_page_once_to_fill_last_two_cells(self):
+        first = read_image(ASSETS / "mainline-formation.jpg")
+        last = np.roll(first, -100, axis=1)
+        guide = lineup()
+        io, portraits = Mock(), Mock()
+        io.read.return_value = first, replace(PREP, count=0)
+        editor = Editor(io, portraits)
+        editor.scroll = Mock(side_effect=[first, first, last, last, first, first, first])
+        placed = []
+
+        def cards(frame, sprites, native):
+            if frame is first:
+                units = guide.units[:2] if len(placed) >= 13 else ()
+            else:
+                units = guide.units[2:]
+            return {u.family: Card(u.family, (43, 705), False) for u in units}
+
+        def place(frame, card, cell, count):
+            self.assertEqual(count, len(placed))
+            self.assertEqual(card.family, guide.board[cell].family)
+            placed.append(cell)
+            return frame, []
+
+        portraits.cards.side_effect = cards
+        editor.place = place
+        editor.complete = Mock(return_value=True)
+        editor.apply(guide, guide.matching_sprites)
+        self.assertEqual(placed, [*range(2, 15), 0, 1])
+        self.assertEqual([c.args[0] for c in editor.scroll.call_args_list],
+                         [LEFT, LEFT, RIGHT, RIGHT, LEFT, LEFT, LEFT])
+        io.clear.assert_not_called()
+
+    def test_aligned_page_with_different_cards_cannot_start_placement(self):
+        first = read_image(ASSETS / "mainline-formation.jpg")
+        other = first.copy()
+        other[692:728, 18:70] = 255 - first[692:728, 18:70]
+        io, portraits = Mock(), Mock()
+        io.read.return_value = other, replace(PREP, count=0)
+        editor = Editor(io, portraits, RosterCache(first))
+        editor.scroll = Mock(return_value=other)
+        with self.assertRaisesRegex(FormationError, "首屏"):
+            editor.apply(lineup(), lineup().matching_sprites)
+        portraits.cards.assert_not_called()
+        io.swipe.assert_not_called()
+        self.assertIsNone(editor.roster.first)
+
     def test_scroll_waits_for_the_roster_to_stop(self):
         frame = read_image(ASSETS / "mainline-formation.jpg")
         moving = np.roll(frame, 33, axis=1)
@@ -685,6 +891,7 @@ class FormationTests(unittest.TestCase):
                 grass = (108, 200, 163)
                 frame = np.empty((960, 432, 3), np.uint8)
                 frame[:] = grass
+                frame[667:825] = read_image(ASSETS / "mainline-formation.jpg")[667:825]
                 count = 15
                 deployed = set(range(10, 25))
                 for cell in deployed:
