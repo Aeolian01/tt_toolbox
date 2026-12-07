@@ -106,7 +106,8 @@ class Session:
 
     @property
     def auto_firing(self):
-        return self.auto_balance is not None and self.lock_end_balance is None
+        started = self.auto_balance is not None or self.auto_started_at is not None
+        return started and self.room == 200 and not self.lobby_seen and self.lock_end_balance is None
 
     def lock_time_elapsed(self, now):
         return self.auto_started_at is not None and now - self.auto_started_at >= self.exit_seconds
@@ -224,6 +225,11 @@ class Session:
     def reconcile(self, scene, now=None, *, previous_balance=None):
         """Reconcile game evidence and return any balance needing a new capture."""
         now = time() if now is None else now
+        if (self.auto_firing and self.auto_balance is None and self.budget is None
+                and (scene.screen, scene.multiplier) == ("arena", 200)):
+            # A first readable balance after opening covers only subsequent shots.
+            self.auto_balance_step = 1 if scene.coins is not None else BALANCE_STEP
+            self.auto_balance = scene.coins if scene.coins is not None else scene.coins_quantized
         unconfirmed_balance = self.reconcile_auto_debit(scene, previous_balance)
         if (scene.screen == "lobby" and self.budget is None and self.auto_balance is not None
                 and (unconfirmed_balance is None or previous_balance is not None)):
@@ -310,7 +316,7 @@ class Session:
                 if self.room == 200:
                     self.observe_shaman(scene, now)
 
-    def decision(self, scene, now=None, *, rage_available=False):
+    def decision(self, scene, now=None, *, rage_available=False, balance_rechecked=False):
         """Return the next action and the reason shown in the desktop app."""
         now = time() if now is None else now
         if scene.screen == "reward":
@@ -328,20 +334,23 @@ class Session:
                     and (self.pending is None or self.pending.action == "lock")):
                 if self.rotate and no_shaman:
                     return "exit", self.shaman_exit_reason()
-                balance = self.balance_sample(scene)
-                outstanding = self.outstanding_timed_spend(scene, now)
-                if ((balance is None and outstanding is None)
-                        or (balance is not None and balance != self.auto_balance)):
-                    return "exit", "扣费无法确认，退出 200 倍场"
-                total_margin = scene.auto_total_margin or scene.auto_stop_margin
-                if total_margin is None:
-                    return "exit", "缺少自动开火的退场预留，保护退场"
-                balance_left = self.auto_balance - (self.auto_balance_step - 1)
-                required = total_margin + (outstanding or 0)
-                if budget_left is not None and budget_left <= min(balance_left, required):
-                    return "exit", "总预算剩余达到退场预留"
-                if balance_left <= required:
-                    return "exit", "游戏余额达到退场预留"
+                if self.auto_balance is None and self.pending is None and scene.lock_active is False:
+                    return "exit", "已确认锁定效果结束，退出 200 倍场"
+                if self.auto_balance is not None:
+                    balance = self.balance_sample(scene)
+                    outstanding = self.outstanding_timed_spend(scene, now)
+                    if ((balance is None and outstanding is None and self.budget is not None)
+                            or (balance is not None and balance != self.auto_balance)):
+                        return "exit", "扣费无法确认，退出 200 倍场"
+                    total_margin = scene.auto_total_margin or scene.auto_stop_margin
+                    if total_margin is None:
+                        return "exit", "缺少自动开火的退场预留，保护退场"
+                    balance_left = self.auto_balance - (self.auto_balance_step - 1)
+                    required = total_margin + (outstanding or 0)
+                    if budget_left is not None and budget_left <= min(balance_left, required):
+                        return "exit", "总预算剩余达到退场预留"
+                    if balance_left <= required:
+                        return "exit", "游戏余额达到退场预留"
                 firing_seen = (self.pending is None or scene.lock_active is True
                                or self.pending.opening_coins is not None
                                and self.auto_balance < self.pending.opening_coins)
@@ -359,6 +368,8 @@ class Session:
                     if scene.reticle_mode:
                         return "exit", "连续读到准星但未确认锁中萨满，保护退场"
                     return "exit", "锁定目标无法确认为萨满，退出 200 倍场"
+                if self.auto_balance is None:
+                    return None, "余额未读清，按设定时间退场"
                 return None, "正在核对锁定自动开火的扣费"
         if self.pending:
             if self.pending.action == "shot":
@@ -424,6 +435,12 @@ class Session:
             if scene.locks == 0 and scene.lock_active is False:
                 self.target = 1
                 return "exit", "锁定已耗尽且效果结束，回 1 倍场补充"
+            opening_block = self.lock_block(scene)
+            if (budget_left is not None and opening_block == BALANCE_WAIT
+                    and scene.lock_active is False and self.auto_started_at is None):
+                if balance_rechecked:
+                    return "exit", "余额复读未确认，本场不开锁，换房重试"
+                return None, opening_block
             if not scene.shaman:
                 if scene.shaman is None:
                     return None, RecognitionWait("等待识别萨满状态", save_sample=False)
@@ -437,20 +454,22 @@ class Session:
                 return None, "等待 30 秒锁定效果结束"
             if not scene.lock_target_readable or not scene.shaman_lock_ready:
                 return None, "等待确认开启锁定会瞄准萨满"
-            if reason := self.lock_block(scene):
-                return None, reason
+            if opening_block:
+                if self.budget is None and balance_rechecked and opening_block == BALANCE_WAIT:
+                    return "lock", "余额复读未确认，按无上限设置开锁计时"
+                return None, opening_block
             return "lock", "开启锁定，由游戏自动开火"
 
     def lock_block(self, scene):
         balance = scene.coins if scene.coins is not None else scene.coins_quantized
-        if balance is None and scene.coins_abbreviated:
-            return RecognitionWait(f"金猎币显示为 {scene.coins_abbreviated}，无法确认自动开火扣费")
-        if balance is None or scene.auto_stop_margin is None:
-            return RecognitionWait("等待核验金猎币读数和自动开火退场余量")
+        if scene.auto_stop_margin is None:
+            return RecognitionWait("等待核验自动开火退场余量")
         total_margin = scene.auto_total_margin or scene.auto_stop_margin
         budget_left = self.remaining_budget
         if budget_left is not None and budget_left <= total_margin:
             return TOTAL_BUDGET_BLOCK
+        if balance is None:
+            return RecognitionWait(BALANCE_WAIT)
         lower = balance if scene.coins is not None else balance - (BALANCE_STEP - 1)
         if lower <= total_margin:
             return LOW_BALANCE_BLOCK
@@ -461,7 +480,7 @@ class Session:
         if pending is None:
             return None
         if pending.action == "lock":
-            if (self.auto_balance is not None and scene.screen == "arena" and scene.multiplier == 200
+            if (self.auto_firing and scene.screen == "arena" and scene.multiplier == 200
                     and (pending.sent_at is None or now - pending.sent_at >= ACTION_TIMEOUT)):
                 return "exit"
             return None
@@ -482,6 +501,8 @@ class Session:
             self.pending.opening_locks = scene.locks
             self.auto_balance_step = 1 if scene.coins is not None else BALANCE_STEP
             self.auto_balance = self.balance_sample(scene)
+            if self.auto_balance is None:
+                self.spend_incomplete = True
             self.pending.opening_coins = self.auto_balance
             self.shaman_locked_at = None
             self.shaman_reticle = self.reticle_candidate = None

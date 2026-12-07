@@ -77,11 +77,10 @@ class Controller:
                                           rage_available={"rage", "sweep"} <= stable.controls.keys())
         self.ledger.save(session)
         # A short reading can block the very first lock, before there is a debit baseline.
-        unclear = stable.balance_crop is not None and stable.scene.lock_active is False
+        exit_prechecked = False
         low = (reason == LOW_BALANCE_BLOCK and stable.scene.coins is not None
                and stable.scene.coins != self.checked_low_balance)
-        if (action is None and session.pending is None and session.auto_balance is None
-                and (stable.scene.screen, stable.scene.multiplier) == ("arena", 200) and (unclear or low)):
+        if reason == BALANCE_WAIT or low:
             latest = (refresh_balance or refresh)()
             if (latest.exit_from_video or stable.balance_captured_at is not None
                     and (latest.balance_captured_at is None or latest.balance_captured_at <= stable.balance_captured_at)):
@@ -95,8 +94,10 @@ class Controller:
             if stable.scene.coins is None and stable.scene.coins_quantized is None:
                 if self.diagnostics:
                     self.diagnostics.record_balance_failure(session, stable)
-                return RecognitionWait(BALANCE_WAIT)
-            action, reason = session.decision(stable.scene, now)
+                if low and session.budget is None:
+                    return LOW_BALANCE_BLOCK
+            action, reason = session.decision(stable.scene, now, balance_rechecked=True)
+            exit_prechecked = action == "exit"
             if reason == LOW_BALANCE_BLOCK:
                 self.checked_low_balance = stable.scene.coins
             # This native frame also rechecked the lock button and target.
@@ -122,9 +123,9 @@ class Controller:
         point = stable.controls.get(action)
         if point is None:
             return RecognitionWait(f"{reason}，等待复核当前按钮")
-        auto_exit = (action == "exit" and session.auto_balance is not None
+        auto_exit = (action == "exit" and (session.auto_firing or session.lock_end_balance is not None)
                      and stable.scene.screen == "arena" and stable.scene.multiplier == 200)
-        if (action == "sweep" and holding_aim
+        if (exit_prechecked or action == "sweep" and holding_aim
                 or auto_exit and stable.exit_from_video
                 or action == "lock" and portrait_prechecked and stable.scene.shaman_lock_ready):
             latest = confirmed = stable
@@ -165,7 +166,7 @@ class Controller:
             return "已暂停，等待开始或继续"
         previous_lock = (session.auto_balance, session.auto_balance_step, session.lock_end_balance,
                          session.shaman_locked_at, session.auto_started_at, session.auto_start_spent,
-                         session.shaman_reticle, session.reticle_candidate)
+                         session.shaman_reticle, session.reticle_candidate, session.spend_incomplete)
         previous_exit_reason = session.room_exit_reason
         room_exit = action == "exit" and (confirmed.scene.screen, confirmed.scene.multiplier) == ("arena", 200)
 
@@ -174,7 +175,7 @@ class Controller:
             session.room_exit_reason = previous_exit_reason
             (session.auto_balance, session.auto_balance_step, session.lock_end_balance,
              session.shaman_locked_at, session.auto_started_at, session.auto_start_spent,
-             session.shaman_reticle, session.reticle_candidate) = previous_lock
+             session.shaman_reticle, session.reticle_candidate, session.spend_incomplete) = previous_lock
 
         session.reserve(action, confirmed.scene, time())
         if room_exit and session.room_exit_reason is None:

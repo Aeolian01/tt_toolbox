@@ -431,16 +431,22 @@ class Replay(unittest.TestCase):
         self.feed(Scene("lobby", 200))
         self.assertEqual(self.clicks[-1], (50, 50))
 
-    def test_abbreviated_balance_blocks_lock_and_ends_untrackable_auto_fire(self):
+    def test_limited_budget_changes_rooms_without_opening_until_balance_recovers(self):
         self.in_200()
-        abbreviated = replace(READY_200, coins=None, coins_abbreviated="9.00万")
-        self.assertIn("无法确认自动开火扣费", self.feed(abbreviated))
-        self.assertEqual(self.clicks, [])
+        abbreviated = replace(READY_200, coins=None, coins_abbreviated="9.00万", shaman=False)
+        self.feed(abbreviated)
+        self.assertEqual(self.clicks, [(30, 30)])
+        self.assertIsNone(self.session.auto_started_at)
+        self.assertFalse(self.session.spend_incomplete)
+        self.feed(abbreviated)
+        self.reload()
+        self.feed(LOBBY)
         self.feed(READY_200)
+        self.assertEqual(self.clicks, [(30, 30), (50, 50), (20, 20)])
         self.feed(replace(ROOM_200, coins=None, coins_abbreviated="9.00万"))
         self.assertEqual(self.session.spent, 0)
         self.assertEqual(self.session.auto_balance, 90000)
-        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.assertEqual(self.clicks[-1], (30, 30))
 
     def test_unexpected_debit_exits_without_inventing_a_charge(self):
         self.in_200()
@@ -1121,33 +1127,90 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.clicks, [])
         self.assertIsNone(self.session.auto_balance)
 
-    def test_incomplete_native_balance_saves_evidence_then_resumes_without_duplicate_lock(self):
-        self.in_200(budget=None)
+    def test_readable_native_recheck_opens_in_the_same_room_in_either_budget_mode(self):
+        ready = replace(READY_200, coins=None)
+        for budget in (20000, None):
+            with self.subTest(budget=budget):
+                self.clicks.clear()
+                self.in_200(budget=budget)
+                self.feed(ready, fresh=replace(ready, coins_quantized=467300))
+                self.assertEqual(self.clicks, [(20, 20)])
+                self.assertEqual(self.session.auto_balance, 467300)
+                self.assertFalse(self.session.spend_incomplete)
+
+    def test_unlimited_unreadable_wallet_rereads_once_and_keeps_the_timer_across_restart(self):
+        self.in_200(budget=None, spent=600, exit_seconds=6.5)
         log = HuntLog(self.path.parent / "hunt.jsonl")
         self.addCleanup(log.close)
         self.controller.diagnostics = log
         crop = np.full((35, 120, 3), 47, np.uint8)
-        incomplete = Reading(replace(READY_200, coins=None), {"lock": (20, 20)}, "arena",
-                             balance_captured_at=10, balance_crop=crop, balance_texts=(("54",), ("",), ("54",)))
+        ready = replace(READY_200, coins=None)
+        incomplete = Reading(ready, {"lock": (20, 20)}, "arena", balance_captured_at=10,
+                             balance_crop=crop, balance_texts=(("54",), ("",), ("54",)))
         self.controller.update(incomplete)
         self.controller.update(incomplete)
-        for at in (11, 12):
-            reread = Mock(return_value=replace(incomplete, balance_captured_at=at))
-            self.assertIn("余额待确认", self.controller.step(Mock(), self.tap, lambda: True, refresh_balance=reread))
-            reread.assert_called_once()
-            self.assertEqual(self.clicks, [])
-            self.assertIsNone(self.session.pending)
-            self.assertEqual(self.session.spent, 0)
-        event, = [json.loads(line) for line in log.path.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual(event["各裁图读数"], [["54"], [""], ["54"]])
-        saved_crop = np.frombuffer((log.path.parent / event["余额裁图"]).read_bytes(), np.uint8)
-        np.testing.assert_array_equal(cv2.imdecode(saved_crop, cv2.IMREAD_COLOR), crop)
-        fresh = replace(incomplete, scene=replace(READY_200, coins=5421), balance_captured_at=13,
-                        balance_crop=None, balance_texts=())
-        self.controller.step(Mock(), self.tap, lambda: True, refresh_balance=lambda: fresh)
-        self.feed(replace(ROOM_200, coins=5421))
+        reread = Mock(return_value=replace(incomplete, balance_captured_at=11))
+        with patch("hunt.runtime.time", return_value=100):
+            self.controller.step(Mock(), self.tap, lambda: True, refresh_balance=reread)
+        reread.assert_called_once()
         self.assertEqual(self.clicks, [(20, 20)])
-        self.assertEqual(self.session.auto_balance, 5421)
+        events = [json.loads(line) for line in log.path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([e["事件"] for e in events], ["开锁前余额复读失败", "开锁指令已发送"])
+        self.assertEqual(events[0]["各裁图读数"], [["54"], [""], ["54"]])
+        saved_crop = np.frombuffer((log.path.parent / events[0]["余额裁图"]).read_bytes(), np.uint8)
+        np.testing.assert_array_equal(cv2.imdecode(saved_crop, cv2.IMREAD_COLOR), crop)
+        self.reload()
+        self.assertTrue(self.session.spend_incomplete)
+        self.assertIsNone(self.session.auto_balance)
+        self.assertEqual(self.session.auto_started_at, 100)
+        active = replace(ROOM_200, coins=None, locks=3)
+        with patch("hunt.runtime.time", return_value=106.49):
+            self.feed(active)
+            self.feed(active)
+            self.assertEqual(self.clicks, [(20, 20)])
+        with patch("hunt.runtime.time", return_value=106.5):
+            self.feed(active)
+        self.feed(LOBBY)
+        self.assertEqual(self.clicks, [(20, 20), (30, 30), (50, 50)])
+        self.assertEqual(self.session.spent, 600)
+        self.assertFalse(self.session.auto_firing)
+
+    def test_unlimited_counts_only_confirmed_debits_after_a_missing_opening_balance(self):
+        for first, next_read in ((dict(coins=10000), dict(coins=9800)),
+                                 (dict(coins=None, coins_quantized=467300), dict(coins=None, coins_quantized=467100))):
+            with self.subTest(first=first):
+                self.in_200(budget=None, spent=400)
+                self.clicks.clear()
+                self.feed(replace(READY_200, coins=None))
+                self.feed(replace(ROOM_200, locks=3, **first))
+                self.assertEqual(self.session.spent, 400)
+                self.reload()
+                self.feed(replace(ROOM_200, locks=3, **next_read))
+                self.feed(replace(ROOM_200, locks=3, **next_read))
+                self.assertEqual(self.session.spent, 600)
+                self.assertEqual(self.clicks, [(20, 20)])
+
+    def test_missing_balance_never_substitutes_for_a_verified_target_or_a_successful_tap(self):
+        self.in_200(budget=None)
+        ready = replace(READY_200, coins=None)
+        self.feed(ready, fresh=replace(ready, shaman=False, shaman_lock_ready=False))
+        self.feed(ready, fresh=Scene("lobby", 200))
+        self.feed(ready, fresh=replace(ready, coins=0))
+        self.feed(ready, allowed=False)
+        self.feed(ready, tap=lambda point: False)
+        self.assertEqual(self.clicks, [])
+        self.reload()
+        self.assertFalse(self.session.spend_incomplete)
+        self.assertFalse(self.session.auto_firing)
+        self.assertIsNone(self.session.pending)
+
+    def test_unlimited_missing_wallet_still_exits_early_when_lock_ends(self):
+        self.in_200(budget=None, exit_seconds=20)
+        self.feed(replace(READY_200, coins=None))
+        self.feed(replace(ROOM_200, coins=None, locks=3))
+        self.feed(replace(READY_200, coins=None, locks=3))
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.assertEqual(self.session.room_exit_reason, "已确认锁定效果结束，退出 200 倍场")
 
     def test_reused_prelock_frame_or_new_frame_without_target_cannot_authorize_a_lock(self):
         self.in_200()

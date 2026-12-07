@@ -149,14 +149,13 @@ class PortraitWatch:
                 previous = reading
                 self.prepared = None
                 scene = stable.scene
-                balance = (scene.coins, scene.coins_quantized)
                 if not foreground or reading.scene.screen in {"lobby", "reward"} or image.shape[1::-1] != self.size:
                     self.exit_prepared = None
                 elif self.active and stable.screen_name == self.screen and "exit" in stable.controls:
                     exit_reading = replace(stable, controls={"exit": stable.controls["exit"]})
                     self.exit_prepared = captured_at, exit_reading, self.hud_patches(image, self.exit_regions)
                 if (not firing and self.active and stable.screen_name == self.screen and scene.lock_active is False
-                        and scene.locks and "lock" in stable.controls and any(value is not None for value in balance)):
+                        and scene.locks and "lock" in stable.controls):
                     self.prepared = captured_at, stable, self.hud_patches(image)
                 self.latest = reading, foreground, image
                 self.ready.set()
@@ -768,7 +767,7 @@ class Worker:
                         else:
                             navigation = self.navigator.step(self.image, self.profile.size, now, can_navigate)
                     if (not self.allowed() and session and session.device == device_key
-                            and (session.pending or session.auto_balance is not None)):
+                            and (session.pending or session.auto_firing or session.lock_end_balance is not None)):
                         self.controller.reconcile(stable)
                         self.controller.ledger.save(session)
                     if start_request is not None:
@@ -804,8 +803,9 @@ class Worker:
                     elif not self.allowed():
                         session = self.controller.session
                         reason = "仅观察 · 已有本轮记录，F8 继续" if session else "仅观察 · F8 开始"
-                        if session and session.device == device_key and session.auto_balance is not None:
-                            if stable.scene.screen == "lobby":
+                        if (session and session.device == device_key
+                                and (session.auto_firing or session.lock_end_balance is not None)):
+                            if stable.scene.screen == "lobby" and session.auto_balance is not None:
                                 reason = session.lobby_debit_wait(stable.scene)
                             elif session.auto_firing:
                                 reason = "已暂停输入 · 游戏可能仍在自动开火，请在游戏里退场"
@@ -844,7 +844,7 @@ class Worker:
                     if self.allowed() and reading.scene.screen == "arena":
                         if reading.scene.reticle_mode:
                             delay = .05
-                        elif reading.scene.multiplier == 1 or self.controller.session.auto_balance is not None:
+                        elif reading.scene.multiplier == 1 or self.controller.session.auto_firing:
                             delay = .18
                     if not self.portrait_watch or not self.portrait_watch.active:
                         self.stop.wait(delay)
