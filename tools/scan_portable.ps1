@@ -16,7 +16,7 @@ foreach ($name in 'tt_toolbox-exe.zip', 'tt_toolbox.zip', 'tt_toolbox.exe') {
     $path = (Get-Item -LiteralPath (Join-Path $Directory $name)).FullName
     $hashes[$name] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
     # In a custom scan this reports detections without modifying the reviewed file.
-    & $scanner -Scan -ScanType 3 -File $path -DisableRemediation
+    & $scanner -Scan -ScanType 3 -File $path -DisableRemediation | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Defender 检出威胁或未完成扫描：$name，退出码 $LASTEXITCODE。" }
 }
 & "$PSScriptRoot/check_reviewed_assets.ps1" -Directory $Directory -ExeHash $hashes['tt_toolbox.exe'] -ExeZipHash $hashes['tt_toolbox-exe.zip'] -ZipHash $hashes['tt_toolbox.zip']

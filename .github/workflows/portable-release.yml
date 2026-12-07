@@ -1,5 +1,5 @@
 name: Windows 便携版发布
-run-name: 准备便携版 ${{ inputs.tag }}
+run-name: 发布便携版 ${{ inputs.tag }}
 
 on:
   workflow_dispatch:
@@ -8,35 +8,26 @@ on:
         description: 新版本号，例如 v2026.12.05.4
         required: true
         type: string
-      candidate_run:
-        description: 首次构建留空。安全复核通过后填写候选包的运行 ID
-        type: string
-      exe_sha256:
-        description: 复核通过的 tt_toolbox.exe 的 SHA-256
-        type: string
-      exe_zip_sha256:
-        description: 复核通过的 tt_toolbox-exe.zip 的 SHA-256
-        type: string
-      zip_sha256:
-        description: 复核通过的 tt_toolbox.zip 的 SHA-256
-        type: string
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  RELEASE_TAG: ${{ inputs.tag }}
 
 concurrency:
   group: portable-release-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
-  candidate:
-    if: inputs.candidate_run == ''
+  build:
     runs-on: windows-latest
-    defaults:
-      run:
-        shell: pwsh
-    env:
-      RELEASE_TAG: ${{ inputs.tag }}
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -52,11 +43,6 @@ jobs:
           if (git tag --list $env:RELEASE_TAG) {
             throw "标签 $env:RELEASE_TAG 已存在，请检查版本号。"
           }
-          if ($env:EXE_HASH -or $env:EXE_ZIP_HASH -or $env:ZIP_HASH) { throw '提交复核结果时需要填写候选包运行 ID。' }
-        env:
-          EXE_HASH: ${{ inputs.exe_sha256 }}
-          EXE_ZIP_HASH: ${{ inputs.exe_zip_sha256 }}
-          ZIP_HASH: ${{ inputs.zip_sha256 }}
 
       - uses: actions/setup-python@v7
         with:
@@ -79,54 +65,42 @@ jobs:
           python -m zipfile -c "$env:RUNNER_TEMP/tt_toolbox-exe.zip" "$env:RUNNER_TEMP/tt_toolbox.exe"
 
       - name: 保存待复核文件
+        id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: windows-portable
+          name: windows-portable-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/tt_toolbox-exe.zip
             ${{ runner.temp }}/tt_toolbox.zip
           if-no-files-found: error
           compression-level: 0
 
-  publish:
-    if: inputs.candidate_run != ''
+  verify:
+    needs: build
     runs-on: windows-latest
-    permissions:
-      contents: write
-      actions: read
-    defaults:
-      run:
-        shell: pwsh
-    env:
-      RELEASE_TAG: ${{ inputs.tag }}
-      CANDIDATE_RUN: ${{ inputs.candidate_run }}
-      EXE_HASH: ${{ inputs.exe_sha256 }}
-      EXE_ZIP_HASH: ${{ inputs.exe_zip_sha256 }}
-      ZIP_HASH: ${{ inputs.zip_sha256 }}
+    outputs:
+      exe_hash: ${{ steps.scan.outputs.exe_hash }}
+      exe_zip_hash: ${{ steps.scan.outputs.exe_zip_hash }}
+      zip_hash: ${{ steps.scan.outputs.zip_hash }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: 核对候选运行和复核结果
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: ${{ runner.temp }}/reviewed
+
+      - name: 更新 Defender 病毒库并扫描两个 ZIP 和包内 EXE
+        id: scan
         run: |
-          if ($env:CANDIDATE_RUN -notmatch '^[0-9]+$') { throw '候选包运行 ID 无效。' }
-          git check-ref-format "refs/tags/$env:RELEASE_TAG"
-          if ($LASTEXITCODE -ne 0 -or $env:RELEASE_TAG.StartsWith('-') -or (git tag --list $env:RELEASE_TAG)) {
-            throw '发布标签无效或已存在。'
-          }
-          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $run.conclusion -ne 'success' -or
-              $run.path -cne '.github/workflows/portable-release.yml' -or $run.event -ne 'workflow_dispatch' -or
-              $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY -or $run.head_sha -cne $env:GITHUB_SHA -or
-              $run.display_title -cne "准备便携版 $env:RELEASE_TAG") { throw '候选运行与本次发布不符。' }
-          gh run download $env:CANDIDATE_RUN --repo $env:GITHUB_REPOSITORY --name windows-portable --dir "$env:RUNNER_TEMP/reviewed"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./tools/expand_launcher.ps1 -Directory "$env:RUNNER_TEMP/reviewed"
-          ./tools/check_reviewed_assets.ps1 -Directory "$env:RUNNER_TEMP/reviewed" -ExeHash $env:EXE_HASH -ExeZipHash $env:EXE_ZIP_HASH -ZipHash $env:ZIP_HASH
-          "RELEASE_COMMIT=$($run.head_sha)" >> $env:GITHUB_ENV
+          Update-MpSignature -UpdateSource MMPC -ErrorAction Stop
+          $report = ./tools/scan_portable.ps1 -Directory "$env:RUNNER_TEMP/reviewed"
+          Write-Host $report
+          $hashes = ($report | ConvertFrom-Json -AsHashtable).sha256
+          "exe_hash=$($hashes['tt_toolbox.exe'])" >> $env:GITHUB_OUTPUT
+          "exe_zip_hash=$($hashes['tt_toolbox-exe.zip'])" >> $env:GITHUB_OUTPUT
+          "zip_hash=$($hashes['tt_toolbox.zip'])" >> $env:GITHUB_OUTPUT
 
       - uses: actions/setup-python@v7
         with:
@@ -136,11 +110,32 @@ jobs:
         run: |
           python tools/verify_portable.py --zip "$env:RUNNER_TEMP/reviewed/tt_toolbox.zip" --exe "$env:RUNNER_TEMP/reviewed/tt_toolbox.exe" --version $env:RELEASE_TAG
 
+  publish:
+    needs: [build, verify]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      EXE_HASH: ${{ needs.verify.outputs.exe_hash }}
+      EXE_ZIP_HASH: ${{ needs.verify.outputs.exe_zip_hash }}
+      ZIP_HASH: ${{ needs.verify.outputs.zip_hash }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: ${{ runner.temp }}/reviewed
+
       - name: 发布正式 Release 并附上两个 ZIP
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if (git tag --list $env:RELEASE_TAG) { throw "标签 $env:RELEASE_TAG 已存在。" }
           $directory = "$env:RUNNER_TEMP/reviewed"
+          ./tools/expand_launcher.ps1 -Directory $directory
           ./tools/check_reviewed_assets.ps1 -Directory $directory -ExeHash $env:EXE_HASH -ExeZipHash $env:EXE_ZIP_HASH -ZipHash $env:ZIP_HASH
           $notes = "$env:RUNNER_TEMP/release-notes.md"
           @("Windows x64。两个版本均内置 Python、ADB 和 1080×2400 围猎 r3 校准。", "",
@@ -148,4 +143,4 @@ jobs:
             "- 目录版：完整解压 tt_toolbox.zip，双击 start-toolbox.bat。", "",
             "SHA-256", "", "- tt_toolbox-exe.zip — $env:EXE_ZIP_HASH", "- 包内 tt_toolbox.exe — $env:EXE_HASH",
             "- tt_toolbox.zip — $env:ZIP_HASH") | Set-Content -LiteralPath $notes -Encoding utf8
-          gh release create $env:RELEASE_TAG "$directory/tt_toolbox-exe.zip" "$directory/tt_toolbox.zip" --repo $env:GITHUB_REPOSITORY --target $env:RELEASE_COMMIT --generate-notes --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
+          gh release create $env:RELEASE_TAG "$directory/tt_toolbox-exe.zip" "$directory/tt_toolbox.zip" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --generate-notes --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
