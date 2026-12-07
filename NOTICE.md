@@ -12,6 +12,10 @@ Copyright (C) 2026 zz11-m and contributors.
 
 AOSP 的 ADB 主程序采用 Apache-2.0，第三方组件按各自的许可分发。随附目录保留了上游原始版权和许可声明。[ADB 源码及许可](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/Android.bp) · [Windows USB 库源码](https://android.googlesource.com/platform/development/+/refs/heads/main/host/windows/usb/) · [完整上游声明](vendor/adb/NOTICE.txt)
 
+## 主线攻略和图标
+
+主线缓存中的章节攻略来自 Critter Formations，首领攻略来自 Tatadex，塔塔图标来自 Critter Formations 及其参考配阵工具。随包保留原始攻略和图标文件。[Critter Formations](https://critterformations.com/) · [Tatadex](https://tatadex.site/) · [配阵工具](https://jeremycanlas.github.io/clash-of-critters-horde-planner/)
+
 ## 便携版 Python 和依赖
 
 Release 的 `runtime/` 使用 Python Software Foundation 发布的 CPython 3.13.17 Windows x64 运行文件，包含标准库、Tcl/Tk 和配套 DLL。Python 许可见包内 `runtime/LICENSE.txt`。原始 ZIP 的 SHA-256 为 `b26ca4b4ee51e157836049934d2b8eabd55939be296f3130254251b6df96ec2f`。[官方运行包](https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip) · [上游源码](https://github.com/python/cpython/tree/v3.13.17)

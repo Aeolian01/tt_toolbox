@@ -49,6 +49,16 @@ def write_json(path, data):
     write_bytes(path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
+def install_mainline_cache(target, source=ROOT / "extras/mainline-cache"):
+    for shipped in source.glob("*/*"):
+        destination = target / shipped.relative_to(source)
+        if shipped.is_file() and not destination.exists():
+            try:
+                write_bytes(destination, shipped.read_bytes(), overwrite=False)
+            except FileExistsError:
+                pass  # Another instance or an online refresh won the race.
+
+
 def write_png(path, image):
     ok, data = cv2.imencode(".png", image)
     if not ok:

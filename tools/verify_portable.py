@@ -37,6 +37,9 @@ def check_gui_launch(root, data, env, command):
         "from packaged_app import App, TITLE\n"
         "from hunt.vision import Profile\n"
         "from toolbox.local import DATA\n"
+        "from toolbox.mainline_formation import Portraits\n"
+        "from toolbox.mainline_guides import fetch_chapter\n"
+        "from toolbox.mainline_tatadex import boss_guides\n"
         "root = tk.Tk()\n"
         "root.withdraw()\n"
         "with patch('packaged_app.ConnectionMonitor.start'):\n"
@@ -45,6 +48,13 @@ def check_gui_launch(root, data, env, command):
         "assert root.title() == TITLE and app.observe.get()\n"
         "profile = Profile(DATA / 'hunt/profile.json')\n"
         "assert profile.size == (1080, 2400) and profile.verified and profile.verified_1x\n"
+        "cache = DATA / 'mainline-cache'\n"
+        "with patch('urllib.request.OpenerDirector.open', side_effect=OSError('offline')):\n"
+        "    assert any(g.cached and 50 in g.stages for g in fetch_chapter(35, cache_dir=cache))\n"
+        "    assert any(g.cached for g in boss_guides(30, 50, cache_dir=cache))\n"
+        "    portraits = Portraits(cache)\n"
+        "    portraits.load(['nekoflare', 'surgehoof', 'bubbit'], cached_only=True)\n"
+        "    assert all(portraits.references[s][1] is not None for s in ('nekoflare', 'surgehoof', 'bubbit'))\n"
         "app.close()\n"
         "root.mainloop()\n"
         "Path('launch-ok.tmp').write_text(str(os.getpid()), encoding='ascii')\n"
@@ -73,9 +83,24 @@ def check_gui_launch(root, data, env, command):
     profile = target / "profile.json"
     custom = profile.read_bytes() + b"\n"
     profile.write_bytes(custom)
+    snapshot = Path(__file__).resolve().parents[1] / "extras/mainline-cache"
+    cache = data / "mainline-cache"
+    for source in snapshot.glob("*/*"):
+        relative = source.relative_to(snapshot)
+        expected = source.read_bytes()
+        shipped = root / "extras/mainline-cache" / relative
+        if shipped.read_bytes() != expected or (cache / relative).read_bytes() != expected:
+            raise ValueError(f"Mainline cache differs from the release snapshot: {relative}")
+    chapter = cache / "critter-formations/35.html"
+    updated = chapter.read_bytes() + b"\n"
+    chapter.write_bytes(updated)
+    missing = cache / "sprites/bubbit.png"
+    missing.unlink()
     launch()
     if profile.read_bytes() != custom:
         raise ValueError("Relaunch replaced the user profile")
+    if chapter.read_bytes() != updated or missing.read_bytes() != (snapshot / "sprites/bubbit.png").read_bytes():
+        raise ValueError("Relaunch failed to preserve or refill the mainline cache")
 
 
 def verify_zip(archive):

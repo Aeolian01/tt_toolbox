@@ -1,2 +1,4 @@
 # Preserve upstream ADB files byte for byte on every checkout.
 vendor/adb/** -text
+# Publish the downloaded cache snapshot byte for byte.
+extras/mainline-cache/** binary

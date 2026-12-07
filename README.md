@@ -84,7 +84,7 @@ S 级宝物按玫红色品级标记识别，紫色为 B 级。当两个阈值会
 2. 首领关首战先用 Critter Formations 明确覆盖本关的阵容，备选为 Tatadex 同关站位。普通关先打现有阵容，战败后优先用 Critter Formations 本关阵容，其次按距离查该站同章前后 5 关内的普通关阵容。网站阵容都用尽或无法上阵时，普通关才按五路元素生成「通用推荐」。每关最多试两套，首领首战使用的攻略计入上限，跨站相同站位只计一次。[Critter Formations](https://critterformations.com/zh-hant/) · [五路配阵原则](https://clashcritters.com/guides/best-chapter-tatari-formations/) · [Tatadex 首领关阵容示例](https://tatadex.site/en/campaign/30-50)
 3. 需要换阵时，工具箱先点「一键下阵」，确认人数为 0/15 后再滑动识别塔塔。已经空阵时直接扫描。卡片两侧边框完整可见时才识别。同一进化线的不同阶数、普通和闪光外观算同一只塔塔。Critter Formations 列出 15 只、图鉴只认出 14 只时，缺的那格留空，其余 14 只按原位布阵。攻略本身列出 14 只时须全部核齐。「未识别塔塔」列表显示攻略名称、条目和站位，有本地缓存时附上 T2 参考图。切换备选阵容时保留记录，认出对应塔塔或进入下一关时清除。选定阵容后逐只上阵，复核站位和人数后才开战。可点「打开攻略」查看来源。按 **F9** 会停止工具箱输入，游戏内已启动的战斗可能继续。
 4. 推关中遇到里程碑奖励页时，工具箱确认「解锁！」按钮后点一次，等展示结束再关闭奖励页，继续推关。
-5. 工具箱把成功解析的章节攻略、Tatadex 首领攻略和已识别的塔塔图标保存到 `%LOCALAPPDATA%\TataToolbox\mainline-cache\`。连接失败时，会用已保存的攻略和图标继续核对阵容，攻略来源会标注「本地缓存」。本地资料不足时会暂停并说明原因。
+5. ZIP 和 EXE 均附带主线缓存，包含第 4–76 章的 Critter Formations 攻略、7 份第 30 章 Tatadex 首领攻略和 461 张图标。首次启动会将缺少的文件补到 `%LOCALAPPDATA%\TataToolbox\mainline-cache\`，保留已有文件。联网时继续更新攻略，连接失败时使用本地数据并标注「本地缓存」。
 6. 推关时游戏闪退到安卓桌面，或同一模拟器的安卓系统进程崩溃并重启，工具箱会重新打开游戏、核对主线画面后继续，保留当前关卡的攻略重试记录。按 **F9** 可取消恢复。普通 ADB 掉线或模拟器整机重启后，恢复预览，再按 **F8** 继续。
 
 ## 升级与续跑
@@ -132,6 +132,8 @@ S 级宝物按玫红色品级标记识别，紫色为 B 级。当两个阈值会
 需要在本地复核时，下载该次运行的 `windows-portable-<运行尝试次数>` 附件并解压。在已更新 Defender 病毒库的隔离 Windows 环境中执行 `./tools/scan_portable.ps1 -Directory <候选文件目录> -OfflineOnly`。已有检出需要单独查明原因并记录复核结论。
 
 在 Windows x64 上用 Python 3.13 构建。将官方 `python-3.13.17-amd64.zip` 和围猎 r3 校准 ZIP 放在项目目录的上一级，执行下列命令。脚本校验这两个文件，从 Git 的当前提交读取项目文件和依赖版本。可加 `--wheels 目录` 使用本地 wheel 离线构建。[Python 运行包](https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip) · [围猎 r3](https://github.com/Aeolian01/tt_toolbox/releases/download/hunt-calibration-1080x2400/hunt-calibration-1080x2400-r3.zip)
+
+Actions 从当前提交的 `extras/mainline-cache/` 打包主线缓存。更新快照时，将本机 `%LOCALAPPDATA%\TataToolbox\mainline-cache\` 中的章节攻略、首领攻略和图标同步到该目录，提交后再运行发布工作流。
 
 ```powershell
 py -3.13 tools/build_portable.py --runtime ../python-3.13.17-amd64.zip --calibration ../hunt-calibration-1080x2400-r3.zip --output ../tt_toolbox.zip

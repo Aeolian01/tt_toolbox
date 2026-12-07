@@ -1,0 +1,5868 @@
+[
+  {
+    "source_message_id": "1530546418769592443",
+    "stage_start": 1,
+    "stage_end": 5,
+    "screenshot_displayed_stage": "29-6",
+    "screenshot_enemy_level": 758,
+    "tatari_level": 540,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 540",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "blitzmane",
+        "clangnaga",
+        "serrabloom",
+        "swaystroll",
+        "rockwu"
+      ],
+      [
+        "zapantler",
+        "cheerspring:glitter",
+        "trippet",
+        "charflutter",
+        "frugagon"
+      ],
+      [
+        "frostique",
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "solaflora"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1568924829258743941",
+      "1568930163083968606",
+      "1568938983260684429"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1530564305030877205",
+    "stage_start": 6,
+    "stage_end": 9,
+    "screenshot_displayed_stage": "29-10",
+    "screenshot_enemy_level": 759,
+    "tatari_level": 540,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 540",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "blitzmane",
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        null,
+        "frostique",
+        null,
+        "voltling"
+      ],
+      [
+        "frugagon",
+        "charflutter",
+        "trippet",
+        "cheerspring:glitter",
+        "zapantler"
+      ],
+      [
+        "clangnaga",
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "solaflora"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "Screenshot deploys 14 units; empty cells preserved.",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "deployed_count": 14,
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1568938983260684429"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1530582192055390409",
+    "stage_start": 10,
+    "stage_end": 10,
+    "screenshot_displayed_stage": "29-11",
+    "screenshot_enemy_level": 759,
+    "tatari_level": 540,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 540",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "blitzmane",
+        null,
+        null
+      ],
+      [
+        "clangnaga",
+        null,
+        "zapooch",
+        "rockwu",
+        "swaystroll"
+      ],
+      [
+        "serrabloom",
+        "charflutter",
+        "trippet",
+        "cheerspring:glitter",
+        "firefox"
+      ],
+      [
+        "solaflora",
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "frostique"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate."
+  },
+  {
+    "source_message_id": "1530584237424640010",
+    "stage_start": 11,
+    "stage_end": 15,
+    "screenshot_displayed_stage": "29-16",
+    "screenshot_enemy_level": 761,
+    "tatari_level": 540,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 540",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "blitzmane",
+        null,
+        null
+      ],
+      [
+        "clangnaga",
+        "frostique",
+        "synthhog",
+        "rockwu",
+        "swaystroll"
+      ],
+      [
+        "serrabloom",
+        "charflutter",
+        "trippet",
+        "cheerspring:glitter",
+        "firefox"
+      ],
+      [
+        "solaflora",
+        "tideon",
+        "waveflutter",
+        "azurion",
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: stages 29-15 replaced by newer clears; this board stays selected for the rest.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1569028790020079618"
+    ],
+    "website_stage_numbers": [
+      11,
+      12,
+      13,
+      14
+    ]
+  },
+  {
+    "source_message_id": "1530591539053723648",
+    "stage_start": 16,
+    "stage_end": 19,
+    "screenshot_displayed_stage": "29-20",
+    "screenshot_enemy_level": 762,
+    "tatari_level": 540,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 540",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "clangnaga",
+        "blitzmane",
+        "cobbledon",
+        "frostique",
+        "pyrohound"
+      ],
+      [
+        "serrabloom",
+        "cheerspring:glitter",
+        "trippet",
+        "charflutter",
+        "kitjitsu"
+      ],
+      [
+        "solaflora",
+        "rockwu",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1569028790020079618"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1530594336184602715",
+    "stage_start": 20,
+    "stage_end": 20,
+    "screenshot_displayed_stage": "29-21",
+    "screenshot_enemy_level": 763,
+    "tatari_level": 540,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 540",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "serrabloom",
+        "blitzmane",
+        "swaystroll"
+      ],
+      [
+        null,
+        "pyrohound",
+        "solaflora",
+        "cheerspring:glitter",
+        "ospisces"
+      ],
+      [
+        null,
+        "charflutter",
+        "trippet",
+        "zapantler",
+        "frostique"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "clangnaga",
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570592547657613332"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1530789731095285921",
+    "stage_start": 21,
+    "stage_end": 25,
+    "screenshot_displayed_stage": "29-26",
+    "screenshot_enemy_level": 764,
+    "tatari_level": 557,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 557",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "serrabloom",
+        "blitzmane",
+        "swaystroll"
+      ],
+      [
+        "pyrohound",
+        null,
+        "synthhog",
+        "cheerspring:glitter",
+        null
+      ],
+      [
+        "kitjitsu",
+        "charflutter",
+        "solaflora",
+        "clangnaga",
+        "frostique"
+      ],
+      [
+        "zapantler",
+        "azurion",
+        "waveflutter",
+        "tideon",
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570592547657613332",
+      "1570592874779906210",
+      "1570593504126697584"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1530792961443364866",
+    "stage_start": 26,
+    "stage_end": 29,
+    "screenshot_displayed_stage": "29-30",
+    "screenshot_enemy_level": 766,
+    "tatari_level": 557,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 557",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "voltling",
+        "serrabloom",
+        "pyrohound",
+        "blitzmane",
+        null
+      ],
+      [
+        "zapantler",
+        "cheerspring:glitter",
+        "trippet",
+        "charflutter",
+        null
+      ],
+      [
+        "solaflora",
+        "synthhog",
+        "frostique",
+        null,
+        "clangnaga"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570593504126697584"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1530898303557042336",
+    "stage_start": 30,
+    "stage_end": 30,
+    "screenshot_displayed_stage": "29-31",
+    "screenshot_enemy_level": 766,
+    "tatari_level": 561,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 561",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "clangnaga",
+        "blitzmane",
+        "voltling",
+        "serrabloom",
+        null
+      ],
+      [
+        "zapantler",
+        "cheerspring:glitter",
+        "synthhog",
+        "charflutter",
+        "swaystroll"
+      ],
+      [
+        null,
+        null,
+        "trippet",
+        null,
+        "frostique"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "solaflora"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570594489402138706"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1530927467341287425",
+    "stage_start": 31,
+    "stage_end": 35,
+    "screenshot_displayed_stage": "29-36",
+    "screenshot_enemy_level": 768,
+    "tatari_level": 561,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 561",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "blitzmane",
+        "zapantler",
+        "serrabloom",
+        null
+      ],
+      [
+        null,
+        "cheerspring:glitter",
+        "synthhog",
+        "charflutter",
+        "swaystroll"
+      ],
+      [
+        "clangnaga",
+        "rockwu",
+        "trippet",
+        null,
+        "frostique"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "solaflora"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570594489402138706",
+      "1570594847692431420"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1530929825014087700",
+    "stage_start": 36,
+    "stage_end": 39,
+    "screenshot_displayed_stage": "29-40",
+    "screenshot_enemy_level": 769,
+    "tatari_level": 561,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 561",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        "clangnaga",
+        "blitzmane",
+        null,
+        "pyrohound"
+      ],
+      [
+        null,
+        "cheerspring:glitter",
+        "zapantler",
+        null,
+        "kitjitsu"
+      ],
+      [
+        "rockwu",
+        null,
+        "trippet",
+        "charflutter",
+        "firefox"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "solaflora"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570594847692431420"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1531138384209252442",
+    "stage_start": 40,
+    "stage_end": 40,
+    "screenshot_displayed_stage": "29-41",
+    "screenshot_enemy_level": 769,
+    "tatari_level": 563,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 563",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "clangnaga",
+        "pyrohound",
+        "blitzmane",
+        null
+      ],
+      [
+        "rockwu",
+        "synthhog",
+        "charflutter",
+        "cheerspring:glitter",
+        null
+      ],
+      [
+        "frostique",
+        null,
+        "pyroprawn",
+        "trippet",
+        "serrabloom"
+      ],
+      [
+        null,
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "solaflora"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate."
+  },
+  {
+    "source_message_id": "1531142803155845191",
+    "stage_start": 41,
+    "stage_end": 45,
+    "screenshot_displayed_stage": "29-46",
+    "screenshot_enemy_level": 771,
+    "tatari_level": 563,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 563",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "clangnaga",
+        "pyrohound",
+        "blitzmane",
+        null
+      ],
+      [
+        null,
+        "charflutter",
+        "synthhog",
+        "cheerspring:glitter",
+        null
+      ],
+      [
+        "frostique",
+        "rockwu",
+        "trippet",
+        null,
+        "serrabloom"
+      ],
+      [
+        null,
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "solaflora"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "Screenshot deploys 14 units; empty cells preserved.",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: stages 29-43, 29-44, 29-45 replaced by newer clears; this board stays selected for the rest.",
+    "deployed_count": 14,
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570595213817159752",
+      "1570595850072227872"
+    ],
+    "website_stage_numbers": [
+      41,
+      42
+    ]
+  },
+  {
+    "source_message_id": "1531205814516453548",
+    "stage_start": 46,
+    "stage_end": 49,
+    "screenshot_displayed_stage": "29-50",
+    "screenshot_enemy_level": 772,
+    "tatari_level": 563,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 563",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "voltling",
+        "blitzmane",
+        "pyrohound",
+        "rockwu",
+        "serrabloom"
+      ],
+      [
+        "zapantler",
+        "charflutter",
+        "trippet",
+        "cheerspring:glitter",
+        "clangnaga"
+      ],
+      [
+        "frostique",
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "solaflora"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570595850072227872"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1531215700864274453",
+    "stage_start": 50,
+    "stage_end": 50,
+    "screenshot_displayed_stage": "29-51",
+    "screenshot_enemy_level": 773,
+    "tatari_level": 564,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 564",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "pyrohound",
+        "clangnaga",
+        "blitzmane",
+        null
+      ],
+      [
+        null,
+        "charflutter",
+        "rockshell",
+        "cheerspring:glitter",
+        "zapantler"
+      ],
+      [
+        "serrabloom",
+        "hippiehog",
+        "rockwu",
+        null,
+        "frostique"
+      ],
+      [
+        "solaflora",
+        "tideon",
+        "waveflutter",
+        "azurion",
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570596306743857152"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1531218033132048425",
+    "stage_start": 51,
+    "stage_end": 55,
+    "screenshot_displayed_stage": "29-56",
+    "screenshot_enemy_level": 774,
+    "tatari_level": 564,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 564",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        "pyrohound",
+        "clangnaga",
+        "blitzmane",
+        null
+      ],
+      [
+        "frugagon",
+        "charflutter",
+        null,
+        "cheerspring:glitter",
+        "zapantler"
+      ],
+      [
+        "solaflora",
+        "hippiehog",
+        "rockwu",
+        null,
+        "frostique"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570596306743857152",
+      "1570596460297330711"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1531219694688800788",
+    "stage_start": 56,
+    "stage_end": 59,
+    "screenshot_displayed_stage": "29-60",
+    "screenshot_enemy_level": 776,
+    "tatari_level": 564,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 564",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "blitzmane",
+        "clangnaga",
+        "serrabloom"
+      ],
+      [
+        null,
+        "charflutter",
+        null,
+        "cheerspring:glitter",
+        "frugagon"
+      ],
+      [
+        "frostique",
+        "rockwu",
+        null,
+        "zapantler",
+        "solaflora"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        null,
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "Screenshot deploys 13 units; empty cells preserved.",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "deployed_count": 13,
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570596460297330711"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1531220854338486362",
+    "stage_start": 60,
+    "stage_end": 60,
+    "screenshot_displayed_stage": "29-61",
+    "screenshot_enemy_level": 776,
+    "tatari_level": 564,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 564",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "serrabloom",
+        "blitzmane",
+        null
+      ],
+      [
+        null,
+        "charflutter",
+        "frugagon",
+        "cheerspring:glitter",
+        null
+      ],
+      [
+        null,
+        "rockwu",
+        null,
+        "clangnaga",
+        "frostique"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "solaflora",
+        "zapantler"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "Screenshot deploys 13 units; empty cells preserved.",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "deployed_count": 13,
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570596605604659272"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1531223036148060190",
+    "stage_start": 61,
+    "stage_end": 65,
+    "screenshot_displayed_stage": "29-66",
+    "screenshot_enemy_level": 778,
+    "tatari_level": 564,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 564",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        "blitzmane",
+        null
+      ],
+      [
+        null,
+        "rockwu",
+        "serrabloom",
+        "cheerspring:glitter",
+        null
+      ],
+      [
+        null,
+        "charflutter",
+        "trippet",
+        "clangnaga",
+        "frostique"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "solaflora",
+        "zapantler"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "Screenshot deploys 13 units; empty cells preserved.",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "deployed_count": 13,
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570596605604659272",
+      "1570596725062901941",
+      "1570596910111260814"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1531225279232741476",
+    "stage_start": 66,
+    "stage_end": 69,
+    "screenshot_displayed_stage": "29-70",
+    "screenshot_enemy_level": 779,
+    "tatari_level": 564,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 564",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        "serrabloom",
+        null
+      ],
+      [
+        null,
+        "rockwu",
+        null,
+        "blitzmane",
+        "voltling"
+      ],
+      [
+        "frostique",
+        "charflutter",
+        "trippet",
+        "cheerspring:glitter",
+        "zapooch"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "solaflora",
+        "zapantler"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "Screenshot deploys 14 units; empty cells preserved.",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "deployed_count": 14,
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570596910111260814"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1531249393569763328",
+    "stage_start": 70,
+    "stage_end": 70,
+    "screenshot_displayed_stage": "29-71",
+    "screenshot_enemy_level": 779,
+    "tatari_level": 565,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 565",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "serrabloom",
+        null,
+        null,
+        null
+      ],
+      [
+        "zapantler",
+        "cheerspring:glitter",
+        "frostique",
+        "blitzmane",
+        null
+      ],
+      [
+        "rockwu",
+        "trippet",
+        "capypapa",
+        "charflutter",
+        "cluckeroo"
+      ],
+      [
+        "solaflora",
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "kitjitsu"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570597049160826902"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1531255036729098321",
+    "stage_start": 71,
+    "stage_end": 75,
+    "screenshot_displayed_stage": "29-76",
+    "screenshot_enemy_level": 781,
+    "tatari_level": 565,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 565",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        "blitzmane",
+        null
+      ],
+      [
+        "clangnaga",
+        "serrabloom",
+        null,
+        "synthhog",
+        "firefox"
+      ],
+      [
+        "zapantler",
+        "cheerspring:glitter",
+        "charflutter",
+        "trippet",
+        "frugagon"
+      ],
+      [
+        "rockwu",
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "solaflora"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570597166504747080",
+      "1570597391659311215",
+      "1570597652347883713"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1531273768943489137",
+    "stage_start": 76,
+    "stage_end": 79,
+    "screenshot_displayed_stage": "29-80",
+    "screenshot_enemy_level": 782,
+    "tatari_level": 565,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 565",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        "serrabloom",
+        null
+      ],
+      [
+        null,
+        "blitzmane",
+        "clangnaga",
+        "charflutter",
+        "pyrohound"
+      ],
+      [
+        "rockwu",
+        "cheerspring:glitter",
+        "trippet",
+        "synthhog",
+        "capypapa"
+      ],
+      [
+        "solaflora",
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "frostique"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570597652347883713"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1531357042030149802",
+    "stage_start": 80,
+    "stage_end": 80,
+    "screenshot_displayed_stage": "30-1",
+    "screenshot_enemy_level": 782,
+    "tatari_level": 565,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "level 565",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "clangnaga",
+        "swaystroll",
+        "serrabloom",
+        "cobbledon"
+      ],
+      [
+        null,
+        "blitzmane",
+        "synthhog",
+        "cheerspring:glitter",
+        "charflutter"
+      ],
+      [
+        "solaflora",
+        null,
+        "frostique",
+        "trippet",
+        "rockwu"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        null,
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "stage_assignment_basis": "Source caption and reported clear, with the screenshot normally showing the next stage. A shared range endpoint is assigned to the following captioned formation; bosses remain separate.",
+    "replaced_by_website_source_message_ids": [
+      "1570599947777085442"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1551616998956605450",
+    "stage_start": 1,
+    "stage_end": 4,
+    "caption_stage_numbers": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "screenshot_displayed_stage": "28-80",
+    "screenshot_enemy_level": 756,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "blitzmane",
+        null,
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        "cheerspring",
+        "boltskipper",
+        "frostique",
+        "rockwu"
+      ],
+      [
+        "cluckeroo",
+        "synthhog",
+        "hyphoria",
+        "charflutter",
+        null
+      ],
+      [
+        "solaflora",
+        "zapantler",
+        "waveflutter",
+        "tideon",
+        "clangnaga"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1568924829258743941",
+      "1568930163083968606"
+    ]
+  },
+  {
+    "source_message_id": "1551617801247269055",
+    "stage_start": 5,
+    "stage_end": 9,
+    "caption_stage_numbers": [
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "screenshot_displayed_stage": "29-5",
+    "screenshot_enemy_level": 757,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "voltling",
+        "rockwu",
+        "hellhound",
+        "blitzmane",
+        "frostique"
+      ],
+      [
+        "zapooch",
+        "cheerspring",
+        "hyphoria",
+        "boltskipper",
+        "zapantler"
+      ],
+      [
+        "solaflora",
+        "clangnaga",
+        "azurion",
+        "waveflutter",
+        "tideon"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1568938983260684429"
+    ]
+  },
+  {
+    "source_message_id": "1551618059679174681",
+    "stage_start": 10,
+    "stage_end": 14,
+    "caption_stage_numbers": [
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "screenshot_displayed_stage": "29-10",
+    "screenshot_enemy_level": 759,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "clangnaga",
+        "hellhound",
+        "jarachnid",
+        "serrabloom"
+      ],
+      [
+        "frostique",
+        "cheerspring",
+        "hyphoria",
+        "charflutter",
+        "pandaroot"
+      ],
+      [
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "frugagon",
+        "solaflora"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        "cluckeroo"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "November 13, 2026: a November 12 feedback message said chapter 29 is outdated and 29-10 drew stage reports; the previous board was posted September 21. Replaced by source 1568944404159533066; original board, level and source remain archived.",
+    "website_stage_numbers": [
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1568944404159533066"
+    ]
+  },
+  {
+    "source_message_id": "1551618422000066560",
+    "stage_start": 15,
+    "stage_end": 19,
+    "caption_stage_numbers": [
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "screenshot_displayed_stage": "29-15",
+    "screenshot_enemy_level": 761,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "blitzmane",
+        "hellhound",
+        "zapantler",
+        "kitjitsu",
+        "serrabloom"
+      ],
+      [
+        "clangnaga",
+        "cheerspring",
+        "hyphoria",
+        "charflutter",
+        "firefox"
+      ],
+      [
+        "solaflora",
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "cluckeroo"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1569028790020079618"
+    ]
+  },
+  {
+    "source_message_id": "1551618495068766359",
+    "stage_start": 20,
+    "stage_end": 20,
+    "caption_stage_numbers": [
+      20
+    ],
+    "screenshot_displayed_stage": "29-20",
+    "screenshot_enemy_level": 762,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        "rockwu",
+        "synthhog",
+        null,
+        null
+      ],
+      [
+        "blitzmane",
+        "cheerspring",
+        "zapantler",
+        null,
+        null
+      ],
+      [
+        "frostique",
+        "cluckeroo",
+        "hyphoria",
+        "charflutter",
+        "solaflora"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "serrabloom"
+      ],
+      [
+        null,
+        null,
+        "boltskipper",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      20
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570592547657613332"
+    ]
+  },
+  {
+    "source_message_id": "1551618543131566133",
+    "stage_start": 21,
+    "stage_end": 24,
+    "caption_stage_numbers": [
+      21,
+      22,
+      23,
+      24
+    ],
+    "screenshot_displayed_stage": "29-21",
+    "screenshot_enemy_level": 763,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        "rockwu",
+        null,
+        null,
+        null
+      ],
+      [
+        "blitzmane",
+        "cheerspring",
+        "zapantler",
+        "kitjitsu",
+        "serrabloom"
+      ],
+      [
+        "frostique",
+        "cluckeroo",
+        "hyphoria",
+        "charflutter",
+        null
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "solaflora"
+      ],
+      [
+        null,
+        null,
+        "boltskipper",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      21,
+      22,
+      23,
+      24
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570592547657613332",
+      "1570592874779906210"
+    ]
+  },
+  {
+    "source_message_id": "1551618658751488143",
+    "stage_start": 25,
+    "stage_end": 29,
+    "caption_stage_numbers": [
+      25,
+      26,
+      27,
+      28,
+      29
+    ],
+    "screenshot_displayed_stage": "29-25",
+    "screenshot_enemy_level": 764,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "jarachnid",
+        "swaystroll",
+        "serrabloom",
+        "dreadclaw",
+        "ospisces"
+      ],
+      [
+        "solaflora",
+        "charflutter",
+        "hyphoria",
+        "cheerspring",
+        null
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "zapantler",
+        "frostique"
+      ],
+      [
+        null,
+        null,
+        "cluckeroo",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      25,
+      26,
+      27,
+      28,
+      29
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570593504126697584"
+    ]
+  },
+  {
+    "source_message_id": "1551618757137531023",
+    "stage_start": 30,
+    "stage_end": 30,
+    "caption_stage_numbers": [
+      30
+    ],
+    "screenshot_displayed_stage": "29-30",
+    "screenshot_enemy_level": 766,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "serrabloom",
+        "hellhound",
+        null,
+        null
+      ],
+      [
+        "swaystroll",
+        "charflutter",
+        "frugagon",
+        "blitzmane",
+        null
+      ],
+      [
+        "ospisces",
+        "synthhog",
+        "hyphoria",
+        "cheerspring",
+        null
+      ],
+      [
+        "capypapa",
+        "solaflora",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      30
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570594489402138706"
+    ]
+  },
+  {
+    "source_message_id": "1551618812774850590",
+    "stage_start": 31,
+    "stage_end": 34,
+    "caption_stage_numbers": [
+      31,
+      32,
+      33,
+      34
+    ],
+    "screenshot_displayed_stage": "29-31",
+    "screenshot_enemy_level": 766,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "swaystroll",
+        "serrabloom",
+        "hellhound",
+        null,
+        null
+      ],
+      [
+        "ospisces",
+        "charflutter",
+        "frugagon",
+        "blitzmane",
+        null
+      ],
+      [
+        "capypapa",
+        "pandaroot",
+        "hyphoria",
+        "cheerspring",
+        null
+      ],
+      [
+        null,
+        "solaflora",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      31,
+      32,
+      33,
+      34
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570594489402138706"
+    ]
+  },
+  {
+    "source_message_id": "1551620010802151508",
+    "stage_start": 35,
+    "stage_end": 39,
+    "caption_stage_numbers": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "screenshot_displayed_stage": "29-35",
+    "screenshot_enemy_level": 767,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "hellhound",
+        "ospisces",
+        null,
+        null
+      ],
+      [
+        null,
+        "charflutter",
+        "capypapa",
+        "blitzmane",
+        "capobeetle"
+      ],
+      [
+        "frostique",
+        "solaflora",
+        "hyphoria",
+        "cheerspring",
+        "serrabloom"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "zapantler",
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570594847692431420"
+    ]
+  },
+  {
+    "source_message_id": "1551620102456086670",
+    "stage_start": 40,
+    "stage_end": 42,
+    "caption_stage_numbers": [
+      40,
+      41,
+      42
+    ],
+    "screenshot_displayed_stage": "29-40",
+    "screenshot_enemy_level": 769,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "rockshell",
+        "dreadclaw",
+        "serrabloom",
+        "hellhound"
+      ],
+      [
+        null,
+        "charflutter",
+        "hyphoria",
+        "cheerspring",
+        "kitjitsu"
+      ],
+      [
+        null,
+        "clangnaga",
+        "frostique",
+        "solaflora",
+        "firefox"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "November 13, 2026: a November 12 feedback message said chapter 29 is outdated and 29-40 drew stage reports; the previous board was posted September 21. Replaced by source 1570595040974217358; original board, level and source remain archived.",
+    "website_stage_numbers": [
+      40,
+      41,
+      42
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570595040974217358"
+    ]
+  },
+  {
+    "source_message_id": "1551620227706392678",
+    "stage_start": 43,
+    "stage_end": 44,
+    "caption_stage_numbers": [
+      43,
+      44
+    ],
+    "screenshot_displayed_stage": "29-43",
+    "screenshot_enemy_level": 770,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "rockwu",
+        "blitzmane",
+        "serrabloom",
+        "hellhound"
+      ],
+      [
+        null,
+        "charflutter",
+        "hyphoria",
+        "cheerspring",
+        "kitjitsu"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "cluckeroo",
+        "firefox"
+      ],
+      [
+        null,
+        "clangnaga",
+        null,
+        null,
+        "grillhog"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      43,
+      44
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570595213817159752"
+    ]
+  },
+  {
+    "source_message_id": "1551620297701068950",
+    "stage_start": 45,
+    "stage_end": 49,
+    "caption_stage_numbers": [
+      45,
+      46,
+      47,
+      48,
+      49
+    ],
+    "screenshot_displayed_stage": "29-45",
+    "screenshot_enemy_level": 771,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "blitzmane",
+        "dreadclaw",
+        "zapantler",
+        "serrabloom",
+        "hellhound"
+      ],
+      [
+        "clangnaga",
+        "frostique",
+        "hyphoria",
+        "cheerspring",
+        "kitjitsu"
+      ],
+      [
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "cluckeroo",
+        "firefox"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      45,
+      46,
+      47,
+      48,
+      49
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570595850072227872"
+    ]
+  },
+  {
+    "source_message_id": "1551620479427678338",
+    "stage_start": 50,
+    "stage_end": 50,
+    "caption_stage_numbers": [
+      50
+    ],
+    "screenshot_displayed_stage": "29-50",
+    "screenshot_enemy_level": 772,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "N•Non",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        "serrabloom",
+        null,
+        "blitzmane",
+        "frostique",
+        null
+      ],
+      [
+        "clangnaga",
+        "cheerspring",
+        "boltskipper",
+        "charflutter",
+        "zapooch"
+      ],
+      [
+        null,
+        "rockwu",
+        "synthhog",
+        "hyphoria",
+        "zapantler"
+      ],
+      [
+        null,
+        "azurion",
+        "waveflutter",
+        "tideon",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      50
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570596306743857152"
+    ]
+  },
+  {
+    "source_message_id": "1551620809775255744",
+    "stage_start": 51,
+    "stage_end": 53,
+    "caption_stage_numbers": [
+      51,
+      52,
+      53
+    ],
+    "screenshot_displayed_stage": "29-51",
+    "screenshot_enemy_level": 773,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        "serrabloom",
+        "rockwu",
+        "dreadclaw",
+        "blitzmane",
+        "zapooch"
+      ],
+      [
+        "rockshell",
+        "charflutter",
+        "hyphoria",
+        "cheerspring",
+        null
+      ],
+      [
+        null,
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "zapantler"
+      ],
+      [
+        null,
+        null,
+        "clangnaga",
+        "frostique",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      51,
+      52,
+      53
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570596306743857152"
+    ]
+  },
+  {
+    "source_message_id": "1551620992693047356",
+    "stage_start": 54,
+    "stage_end": 54,
+    "caption_stage_numbers": [
+      54
+    ],
+    "screenshot_displayed_stage": "29-54",
+    "screenshot_enemy_level": 774,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        "rockshell",
+        "rockwu",
+        "synthhog",
+        "blitzmane",
+        "voltling"
+      ],
+      [
+        "serrabloom",
+        "charflutter",
+        "hyphoria",
+        "cheerspring",
+        null
+      ],
+      [
+        null,
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "zapantler"
+      ],
+      [
+        null,
+        null,
+        "clangnaga",
+        "frostique",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      54
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570596306743857152"
+    ]
+  },
+  {
+    "source_message_id": "1551621071612940339",
+    "stage_start": 55,
+    "stage_end": 59,
+    "caption_stage_numbers": [
+      55,
+      56,
+      57,
+      58,
+      59
+    ],
+    "screenshot_displayed_stage": "29-55",
+    "screenshot_enemy_level": 774,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        "boldclaw",
+        null
+      ],
+      [
+        "clawzor",
+        "sealoon",
+        "serrabloom",
+        "cheerspring",
+        "rockwu"
+      ],
+      [
+        null,
+        "charflutter",
+        "hyphoria",
+        "capypapa",
+        "capobeetle"
+      ],
+      [
+        "frostique",
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "clangnaga"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      55,
+      56,
+      57,
+      58,
+      59
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570596460297330711"
+    ]
+  },
+  {
+    "source_message_id": "1551621148910035044",
+    "stage_start": 60,
+    "stage_end": 60,
+    "caption_stage_numbers": [
+      60
+    ],
+    "screenshot_displayed_stage": "29-60",
+    "screenshot_enemy_level": 776,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        "dreadclaw",
+        "snoozebo",
+        null,
+        null
+      ],
+      [
+        null,
+        "rockwu",
+        "rockshell",
+        "zapantler",
+        null
+      ],
+      [
+        "clangnaga",
+        "cheerspring",
+        "hyphoria",
+        "charflutter",
+        null
+      ],
+      [
+        "solaflora",
+        "frostique",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ],
+      [
+        null,
+        null,
+        "rockhog",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      60
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570596605604659272"
+    ]
+  },
+  {
+    "source_message_id": "1551621209743949938",
+    "stage_start": 61,
+    "stage_end": 64,
+    "caption_stage_numbers": [
+      61,
+      62,
+      63,
+      64
+    ],
+    "screenshot_displayed_stage": "29-61",
+    "screenshot_enemy_level": 776,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "dreadclaw",
+        "snoozebo",
+        "blitzmane",
+        null
+      ],
+      [
+        null,
+        "rockwu",
+        "rockshell",
+        "charflutter",
+        null
+      ],
+      [
+        "clangnaga",
+        "cheerspring",
+        "hyphoria",
+        "zapantler",
+        null
+      ],
+      [
+        "solaflora",
+        "frostique",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      61,
+      62,
+      63,
+      64
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570596605604659272",
+      "1570596725062901941"
+    ]
+  },
+  {
+    "source_message_id": "1551621328245887028",
+    "stage_start": 65,
+    "stage_end": 65,
+    "caption_stage_numbers": [
+      65
+    ],
+    "screenshot_displayed_stage": "29-65",
+    "screenshot_enemy_level": 777,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        "serrabloom",
+        "blitzmane",
+        null,
+        null
+      ],
+      [
+        "ospisces",
+        "cheerspring",
+        "synthhog",
+        null,
+        null
+      ],
+      [
+        "zapooch",
+        "solaflora",
+        "hyphoria",
+        "charflutter",
+        "zapantler"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "frostique"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 14,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      65
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570596910111260814"
+    ]
+  },
+  {
+    "source_message_id": "1551621373997088891",
+    "stage_start": 66,
+    "stage_end": 69,
+    "caption_stage_numbers": [
+      66,
+      67,
+      68,
+      69
+    ],
+    "screenshot_displayed_stage": "29-66",
+    "screenshot_enemy_level": 778,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        "serrabloom",
+        "blitzmane",
+        null,
+        null
+      ],
+      [
+        "ospisces",
+        "cheerspring",
+        "synthhog",
+        "hippiehog",
+        null
+      ],
+      [
+        "zapooch",
+        "solaflora",
+        "hyphoria",
+        "charflutter",
+        "zapantler"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "frostique"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      66,
+      67,
+      68,
+      69
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570596910111260814"
+    ]
+  },
+  {
+    "source_message_id": "1551621495481040908",
+    "stage_start": 70,
+    "stage_end": 70,
+    "caption_stage_numbers": [
+      70
+    ],
+    "screenshot_displayed_stage": "29-70",
+    "screenshot_enemy_level": 779,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        "blitzmane",
+        "zapantler",
+        "dreadclaw",
+        "hellhound"
+      ],
+      [
+        null,
+        "synthhog",
+        "hyphoria",
+        "cheerspring",
+        "charflutter"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "firefox"
+      ],
+      [
+        null,
+        null,
+        "clangnaga",
+        "solaflora",
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      70
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570597049160826902"
+    ]
+  },
+  {
+    "source_message_id": "1551621531031969834",
+    "stage_start": 71,
+    "stage_end": 74,
+    "caption_stage_numbers": [
+      71,
+      72,
+      73,
+      74
+    ],
+    "screenshot_displayed_stage": "29-71",
+    "screenshot_enemy_level": 779,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        "voltling",
+        "zapantler",
+        "jarachnid",
+        "hellhound"
+      ],
+      [
+        "solaflora",
+        "cheerspring",
+        "hyphoria",
+        "charflutter",
+        null
+      ],
+      [
+        "cluckeroo",
+        "zapooch",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ],
+      [
+        null,
+        null,
+        null,
+        "rockwu",
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      71,
+      72,
+      73,
+      74
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570597166504747080",
+      "1570597391659311215"
+    ]
+  },
+  {
+    "source_message_id": "1551621628822290634",
+    "stage_start": 75,
+    "stage_end": 79,
+    "caption_stage_numbers": [
+      75,
+      76,
+      77,
+      78,
+      79
+    ],
+    "screenshot_displayed_stage": "29-75",
+    "screenshot_enemy_level": 781,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        "jarachnid",
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "cheerspring",
+        "blitzmane",
+        null,
+        "dreadclaw",
+        "serrabloom"
+      ],
+      [
+        "frugagon",
+        "synthhog",
+        "hyphoria",
+        "charflutter",
+        null
+      ],
+      [
+        "cluckeroo",
+        "zapantler",
+        "azurion",
+        "waveflutter",
+        "tideon"
+      ],
+      [
+        "solaflora",
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      75,
+      76,
+      77,
+      78,
+      79
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570597652347883713"
+    ]
+  },
+  {
+    "source_message_id": "1551621730043432980",
+    "stage_start": 80,
+    "stage_end": 80,
+    "caption_stage_numbers": [
+      80
+    ],
+    "screenshot_displayed_stage": "29-80",
+    "screenshot_enemy_level": 782,
+    "tatari_level": 588,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 588",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        "rockwu",
+        "cobbledon",
+        "blitzmane",
+        "serrabloom",
+        "ospisces"
+      ],
+      [
+        null,
+        "charflutter",
+        "synthhog",
+        "cheerspring",
+        null
+      ],
+      [
+        "clangnaga",
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "frostique"
+      ],
+      [
+        null,
+        null,
+        "zapantler",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "solaflora",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact deployed forms, Glitter variants and positions visually matched to the planner catalog. Level is explicitly stated in this source message. Cleared stages follow the author’s caption; the screenshot’s displayed stage is preserved separately and may show the range beginning or an intermediate stage. No unlisted stage or missing unit is inferred.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author’s clear caption; screenshot stage is preserved separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newer date-eligible reference replaces a hidden older source; only explicitly captioned stages are published. Where newer references overlap, keep the later original post for that stage. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "website_stage_numbers": [
+      80
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1570599947777085442"
+    ]
+  },
+  {
+    "source_message_id": "1568944404159533066",
+    "stage_start": 10,
+    "stage_end": 14,
+    "caption_stage_numbers": [
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "website_stage_numbers": [
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "screenshot_displayed_stage": "29-15",
+    "screenshot_enemy_level": 761,
+    "tatari_level": 557,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 557",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "rockwu",
+        "hellhound",
+        "tikowl",
+        "serrabloom"
+      ],
+      [
+        "seaswirl",
+        "cheerspring",
+        "charflutter",
+        "trippet",
+        "capobeetle"
+      ],
+      [
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "frugatoad",
+        "solaflora"
+      ],
+      [
+        null,
+        null,
+        null,
+        "aquariel",
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog. Post-clear 29-15 screenshot; row 0 empty (same layout as the author's 28-70 post). Costumes: Cheerspring bow, Trippet horns, Capobeetle pirate hat, Azurion top hat.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 13, 2026: a November 12 feedback message said chapter 29 is outdated and 29-10 drew stage reports; the previous board was posted September 21. Lower-level (Lv.557) clear posted after the chapter's publication cutoff.",
+    "replaces_website_source_message_ids": [
+      "1551618059679174681"
+    ]
+  },
+  {
+    "source_message_id": "1570595040974217358",
+    "stage_start": 40,
+    "stage_end": 42,
+    "caption_stage_numbers": [
+      40,
+      41,
+      42
+    ],
+    "website_stage_numbers": [
+      40,
+      41,
+      42
+    ],
+    "screenshot_displayed_stage": "29-43",
+    "screenshot_enemy_level": 770,
+    "tatari_level": 573,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 573",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "jacobdumbnut",
+    "credit_basis": "Creator credited in the source caption (jacobdumbnut's thread); distinct from the posting author.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "rockwu",
+        "frostique",
+        "serrabloom",
+        "hellhound"
+      ],
+      [
+        null,
+        "charflutter",
+        "hyphoria",
+        "cheerspring",
+        "pyroprawn"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "haplysia",
+        "solaflora",
+        "firefox"
+      ],
+      [
+        null,
+        "clangnaga",
+        "capypapa",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog. Post-clear 29-43 screenshot (low resolution). Rows 0-3 used, row 4 empty. The center unit was mid T4 aura animation; its inventory card is the water T4 Haplysia.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 13, 2026: a November 12 feedback message said chapter 29 is outdated and 29-40 drew stage reports; the previous board was posted September 21. Lower-level (Lv.573) clear posted after the chapter's publication cutoff.",
+    "replaces_website_source_message_ids": [
+      "1551620102456086670"
+    ]
+  },
+  {
+    "source_message_id": "1568924829258743941",
+    "stage_start": 1,
+    "stage_end": 2,
+    "caption_stage_numbers": [
+      1,
+      2
+    ],
+    "website_stage_numbers": [
+      1,
+      2
+    ],
+    "screenshot_displayed_stage": "29-3",
+    "screenshot_enemy_level": null,
+    "tatari_level": 552,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 552",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "blitzmane",
+        "dreadclaw",
+        "serrabloom",
+        "rockwu"
+      ],
+      [
+        "solaflora",
+        "cheerspring",
+        "seaswirl",
+        "charflutter",
+        "rockshell"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "trippet",
+        "zenscarab"
+      ],
+      [
+        null,
+        null,
+        "aquariel",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1568930163083968606",
+    "stage_start": 3,
+    "stage_end": 4,
+    "caption_stage_numbers": [
+      3,
+      4
+    ],
+    "website_stage_numbers": [
+      3,
+      4
+    ],
+    "screenshot_displayed_stage": "29-5",
+    "screenshot_enemy_level": null,
+    "tatari_level": 552,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 552",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        "hellhound",
+        "blitzmane",
+        "dreadclaw",
+        "serrabloom",
+        "rockshell"
+      ],
+      [
+        null,
+        "cheerspring",
+        "sonarbat",
+        "charflutter",
+        "rockwu"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "solaflora",
+        "zenscarab"
+      ],
+      [
+        null,
+        null,
+        "frostique",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1568938983260684429",
+    "stage_start": 5,
+    "stage_end": 9,
+    "caption_stage_numbers": [
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "website_stage_numbers": [
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "screenshot_displayed_stage": "29-10",
+    "screenshot_enemy_level": null,
+    "tatari_level": 557,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 557",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        "voltverine",
+        "rockwu",
+        "serrabloom",
+        "blitzmane",
+        "sonarbat"
+      ],
+      [
+        "zapooch",
+        "charflutter",
+        "trippet",
+        "cheerspring",
+        null
+      ],
+      [
+        "zapantler",
+        "zenscarab",
+        "azurion",
+        "waveflutter",
+        "tideon"
+      ],
+      [
+        "aquariel",
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1569028790020079618",
+    "stage_start": 15,
+    "stage_end": 19,
+    "caption_stage_numbers": [
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "website_stage_numbers": [
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "screenshot_displayed_stage": "29-20",
+    "screenshot_enemy_level": null,
+    "tatari_level": 557,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 557",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        "rockshell",
+        null,
+        "blitzmane",
+        "hellhound",
+        "serrabloom"
+      ],
+      [
+        "rockwu",
+        "cheerspring",
+        "sonarbat",
+        "charflutter",
+        "solaflora"
+      ],
+      [
+        "zapantler",
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "firefox"
+      ],
+      [
+        "zenscarab",
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570592547657613332",
+    "stage_start": 20,
+    "stage_end": 22,
+    "caption_stage_numbers": [
+      20,
+      21,
+      22
+    ],
+    "website_stage_numbers": [
+      20,
+      21,
+      22
+    ],
+    "screenshot_displayed_stage": "29-23",
+    "screenshot_enemy_level": null,
+    "tatari_level": 559,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 559",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "rockwu",
+        "sonarbat",
+        null,
+        null
+      ],
+      [
+        "blitzmane",
+        "cheerspring",
+        "zapantler",
+        null,
+        null
+      ],
+      [
+        "frostique",
+        "cluckeroo",
+        "trippet",
+        "charflutter",
+        "solaflora"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "serrabloom"
+      ],
+      [
+        null,
+        null,
+        "boltskipper",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570592874779906210",
+    "stage_start": 23,
+    "stage_end": 24,
+    "caption_stage_numbers": [
+      23,
+      24
+    ],
+    "website_stage_numbers": [
+      23,
+      24
+    ],
+    "screenshot_displayed_stage": "29-25",
+    "screenshot_enemy_level": null,
+    "tatari_level": 559,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 559",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "rockwu",
+        null,
+        null,
+        null
+      ],
+      [
+        "blitzmane",
+        "cheerspring",
+        "zapantler",
+        "hellhound",
+        null
+      ],
+      [
+        "frostique",
+        "cluckeroo",
+        "trippet",
+        "charflutter",
+        "solaflora"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "serrabloom"
+      ],
+      [
+        null,
+        null,
+        "boltskipper",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570593504126697584",
+    "stage_start": 25,
+    "stage_end": 29,
+    "caption_stage_numbers": [
+      25,
+      26,
+      27,
+      28,
+      29
+    ],
+    "website_stage_numbers": [
+      25,
+      26,
+      27,
+      28,
+      29
+    ],
+    "screenshot_displayed_stage": "29-30",
+    "screenshot_enemy_level": null,
+    "tatari_level": 559,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 559",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        "serrabloom",
+        "boldclaw",
+        "frugagon",
+        "frostique",
+        "armorjaw"
+      ],
+      [
+        "firefox",
+        "cheerspring",
+        "trippet",
+        "charflutter",
+        "sonarbat"
+      ],
+      [
+        "solaflora",
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "clangnaga"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570594489402138706",
+    "stage_start": 30,
+    "stage_end": 34,
+    "caption_stage_numbers": [
+      30,
+      31,
+      32,
+      33,
+      34
+    ],
+    "website_stage_numbers": [
+      30,
+      31,
+      32,
+      33,
+      34
+    ],
+    "screenshot_displayed_stage": "29-35",
+    "screenshot_enemy_level": null,
+    "tatari_level": 573,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 573",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "serrabloom",
+        "hellhound",
+        null,
+        null
+      ],
+      [
+        "swaystroll",
+        "charflutter",
+        "frugagon",
+        "blitzmane",
+        null
+      ],
+      [
+        "armorjaw",
+        "sonarbat",
+        "hyphoria",
+        "cheerspring",
+        null
+      ],
+      [
+        "capypapa",
+        "solaflora",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570594847692431420",
+    "stage_start": 35,
+    "stage_end": 39,
+    "caption_stage_numbers": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "website_stage_numbers": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "screenshot_displayed_stage": "29-40",
+    "screenshot_enemy_level": null,
+    "tatari_level": 573,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 573",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "hellhound",
+        "blitzmane",
+        "capobeetle"
+      ],
+      [
+        null,
+        "firefox",
+        "charflutter",
+        "cheerspring",
+        "serrabloom"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "hyphoria",
+        "solaflora"
+      ],
+      [
+        "frostique",
+        null,
+        null,
+        "zapantler",
+        null
+      ]
+    ],
+    "deployed_count": 14,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models. The author deployed 14 of 15 Tatari.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570595213817159752",
+    "stage_start": 43,
+    "stage_end": 44,
+    "caption_stage_numbers": [
+      43,
+      44
+    ],
+    "website_stage_numbers": [
+      43,
+      44
+    ],
+    "screenshot_displayed_stage": "29-45",
+    "screenshot_enemy_level": null,
+    "tatari_level": 573,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 573",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "capobeetle",
+        "rockwu",
+        null,
+        "serrabloom",
+        "hellhound"
+      ],
+      [
+        null,
+        "charflutter",
+        "hyphoria",
+        "cheerspring",
+        "kitjitsu"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "solaflora",
+        "firefox"
+      ],
+      [
+        null,
+        "clangnaga",
+        "capypapa",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570595850072227872",
+    "stage_start": 45,
+    "stage_end": 49,
+    "caption_stage_numbers": [
+      45,
+      46,
+      47,
+      48,
+      49
+    ],
+    "website_stage_numbers": [
+      45,
+      46,
+      47,
+      48,
+      49
+    ],
+    "screenshot_displayed_stage": "29-50",
+    "screenshot_enemy_level": null,
+    "tatari_level": 573,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 573",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        "blitzmane",
+        "swaystroll",
+        "zapantler",
+        "serrabloom",
+        null
+      ],
+      [
+        "solaflora",
+        "cheerspring",
+        "hyphoria",
+        "charflutter",
+        null
+      ],
+      [
+        "clangnaga",
+        "frostique",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 13,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models. The author deployed 13 of 15 Tatari.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570596306743857152",
+    "stage_start": 50,
+    "stage_end": 54,
+    "caption_stage_numbers": [
+      50,
+      51,
+      52,
+      53,
+      54
+    ],
+    "website_stage_numbers": [
+      50,
+      51,
+      52,
+      53,
+      54
+    ],
+    "screenshot_displayed_stage": "29-55",
+    "screenshot_enemy_level": null,
+    "tatari_level": 573,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 573",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        "serrabloom",
+        null,
+        "blitzmane",
+        null,
+        "zapooch"
+      ],
+      [
+        "solaflora",
+        "charflutter",
+        "rockwu",
+        "cheerspring",
+        null
+      ],
+      [
+        "clangnaga",
+        null,
+        "sonarbat",
+        "hyphoria",
+        "zapantler"
+      ],
+      [
+        null,
+        null,
+        "nimbuzzy",
+        null,
+        null
+      ],
+      [
+        null,
+        "azurion",
+        "waveflutter",
+        "tideon",
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570596460297330711",
+    "stage_start": 55,
+    "stage_end": 59,
+    "caption_stage_numbers": [
+      55,
+      56,
+      57,
+      58,
+      59
+    ],
+    "website_stage_numbers": [
+      55,
+      56,
+      57,
+      58,
+      59
+    ],
+    "screenshot_displayed_stage": "29-60",
+    "screenshot_enemy_level": null,
+    "tatari_level": 573,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 573",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "swaystroll",
+        "armorjaw",
+        "serrabloom",
+        "dreadclaw",
+        "rockwu"
+      ],
+      [
+        "frostique",
+        "cheerspring",
+        "hyphoria",
+        "charflutter",
+        "solaflora"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "clangnaga"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        "cluckeroo"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570596605604659272",
+    "stage_start": 60,
+    "stage_end": 62,
+    "caption_stage_numbers": [
+      60,
+      61,
+      62
+    ],
+    "website_stage_numbers": [
+      60,
+      61,
+      62
+    ],
+    "screenshot_displayed_stage": "29-63",
+    "screenshot_enemy_level": null,
+    "tatari_level": 573,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 573",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "swaystroll",
+        "rockzilla",
+        null,
+        null
+      ],
+      [
+        null,
+        "rockwu",
+        "rockshell",
+        "zapantler",
+        null
+      ],
+      [
+        "clangnaga",
+        "cheerspring",
+        "hyphoria",
+        "charflutter",
+        null
+      ],
+      [
+        "solaflora",
+        "frostique",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ],
+      [
+        null,
+        null,
+        "rockhog",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570596725062901941",
+    "stage_start": 63,
+    "stage_end": 64,
+    "caption_stage_numbers": [
+      63,
+      64
+    ],
+    "website_stage_numbers": [
+      63,
+      64
+    ],
+    "screenshot_displayed_stage": "29-65",
+    "screenshot_enemy_level": null,
+    "tatari_level": 573,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 573",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "jacobdumbnut",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "swaystroll",
+        "rockshell",
+        "blitzmane",
+        null
+      ],
+      [
+        "clangnaga",
+        "cheerspring",
+        "hyphoria",
+        "charflutter",
+        null
+      ],
+      [
+        "solaflora",
+        "frostique",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ],
+      [
+        null,
+        "rockwu",
+        null,
+        "zapantler",
+        null
+      ]
+    ],
+    "deployed_count": 14,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models. The author deployed 14 of 15 Tatari.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570596910111260814",
+    "stage_start": 65,
+    "stage_end": 69,
+    "caption_stage_numbers": [
+      65,
+      66,
+      67,
+      68,
+      69
+    ],
+    "website_stage_numbers": [
+      65,
+      66,
+      67,
+      68,
+      69
+    ],
+    "screenshot_displayed_stage": "29-70",
+    "screenshot_enemy_level": null,
+    "tatari_level": 573,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 573",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "jacobdumbnut",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "serrabloom",
+        "blitzmane",
+        null,
+        null
+      ],
+      [
+        "armorjaw",
+        "cheerspring",
+        "sonarbat",
+        null,
+        null
+      ],
+      [
+        "zapooch",
+        "solaflora",
+        "hyphoria",
+        "charflutter",
+        "frostique"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "zapantler"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 14,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models. The author deployed 14 of 15 Tatari.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570597049160826902",
+    "stage_start": 70,
+    "stage_end": 70,
+    "caption_stage_numbers": [
+      70
+    ],
+    "website_stage_numbers": [
+      70
+    ],
+    "screenshot_displayed_stage": "29-71",
+    "screenshot_enemy_level": null,
+    "tatari_level": 573,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 573",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "jacobdumbnut",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        "blitzmane",
+        "zapantler",
+        "dreadclaw",
+        "hellhound"
+      ],
+      [
+        null,
+        "sonarbat",
+        "hyphoria",
+        "cheerspring",
+        "charflutter"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "firefox"
+      ],
+      [
+        null,
+        null,
+        "clangnaga",
+        "solaflora",
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570597166504747080",
+    "stage_start": 71,
+    "stage_end": 72,
+    "caption_stage_numbers": [
+      71,
+      72
+    ],
+    "website_stage_numbers": [
+      71,
+      72
+    ],
+    "screenshot_displayed_stage": "29-73",
+    "screenshot_enemy_level": null,
+    "tatari_level": 573,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 573",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "jacobdumbnut",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "solaflora",
+        "blitzmane",
+        "zapantler",
+        "clawzor",
+        "hellhound"
+      ],
+      [
+        "serrabloom",
+        "sonarbat",
+        "hyphoria",
+        "cheerspring",
+        "charflutter"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "firefox"
+      ],
+      [
+        null,
+        null,
+        "clangnaga",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570597391659311215",
+    "stage_start": 73,
+    "stage_end": 74,
+    "caption_stage_numbers": [
+      73,
+      74
+    ],
+    "website_stage_numbers": [
+      73,
+      74
+    ],
+    "screenshot_displayed_stage": "29-75",
+    "screenshot_enemy_level": null,
+    "tatari_level": 573,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 573",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "jacobdumbnut",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "solaflora",
+        "blitzmane",
+        "sonarbat",
+        "frugagon",
+        "hellhound"
+      ],
+      [
+        "serrabloom",
+        "cheerspring",
+        "hyphoria",
+        "charflutter",
+        "frostique"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "firefox"
+      ],
+      [
+        null,
+        null,
+        "clangnaga",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570597652347883713",
+    "stage_start": 75,
+    "stage_end": 79,
+    "caption_stage_numbers": [
+      75,
+      76,
+      77,
+      78,
+      79
+    ],
+    "website_stage_numbers": [
+      75,
+      76,
+      77,
+      78,
+      79
+    ],
+    "screenshot_displayed_stage": "29-80",
+    "screenshot_enemy_level": null,
+    "tatari_level": 585,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 585",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        "zapantler",
+        "sonarbat",
+        "dreadclaw",
+        "pearpair"
+      ],
+      [
+        "cluckeroo",
+        "cheerspring",
+        "trippet",
+        "charflutter",
+        "capobeetle"
+      ],
+      [
+        "solaflora",
+        "tideon",
+        "azurion",
+        "waveflutter",
+        "frugagon"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1570599947777085442",
+    "stage_start": 80,
+    "stage_end": 80,
+    "caption_stage_numbers": [
+      80
+    ],
+    "website_stage_numbers": [
+      80
+    ],
+    "screenshot_displayed_stage": "30-4",
+    "screenshot_enemy_level": null,
+    "tatari_level": 585,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 585",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        "serrabloom",
+        "rockwu",
+        "blitzmane",
+        "capobeetle",
+        "swaystroll"
+      ],
+      [
+        "solaflora",
+        "charflutter",
+        "zapantler",
+        "cheerspring",
+        "armorjaw"
+      ],
+      [
+        "zenscarab",
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "aquariel"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: two feedback messages (Nov 12, Nov 14) said chapter 29 still used pre-update boards; replaced with AdAstra's November 8–13 clears.",
+    "replaces_website_source_message_ids": [
+      "1530546418769592443",
+      "1530564305030877205",
+      "1530584237424640010",
+      "1530591539053723648",
+      "1530594336184602715",
+      "1530789731095285921",
+      "1530792961443364866",
+      "1530898303557042336",
+      "1530927467341287425",
+      "1530929825014087700",
+      "1531142803155845191",
+      "1531205814516453548",
+      "1531215700864274453",
+      "1531218033132048425",
+      "1531219694688800788",
+      "1531220854338486362",
+      "1531223036148060190",
+      "1531225279232741476",
+      "1531249393569763328",
+      "1531255036729098321",
+      "1531273768943489137",
+      "1531357042030149802",
+      "1551616998956605450",
+      "1551617801247269055",
+      "1551618422000066560",
+      "1551618495068766359",
+      "1551618543131566133",
+      "1551618658751488143",
+      "1551618757137531023",
+      "1551618812774850590",
+      "1551620010802151508",
+      "1551620227706392678",
+      "1551620297701068950",
+      "1551620479427678338",
+      "1551620809775255744",
+      "1551620992693047356",
+      "1551621071612940339",
+      "1551621148910035044",
+      "1551621209743949938",
+      "1551621328245887028",
+      "1551621373997088891",
+      "1551621495481040908",
+      "1551621531031969834",
+      "1551621628822290634",
+      "1551621730043432980"
+    ]
+  },
+  {
+    "source_message_id": "1575450873394368593",
+    "stage_start": 10,
+    "stage_end": 10,
+    "caption_stage_numbers": [
+      10
+    ],
+    "website_stage_numbers": [
+      10
+    ],
+    "screenshot_displayed_stage": "29-11",
+    "screenshot_enemy_level": null,
+    "tatari_level": 544,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 544",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "The visible posting author is preserved; any adapted-from link stays in the original caption.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "rockwu",
+        "hellhound",
+        "sackling",
+        "serrabloom"
+      ],
+      [
+        "frostique",
+        "cheerspring",
+        "charflutter",
+        "trippet",
+        null
+      ],
+      [
+        "tideon:glitter",
+        "waveflutter",
+        "blueflick",
+        "frugagon",
+        "solaflora"
+      ],
+      [
+        null,
+        "cluckeroo",
+        "silversear",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Owner-requested alternative for a frequently reported stage. Occupied cells and forms were matched to the planner catalog from the post-clear screenshot. Rockwu, Cheerspring, Blueflick and Frugagon wear costumes; catalog standard models are shown.",
+    "stage_assignment_basis": "Author's caption; only the frequently reported stage is shown as an alternative.",
+    "selected_for_website": true,
+    "alternative": true,
+    "selection_reason": "November 30, 2026: owner asked for alternatives on the most-reported stages; newest lower-level clear found that differs from the current lineup."
+  }
+]

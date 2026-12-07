@@ -1,0 +1,2148 @@
+[
+  {
+    "source_message_id": "1551313276174860348",
+    "stage_start": 1,
+    "stage_end": 5,
+    "caption_stage_numbers": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "screenshot_displayed_stage": "13-6",
+    "screenshot_enemy_level": 331,
+    "tatari_level": 225,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 225",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        "pyrohound",
+        null,
+        null
+      ],
+      [
+        null,
+        "blitzmane",
+        "firecoil",
+        "cobbledon",
+        "boldclaw"
+      ],
+      [
+        "zapooch",
+        "cheerlet",
+        "azurion",
+        "frugagon",
+        "sealoon"
+      ],
+      [
+        null,
+        "frostique",
+        "firefox",
+        "clucky",
+        "bubbit"
+      ],
+      [
+        "voltfawn",
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "website_stage_numbers": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  {
+    "source_message_id": "1548531508229177465",
+    "stage_start": 6,
+    "stage_end": 9,
+    "caption_stage_numbers": [
+      6,
+      7,
+      8,
+      9
+    ],
+    "screenshot_displayed_stage": "13-10",
+    "screenshot_enemy_level": 332,
+    "tatari_level": 235,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        "kitjitsu",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        "cobbledon",
+        null
+      ],
+      [
+        "blitzmane",
+        "swaystroll",
+        null,
+        "turtuff",
+        null
+      ],
+      [
+        "sparkdoe",
+        "maskfry",
+        "cheerlet",
+        "firecoil",
+        "pyrohound"
+      ],
+      [
+        "humbleetle",
+        "sealoon",
+        "firefox",
+        "azurion",
+        "frostique"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      6,
+      7,
+      8,
+      9
+    ],
+    "website_stage_numbers": [
+      6,
+      7,
+      8,
+      9
+    ]
+  },
+  {
+    "source_message_id": "1548615791321161769",
+    "stage_start": 10,
+    "stage_end": 13,
+    "caption_stage_numbers": [
+      10,
+      11,
+      12,
+      13
+    ],
+    "screenshot_displayed_stage": "13-11",
+    "screenshot_enemy_level": 333,
+    "tatari_level": 247,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "stalkerix",
+        "electroar",
+        "swaystroll",
+        "lollama",
+        "buzzbeak"
+      ],
+      [
+        null,
+        "bubbit",
+        "puncharoo",
+        "cheerlet",
+        "zapooch"
+      ],
+      [
+        "frugagon",
+        "sparkdoe:glitter",
+        "frostique",
+        "azurion",
+        "nimbuzzy"
+      ],
+      [
+        null,
+        "hippiehog",
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred. Rechecked on October 12, 2026 after website feedback; corrected transcription cells are recorded in extraction_corrections.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      10,
+      11,
+      12,
+      13
+    ],
+    "website_stage_numbers": [
+      10
+    ],
+    "extraction_revision": 2,
+    "extraction_corrections": [
+      {
+        "reviewed_at": "2026-10-12",
+        "basis": "Original source image rechecked after website feedback; catalog forms, variants and occupied cells compared visually.",
+        "cells": [
+          {
+            "row": 2,
+            "column": 2,
+            "before": "blitzmane",
+            "after": "electroar"
+          },
+          {
+            "row": 4,
+            "column": 2,
+            "before": "stoodbeak",
+            "after": "sparkdoe:glitter"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "source_message_id": "1548823967895134308",
+    "stage_start": 11,
+    "stage_end": 12,
+    "caption_stage_numbers": [
+      11,
+      12
+    ],
+    "screenshot_displayed_stage": "13-13",
+    "screenshot_enemy_level": 333,
+    "tatari_level": 238,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        "pyrohound",
+        null
+      ],
+      [
+        "stalkerix",
+        "blitzmane",
+        "swaystroll",
+        "firecoil",
+        "zapooch"
+      ],
+      [
+        "frugagon",
+        "cheerlet",
+        "bubbit",
+        "kitjitsu",
+        null
+      ],
+      [
+        "snapshade",
+        "surgehoof",
+        "synthhog",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "frostique",
+        null,
+        "sparkdoe"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      11,
+      12
+    ],
+    "website_stage_numbers": [
+      11,
+      12
+    ]
+  },
+  {
+    "source_message_id": "1548824056009068595",
+    "stage_start": 13,
+    "stage_end": 15,
+    "caption_stage_numbers": [
+      13,
+      14,
+      15
+    ],
+    "screenshot_displayed_stage": "13-16",
+    "screenshot_enemy_level": 334,
+    "tatari_level": 238,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "swaystroll",
+        "pyrohound",
+        null
+      ],
+      [
+        "stalkerix",
+        "blitzmane",
+        "frostique",
+        "firecoil",
+        "zapooch"
+      ],
+      [
+        "goonbug",
+        "cheerlet",
+        "synthhog",
+        "frugagon",
+        "boltskipper"
+      ],
+      [
+        null,
+        "ripplewing",
+        null,
+        "cluckeroo",
+        "sparkdoe"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      13,
+      14,
+      15
+    ],
+    "website_stage_numbers": [
+      13,
+      14,
+      15
+    ]
+  },
+  {
+    "source_message_id": "1548828012386979850",
+    "stage_start": 15,
+    "stage_end": 24,
+    "caption_stage_numbers": [
+      15,
+      21,
+      22,
+      23,
+      24
+    ],
+    "screenshot_displayed_stage": "13-26",
+    "screenshot_enemy_level": 338,
+    "tatari_level": 238,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        "pyrohound",
+        null,
+        null,
+        null
+      ],
+      [
+        "stalkerix",
+        "firecoil",
+        "blitzmane",
+        "sizzribb",
+        "swaystroll"
+      ],
+      [
+        null,
+        "azurion",
+        "zapooch",
+        "cheerlet",
+        "frostique"
+      ],
+      [
+        null,
+        null,
+        "synthhog",
+        "firefox",
+        "surgehoof"
+      ],
+      [
+        "frugagon",
+        null,
+        "sparkdoe",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred. The caption includes 13-15 alongside 13-21–13-24; that isolated number is retained as written and is not treated as 13-25. Earlier 13-15 evidence is selected.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      15,
+      21,
+      22,
+      23,
+      24
+    ],
+    "website_stage_numbers": [
+      21,
+      22,
+      23,
+      24
+    ]
+  },
+  {
+    "source_message_id": "1548825611600924784",
+    "stage_start": 16,
+    "stage_end": 19,
+    "caption_stage_numbers": [
+      16,
+      17,
+      18,
+      19
+    ],
+    "screenshot_displayed_stage": "13-20",
+    "screenshot_enemy_level": 336,
+    "tatari_level": 238,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        "zapooch",
+        null,
+        null
+      ],
+      [
+        null,
+        "pyrohound",
+        "turtuff",
+        null,
+        null
+      ],
+      [
+        "swaystroll",
+        "firefox",
+        "firecoil",
+        "blitzmane",
+        "stalkerix"
+      ],
+      [
+        "frostique",
+        "azurion",
+        "humbleetle",
+        "cheerlet",
+        "frugagon"
+      ],
+      [
+        null,
+        null,
+        null,
+        "sparkdoe",
+        "rockhog"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      16,
+      17,
+      18,
+      19
+    ],
+    "website_stage_numbers": [
+      16,
+      17,
+      18,
+      19
+    ]
+  },
+  {
+    "source_message_id": "1548826725868371999",
+    "stage_start": 20,
+    "stage_end": 20,
+    "caption_stage_numbers": [
+      20
+    ],
+    "screenshot_displayed_stage": "13-21",
+    "screenshot_enemy_level": 336,
+    "tatari_level": 238,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "pyrohound",
+        null,
+        null,
+        null
+      ],
+      [
+        "stalkerix",
+        "firecoil",
+        "blitzmane",
+        "sizzribb",
+        "swaystroll"
+      ],
+      [
+        null,
+        "azurion",
+        "zapooch",
+        "cheerlet",
+        "frostique"
+      ],
+      [
+        null,
+        null,
+        "synthhog",
+        "firefox",
+        "surgehoof"
+      ],
+      [
+        "frugagon",
+        null,
+        "sparkdoe",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      20
+    ],
+    "website_stage_numbers": [
+      20
+    ]
+  },
+  {
+    "source_message_id": "1552650534404755498",
+    "stage_start": 21,
+    "stage_end": 26,
+    "caption_stage_numbers": [
+      21,
+      22,
+      23,
+      24,
+      25,
+      26
+    ],
+    "screenshot_displayed_stage": "13-27",
+    "screenshot_enemy_level": 338,
+    "tatari_level": 279,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on this screenshot’s player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "stalkerix",
+        "pyrohound",
+        "blitzmane",
+        "swaystroll",
+        "zapooch"
+      ],
+      [
+        "pandaroot",
+        "kitjitsu",
+        "surgehoof",
+        "embertail",
+        "boldclaw"
+      ],
+      [
+        "frugagon",
+        "azurion",
+        "boltskipper",
+        "frostique",
+        "sparkdoe"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact visible forms and positions were visually compared with the local planner catalog, including Pyrohound T2, Frostique T3 and the distinct monkey forms. Empty cells are preserved. The author explicitly marks this range inclusive; screenshot stage and enemy level are retained separately. Only previously unavailable stages are selected.",
+    "stage_assignment_basis": "The author explicitly captions this inclusive cleared range. The screenshot’s displayed stage is retained separately; no additional stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Fill an unavailable chapter 13 stage using a date-eligible original reference with its own readable player level; preserve all existing selections.",
+    "caption_stage_numbers_original": [
+      21,
+      22,
+      23,
+      24,
+      25,
+      26
+    ],
+    "website_stage_numbers": [
+      25
+    ]
+  },
+  {
+    "source_message_id": "1548829691362803874",
+    "stage_start": 26,
+    "stage_end": 29,
+    "caption_stage_numbers": [
+      26,
+      27,
+      28,
+      29
+    ],
+    "screenshot_displayed_stage": "13-30",
+    "screenshot_enemy_level": 339,
+    "tatari_level": 238,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        "pyrohound",
+        null
+      ],
+      [
+        "stalkerix",
+        "cobbledon",
+        "swaystroll",
+        "firecoil",
+        "blitzmane"
+      ],
+      [
+        "turtuff",
+        "cheerlet",
+        "frostique",
+        "azurion",
+        null
+      ],
+      [
+        "frugagon",
+        "surgehoof",
+        "synthhog",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "bubbit",
+        null,
+        "sparkdoe"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      26,
+      27,
+      28,
+      29
+    ],
+    "website_stage_numbers": [
+      26,
+      27,
+      28,
+      29
+    ]
+  },
+  {
+    "source_message_id": "1552652706441855027",
+    "stage_start": 30,
+    "stage_end": 35,
+    "caption_stage_numbers": [
+      30,
+      31,
+      32,
+      33,
+      34,
+      35
+    ],
+    "screenshot_displayed_stage": "13-31",
+    "screenshot_enemy_level": 339,
+    "tatari_level": 279,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on this screenshot’s player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "blitzmane",
+        "pyrohound",
+        "cobbledon",
+        "swaystroll",
+        "stalkerix"
+      ],
+      [
+        "boldclaw",
+        null,
+        "rockfu",
+        "sealoon",
+        "embertail"
+      ],
+      [
+        "sparkdoe",
+        "azurion",
+        "rockhog",
+        "frostique",
+        "kitjitsu"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        "frugagon"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact visible forms and positions were visually compared with the local planner catalog, including Pyrohound T2, Frostique T3 and the distinct monkey forms. Empty cells are preserved. The author explicitly marks this range inclusive; screenshot stage and enemy level are retained separately. Only previously unavailable stages are selected.",
+    "stage_assignment_basis": "The author explicitly captions this inclusive cleared range. The screenshot’s displayed stage is retained separately; no additional stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Fill an unavailable chapter 13 stage using a date-eligible original reference with its own readable player level; preserve all existing selections. Stage 13-30 now uses TextOffender’s separately confirmed level-229 clear after left-lane feedback; this original inclusive claim is preserved.",
+    "caption_stage_numbers_original": [
+      30,
+      31,
+      32,
+      33,
+      34,
+      35
+    ],
+    "website_stage_numbers": [
+      31,
+      32,
+      33,
+      34,
+      35
+    ]
+  },
+  {
+    "source_message_id": "1552663874593886318",
+    "stage_start": 36,
+    "stage_end": 39,
+    "caption_stage_numbers": [
+      36,
+      37,
+      38,
+      39
+    ],
+    "screenshot_displayed_stage": "13-40",
+    "screenshot_enemy_level": 342,
+    "tatari_level": 279,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on this screenshot’s player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "stalkerix",
+        "swaystroll",
+        "blitzmane",
+        "pyrohound",
+        "snoozebo"
+      ],
+      [
+        "rockhog",
+        "sealoon",
+        "surgehoof",
+        "boldclaw",
+        "rockfu"
+      ],
+      [
+        "frugagon",
+        "frostique",
+        "sparkdoe",
+        "azurion",
+        "rattlecoil"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact visible forms and positions were visually compared with the local planner catalog, including Pyrohound T2, Frostique T3 and the distinct monkey forms. Empty cells are preserved. The author explicitly marks this range inclusive; screenshot stage and enemy level are retained separately. Only previously unavailable stages are selected.",
+    "stage_assignment_basis": "The author explicitly captions this inclusive cleared range. The screenshot’s displayed stage is retained separately; no additional stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Fill an unavailable chapter 13 stage using a date-eligible original reference with its own readable player level; preserve all existing selections.",
+    "caption_stage_numbers_original": [
+      36,
+      37,
+      38,
+      39
+    ],
+    "website_stage_numbers": [
+      36,
+      37,
+      38,
+      39
+    ]
+  },
+  {
+    "source_message_id": "1548998418180087879",
+    "stage_start": 40,
+    "stage_end": 40,
+    "caption_stage_numbers": [
+      40
+    ],
+    "screenshot_displayed_stage": "13-41",
+    "screenshot_enemy_level": 343,
+    "tatari_level": 240,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "azurion",
+        "zapooch",
+        "frugagon",
+        null,
+        null
+      ],
+      [
+        "firecoil",
+        "sparkdoe",
+        "cluckeroo",
+        "frostique",
+        null
+      ],
+      [
+        null,
+        "humbleetle",
+        null,
+        "cheerlet",
+        "maskfry"
+      ],
+      [
+        "pyrohound",
+        "blitzmane",
+        "stalkerix",
+        "swaystroll",
+        "boldclaw"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      40
+    ],
+    "website_stage_numbers": [
+      40
+    ]
+  },
+  {
+    "source_message_id": "1549011720620605590",
+    "stage_start": 41,
+    "stage_end": 45,
+    "caption_stage_numbers": [
+      41,
+      42,
+      43,
+      44,
+      45
+    ],
+    "screenshot_displayed_stage": "13-46",
+    "screenshot_enemy_level": 344,
+    "tatari_level": 240,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "pyrohound",
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "firecoil",
+        "blitzmane",
+        "stalkerix",
+        "swaystroll",
+        "boldclaw"
+      ],
+      [
+        "azurion",
+        "zapooch",
+        "frugagon",
+        "cheerlet",
+        "maskfry"
+      ],
+      [
+        null,
+        "sparkdoe",
+        "cluckeroo",
+        "frostique",
+        "bubbit"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      41,
+      42,
+      43,
+      44,
+      45
+    ],
+    "website_stage_numbers": [
+      41,
+      42,
+      43,
+      44,
+      45
+    ]
+  },
+  {
+    "source_message_id": "1549011869874921513",
+    "stage_start": 46,
+    "stage_end": 49,
+    "caption_stage_numbers": [
+      46,
+      47,
+      48,
+      49
+    ],
+    "screenshot_displayed_stage": "13-50",
+    "screenshot_enemy_level": 346,
+    "tatari_level": 240,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "clawzor",
+        null,
+        "blitzmane",
+        "turtuff"
+      ],
+      [
+        "stalkerix",
+        "firecoil",
+        "swaystroll",
+        "cheerlet",
+        "humbleetle"
+      ],
+      [
+        "frugagon",
+        "azurion",
+        "frostique",
+        "surgehoof",
+        "sparkdoe"
+      ],
+      [
+        "cluckeroo",
+        "bubbit",
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      46,
+      47,
+      48,
+      49
+    ],
+    "website_stage_numbers": [
+      46,
+      47,
+      48,
+      49
+    ]
+  },
+  {
+    "source_message_id": "1549012577286357014",
+    "stage_start": 50,
+    "stage_end": 50,
+    "caption_stage_numbers": [
+      50
+    ],
+    "screenshot_displayed_stage": "13-51",
+    "screenshot_enemy_level": 346,
+    "tatari_level": 240,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "swaystroll",
+        null,
+        "pyrohound",
+        null,
+        null
+      ],
+      [
+        null,
+        "cobbledon",
+        "firecoil",
+        "blitzmane",
+        "stalkerix"
+      ],
+      [
+        "frostique",
+        "turtuff",
+        "firefox",
+        "cheerlet",
+        "kitjitsu"
+      ],
+      [
+        "bubbit",
+        "cactobloom",
+        "azurion",
+        null,
+        "frugagon"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      50
+    ],
+    "website_stage_numbers": [
+      50
+    ]
+  },
+  {
+    "source_message_id": "1549181423095644200",
+    "stage_start": 51,
+    "stage_end": 55,
+    "caption_stage_numbers": [
+      51,
+      52,
+      53,
+      54,
+      55
+    ],
+    "screenshot_displayed_stage": "13-56",
+    "screenshot_enemy_level": 348,
+    "tatari_level": 240,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "pyrohound",
+        "blitzmane",
+        "stalkerix"
+      ],
+      [
+        "swaystroll",
+        "cobbledon",
+        "firecoil",
+        "cheerlet",
+        "kitjitsu"
+      ],
+      [
+        "bubbit",
+        "turtuff",
+        "azurion",
+        "sparkdoe",
+        "frugagon"
+      ],
+      [
+        "frostique",
+        "cactobloom",
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      51,
+      52,
+      53,
+      54,
+      55
+    ],
+    "website_stage_numbers": [
+      51,
+      52,
+      53,
+      54,
+      55
+    ]
+  },
+  {
+    "source_message_id": "1549182559982985216",
+    "stage_start": 56,
+    "stage_end": 59,
+    "caption_stage_numbers": [
+      56,
+      57,
+      58,
+      59
+    ],
+    "screenshot_displayed_stage": "13-60",
+    "screenshot_enemy_level": 349,
+    "tatari_level": 240,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "stalkerix",
+        "blitzmane",
+        "pyrohound",
+        null
+      ],
+      [
+        "zapooch",
+        "frugagon",
+        "cheerlet",
+        "firecoil",
+        "cobbledon"
+      ],
+      [
+        "boltskipper",
+        "cactobloom",
+        "surgehoof",
+        "frostique",
+        "turtuff"
+      ],
+      [
+        "sparkdoe",
+        null,
+        "synthhog",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      56,
+      57,
+      58,
+      59
+    ],
+    "website_stage_numbers": [
+      56,
+      57,
+      58,
+      59
+    ]
+  },
+  {
+    "source_message_id": "1549476834008236093",
+    "stage_start": 60,
+    "stage_end": 60,
+    "caption_stage_numbers": [
+      60
+    ],
+    "screenshot_displayed_stage": "13-61",
+    "screenshot_enemy_level": 349,
+    "tatari_level": 257,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "stalkerix",
+        "blitzmane",
+        "swaystroll",
+        "cobbledon",
+        "pyrohound"
+      ],
+      [
+        null,
+        "cheerlet",
+        "bubbit",
+        "turtuff",
+        "firecoil"
+      ],
+      [
+        "frugagon",
+        "sparkdoe",
+        "frostique",
+        "surgehoof",
+        "cactobloom"
+      ],
+      [
+        null,
+        null,
+        "synthhog",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      60
+    ],
+    "website_stage_numbers": [
+      60
+    ]
+  },
+  {
+    "source_message_id": "1549551826960130098",
+    "stage_start": 61,
+    "stage_end": 62,
+    "caption_stage_numbers": [
+      61,
+      62
+    ],
+    "screenshot_displayed_stage": "13-63",
+    "screenshot_enemy_level": 350,
+    "tatari_level": 257,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "stalkerix",
+        "blitzmane",
+        "swaystroll",
+        "cobbledon",
+        "pyrohound"
+      ],
+      [
+        null,
+        "cheerlet",
+        "bubbit",
+        "turtuff",
+        "firecoil"
+      ],
+      [
+        "frugagon",
+        "sparkdoe",
+        "frostique",
+        "surgehoof",
+        "cactobloom"
+      ],
+      [
+        null,
+        null,
+        "synthhog",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      61,
+      62
+    ],
+    "website_stage_numbers": [
+      61,
+      62
+    ]
+  },
+  {
+    "source_message_id": "1549551897810309180",
+    "stage_start": 63,
+    "stage_end": 65,
+    "caption_stage_numbers": [
+      63,
+      64,
+      65
+    ],
+    "screenshot_displayed_stage": "13-66",
+    "screenshot_enemy_level": 351,
+    "tatari_level": 257,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        "swaystroll",
+        null,
+        null
+      ],
+      [
+        "stalkerix",
+        "blitzmane",
+        "firecoil",
+        "cobbledon",
+        "pyrohound"
+      ],
+      [
+        null,
+        "cheerlet",
+        "frostique",
+        "turtuff",
+        "kitjitsu"
+      ],
+      [
+        "cactobloom",
+        "sparkdoe",
+        null,
+        "surgehoof",
+        "frugagon"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        "bubbit"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      63,
+      64,
+      65
+    ],
+    "website_stage_numbers": [
+      63,
+      64,
+      65
+    ]
+  },
+  {
+    "source_message_id": "1554603613467181086",
+    "stage_start": 66,
+    "stage_end": 69,
+    "caption_stage_numbers": [
+      66,
+      67,
+      68,
+      69
+    ],
+    "screenshot_displayed_stage": "13-70",
+    "screenshot_enemy_level": 352,
+    "tatari_level": 292,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on this screenshot’s player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "boldclaw",
+        "pearpair",
+        "pyrohound",
+        "swaystroll",
+        "snoozebo"
+      ],
+      [
+        "ospisces",
+        "stalkerix",
+        "kitjitsu",
+        null,
+        "rockwu"
+      ],
+      [
+        "sparkdoe",
+        "pandaroot",
+        "azurion",
+        "frostique",
+        "rockhog"
+      ],
+      [
+        null,
+        "frugagon",
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact visible forms and positions were visually compared with the local planner catalog, including Pyrohound T2, Frostique T3 and the distinct monkey forms. Empty cells are preserved. The author explicitly marks this range inclusive; screenshot stage and enemy level are retained separately. Only previously unavailable stages are selected.",
+    "stage_assignment_basis": "The author explicitly captions this inclusive cleared range. The screenshot’s displayed stage is retained separately; no additional stage is inferred.",
+    "selected_for_website": false,
+    "selection_reason": "November 12, 2026: replaced after 5+ \"Can't pass this stage?\" reports by a lower-level clear (source 1566696555115708426). Original board, level and source remain archived.",
+    "caption_stage_numbers_original": [
+      66,
+      67,
+      68,
+      69
+    ],
+    "website_stage_numbers": [
+      66,
+      67,
+      68,
+      69
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1566696555115708426"
+    ]
+  },
+  {
+    "source_message_id": "1549763211019161650",
+    "stage_start": 70,
+    "stage_end": 70,
+    "caption_stage_numbers": [
+      70
+    ],
+    "screenshot_displayed_stage": "13-71",
+    "screenshot_enemy_level": 353,
+    "tatari_level": 259,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "swaystroll",
+        "stalkerix",
+        "blitzmane",
+        "zapooch"
+      ],
+      [
+        "pyrohound",
+        "firecoil",
+        "frugagon",
+        "cheerlet",
+        null
+      ],
+      [
+        "kitjitsu",
+        "frostique",
+        "cluckeroo",
+        "turtuff",
+        "sparkdoe"
+      ],
+      [
+        "cactobloom",
+        null,
+        "goonbug",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      70
+    ],
+    "website_stage_numbers": [
+      70
+    ]
+  },
+  {
+    "source_message_id": "1549764849163051008",
+    "stage_start": 71,
+    "stage_end": 73,
+    "caption_stage_numbers": [
+      71,
+      72,
+      73
+    ],
+    "screenshot_displayed_stage": "13-74",
+    "screenshot_enemy_level": 354,
+    "tatari_level": 259,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "swaystroll",
+        null,
+        "blitzmane",
+        "zapooch"
+      ],
+      [
+        "pyrohound",
+        "firecoil",
+        "stalkerix",
+        "cheerlet",
+        "surgehoof"
+      ],
+      [
+        "kitjitsu",
+        "frostique",
+        "frugagon",
+        "turtuff",
+        "sparkdoe"
+      ],
+      [
+        "cactobloom",
+        null,
+        "cluckeroo",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      71,
+      72,
+      73
+    ],
+    "website_stage_numbers": [
+      71,
+      72,
+      73
+    ]
+  },
+  {
+    "source_message_id": "1549764913134698607",
+    "stage_start": 74,
+    "stage_end": 75,
+    "caption_stage_numbers": [
+      74,
+      75
+    ],
+    "screenshot_displayed_stage": "13-76",
+    "screenshot_enemy_level": 354,
+    "tatari_level": 259,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "swaystroll",
+        null,
+        "blitzmane",
+        "zapooch"
+      ],
+      [
+        "pyrohound",
+        "firecoil",
+        "stalkerix",
+        "cheerlet",
+        "surgehoof"
+      ],
+      [
+        "goonbug",
+        "frostique",
+        "firefox",
+        "turtuff",
+        "sparkdoe"
+      ],
+      [
+        "frugagon",
+        null,
+        "cluckeroo",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      74,
+      75
+    ],
+    "website_stage_numbers": [
+      74,
+      75
+    ]
+  },
+  {
+    "source_message_id": "1549766593649705020",
+    "stage_start": 76,
+    "stage_end": 79,
+    "caption_stage_numbers": [
+      76,
+      77,
+      78,
+      79
+    ],
+    "screenshot_displayed_stage": "13-80",
+    "screenshot_enemy_level": 356,
+    "tatari_level": 259,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "clawzor",
+        "pyrohound",
+        null,
+        "swaystroll",
+        "blitzmane"
+      ],
+      [
+        "zapooch",
+        "firecoil",
+        "stalkerix",
+        "cheerlet",
+        "surgehoof"
+      ],
+      [
+        null,
+        "bubbit",
+        "turtuff",
+        "frostique",
+        "sparkdoe"
+      ],
+      [
+        "boltskipper",
+        null,
+        "synthhog",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      76,
+      77,
+      78,
+      79
+    ],
+    "website_stage_numbers": [
+      76,
+      77,
+      78,
+      79
+    ]
+  },
+  {
+    "source_message_id": "1549769050135986226",
+    "stage_start": 80,
+    "stage_end": 80,
+    "caption_stage_numbers": [
+      80
+    ],
+    "screenshot_displayed_stage": "14-1",
+    "screenshot_enemy_level": 356,
+    "tatari_level": 259,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        "pyrohound",
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "firecoil",
+        "blitzmane",
+        "swaystroll",
+        "stalkerix",
+        "boldclaw"
+      ],
+      [
+        "azurion",
+        "turtuff",
+        "frostique",
+        "cheerlet",
+        "sealoon"
+      ],
+      [
+        null,
+        null,
+        "bubbit",
+        "frugagon",
+        "sparkdoe"
+      ],
+      [
+        null,
+        null,
+        null,
+        "cluckeroo",
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Occupied cells and exact visible forms were manually matched to the planner catalog; empty cells are preserved. Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed. The screenshot’s displayed stage is retained separately; no extra cleared stage is inferred.",
+    "selected_for_website": true,
+    "selection_reason": "Lowest supported level among these inspected, visually reviewed candidates, using only explicitly captioned stages; exhaustive server-wide comparison was waived.",
+    "caption_stage_numbers_original": [
+      80
+    ],
+    "website_stage_numbers": [
+      80
+    ]
+  },
+  {
+    "source_message_id": "1550605614625984582",
+    "stage_start": 30,
+    "stage_end": 30,
+    "caption_stage_numbers": [
+      30
+    ],
+    "website_stage_numbers": [
+      30
+    ],
+    "screenshot_displayed_stage": "13-31",
+    "screenshot_enemy_level": 339,
+    "tatari_level": 229,
+    "tatari_level_source": "message_text",
+    "tatari_level_basis": "Level 229 is explicit in the own caption and visible in the same screenshot.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; posting author is preserved.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "boldclaw",
+        "electroar",
+        "cobbledon",
+        "swaystroll",
+        "kitjitsu"
+      ],
+      [
+        "bubbit",
+        "cheerlet",
+        "turtuff",
+        "firecoil",
+        "firefox"
+      ],
+      [
+        "sparkdoe",
+        "azurion",
+        "rizzler",
+        "frostique",
+        "frugagon"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact visible forms and occupied cells matched visually to the catalog. Own caption explicitly says 13-30 completed lvl 229 dojo 33322; screenshot shows 13-31 after the clear and player inventory level 229. This is a separate author’s alternative, not a claimed update by the previous author.",
+    "stage_assignment_basis": "Own caption explicitly says 13-30 completed lvl 229 dojo 33322; screenshot shows 13-31 after the clear and player inventory level 229. This is a separate author’s alternative, not a claimed update by the previous author.",
+    "selected_for_website": true,
+    "selection_reason": "Verified author-reported clear selected during October 12 website feedback review; not independently tested in game. Front-left Boldclaw follows the confirmed clear image; previous 13-31 through 13-35 selections are retained.",
+    "tatari_level_quote": "lvl 229"
+  },
+  {
+    "source_message_id": "1566696555115708426",
+    "stage_start": 66,
+    "stage_end": 69,
+    "caption_stage_numbers": [
+      66,
+      67,
+      68,
+      69
+    ],
+    "website_stage_numbers": [
+      66,
+      67,
+      68,
+      69
+    ],
+    "screenshot_displayed_stage": "13-70",
+    "screenshot_enemy_level": null,
+    "tatari_level": 234,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Lvl 234",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "puffbelly",
+        null,
+        null
+      ],
+      [
+        "ospisces",
+        "stalkerix",
+        "rizzler",
+        "boldclaw",
+        "rockfu"
+      ],
+      [
+        "voltling",
+        "frugatoad",
+        "capobeetle",
+        "cheerlet",
+        null
+      ],
+      [
+        "blubbles",
+        "rockshell",
+        "azurion",
+        "frostique",
+        "humbleetle"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog. Post-clear 13-70 screenshot; inventory cards read Lvl 234. Row 0 is empty. The author notes a retry may be needed.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 12, 2026: the previous card drew 5+ \"Can't pass this stage?\" reports; replaced with this lower-level (Lv.234) clear posted after the chapter's publication cutoff.",
+    "replaces_website_source_message_ids": [
+      "1554603613467181086"
+    ]
+  }
+]

@@ -1,0 +1,1911 @@
+[
+  {
+    "source_message_id": "1544804470687273000",
+    "stage_start": 1,
+    "stage_end": 4,
+    "screenshot_displayed_stage": "32-5",
+    "screenshot_enemy_level": 837,
+    "tatari_level": 637,
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "serrabloom",
+        "blitzmane",
+        null
+      ],
+      [
+        "swaystroll",
+        "hellhound",
+        "cluckeroo",
+        "cheerspring",
+        null
+      ],
+      [
+        "ospisces",
+        "charflutter",
+        "synthhog",
+        "trippet",
+        "silversear"
+      ],
+      [
+        null,
+        "solaflora",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Guide explicitly covers the requested stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": true
+  },
+  {
+    "source_message_id": "1544804730453098536",
+    "stage_start": 5,
+    "stage_end": 9,
+    "screenshot_displayed_stage": "32-10",
+    "screenshot_enemy_level": 839,
+    "tatari_level": 639,
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "frostique",
+        "clawzor",
+        "synthhog",
+        "serrabloom",
+        "blitzmane"
+      ],
+      [
+        "rockwu",
+        "charflutter",
+        "trippet",
+        "cheerspring",
+        "zapooch"
+      ],
+      [
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "solaflora",
+        "zapantler"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Guide explicitly covers the requested stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": true
+  },
+  {
+    "source_message_id": "1544804813945184377",
+    "stage_start": 10,
+    "stage_end": 14,
+    "screenshot_displayed_stage": "32-11",
+    "screenshot_enemy_level": 839,
+    "tatari_level": 639,
+    "credited_player_name": null,
+    "capture_type": "range_snapshot",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "swaystroll",
+        "blitzmane",
+        "boldclaw",
+        "rockwu",
+        null
+      ],
+      [
+        "ospisces",
+        "cheerspring",
+        "charflutter",
+        "trippet",
+        null
+      ],
+      [
+        null,
+        "zapantler",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ],
+      [
+        null,
+        "solaflora",
+        "frostique",
+        "zenscarab",
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Guide explicitly covers the requested stage block; exhaustive lowest-level comparison waived by user.",
+    "supporting_message_ids": [
+      "1544808159208538212"
+    ],
+    "stage_assignment_basis": "Author caption reports 32-10. The same author explicitly extends this formation to 32-11 through 32-14 in reply 1544808159208538212: Also for 32-11 to 32-14.",
+    "level_from_original_post_clear_screenshot": false
+  },
+  {
+    "source_message_id": "1544808221682827315",
+    "stage_start": 15,
+    "stage_end": 19,
+    "screenshot_displayed_stage": "32-20",
+    "screenshot_enemy_level": 842,
+    "tatari_level": 651,
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "blitzmane",
+        "cluckeroo",
+        "serrabloom",
+        null
+      ],
+      [
+        null,
+        "cheerspring",
+        "solaflora",
+        "charflutter",
+        "ospisces"
+      ],
+      [
+        "frostique",
+        "zapantler",
+        "hyphoria",
+        "rockwu",
+        "silversear"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Guide explicitly covers the requested stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": true
+  },
+  {
+    "source_message_id": "1544819062838661131",
+    "stage_start": 20,
+    "stage_end": 20,
+    "screenshot_displayed_stage": "32-21",
+    "screenshot_enemy_level": 843,
+    "tatari_level": 651,
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "serrabloom",
+        "blitzmane",
+        null
+      ],
+      [
+        "ospisces",
+        "cheerspring",
+        "synthhog",
+        "charflutter",
+        null
+      ],
+      [
+        "solaflora",
+        "silversear",
+        "hyphoria",
+        "rockwu",
+        "zapantler"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "capobeetle"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Guide explicitly covers the requested stage block; exhaustive lowest-level comparison waived by user. November 15, 2026: replaced by a newer clear after feedback/stage reports; record archived.",
+    "level_from_original_post_clear_screenshot": true,
+    "replaced_by_website_source_message_ids": [
+      "1568866433960775705"
+    ],
+    "selected_for_website": false
+  },
+  {
+    "source_message_id": "1544819105171906660",
+    "stage_start": 21,
+    "stage_end": 24,
+    "screenshot_displayed_stage": "32-25",
+    "screenshot_enemy_level": 844,
+    "tatari_level": 651,
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "serrabloom",
+        "blitzmane",
+        null
+      ],
+      [
+        "ospisces",
+        "charflutter",
+        "synthhog",
+        "cheerspring",
+        null
+      ],
+      [
+        "frostique",
+        "silversear",
+        "hyphoria",
+        "rockwu",
+        "zapantler"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "capobeetle"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Guide explicitly covers the requested stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": true
+  },
+  {
+    "source_message_id": "1544819143201792020",
+    "stage_start": 25,
+    "stage_end": 29,
+    "screenshot_displayed_stage": "32-30",
+    "screenshot_enemy_level": 846,
+    "tatari_level": 651,
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        null,
+        "rockwu",
+        "blitzmane",
+        "ospisces"
+      ],
+      [
+        null,
+        "charflutter",
+        "hyphoria",
+        "cheerspring",
+        "frostique"
+      ],
+      [
+        null,
+        "silversear",
+        "synthhog",
+        null,
+        null
+      ],
+      [
+        null,
+        "azurion",
+        "waveflutter",
+        "tideon",
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "Screenshot deploys 13 units; empty cells preserved.",
+    "selection_reason": "Guide explicitly covers the requested stage block; exhaustive lowest-level comparison waived by user.",
+    "deployed_count": 13,
+    "level_from_original_post_clear_screenshot": true
+  },
+  {
+    "source_message_id": "1544824292888285295",
+    "stage_start": 30,
+    "stage_end": 30,
+    "screenshot_displayed_stage": "32-31",
+    "screenshot_enemy_level": 846,
+    "tatari_level": 651,
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        "serrabloom"
+      ],
+      [
+        "voltling",
+        "blitzmane",
+        "synthhog",
+        "cheerspring",
+        "silversear"
+      ],
+      [
+        "frostique",
+        "charflutter",
+        "zapantler",
+        "hyphoria",
+        "solaflora"
+      ],
+      [
+        "zenscarab",
+        "azurion",
+        "waveflutter",
+        "tideon",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Guide explicitly covers the requested stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": true
+  },
+  {
+    "source_message_id": "1544825339572789281",
+    "stage_start": 31,
+    "stage_end": 34,
+    "screenshot_displayed_stage": "32-35",
+    "screenshot_enemy_level": 847,
+    "tatari_level": 651,
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        "voltling",
+        "hellhound",
+        "synthhog",
+        "blitzmane",
+        "serrabloom"
+      ],
+      [
+        "frostique",
+        "charflutter",
+        "hyphoria",
+        "cheerspring",
+        "silversear"
+      ],
+      [
+        "zenscarab",
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "solaflora"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Guide explicitly covers the requested stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": true
+  },
+  {
+    "source_message_id": "1544833042160558142",
+    "stage_start": 35,
+    "stage_end": 39,
+    "screenshot_displayed_stage": "32-40",
+    "screenshot_enemy_level": 849,
+    "tatari_level": 651,
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "voltling",
+        null,
+        "rockwu",
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        "charflutter",
+        "synthhog",
+        "blitzmane",
+        null
+      ],
+      [
+        "solaflora",
+        "silversear",
+        "hyphoria",
+        "cheerspring",
+        "zenscarab"
+      ],
+      [
+        null,
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "zapantler"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Guide explicitly covers the requested stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": true
+  },
+  {
+    "source_message_id": "1544833099115008154",
+    "stage_start": 40,
+    "stage_end": 40,
+    "screenshot_displayed_stage": "32-41",
+    "screenshot_enemy_level": 849,
+    "tatari_level": 651,
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "rockzilla",
+        null,
+        "blitzmane",
+        null,
+        "serrabloom"
+      ],
+      [
+        "rockshell",
+        "cheerspring",
+        "synthhog",
+        "charflutter",
+        null
+      ],
+      [
+        "solaflora",
+        "rockwu",
+        "hyphoria",
+        "silversear",
+        "zenscarab"
+      ],
+      [
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion",
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Guide explicitly covers the requested stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": true
+  },
+  {
+    "source_message_id": "1544833153875574825",
+    "stage_start": 41,
+    "stage_end": 44,
+    "screenshot_displayed_stage": "32-45",
+    "screenshot_enemy_level": 851,
+    "tatari_level": 651,
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        "blitzmane",
+        null,
+        "serrabloom"
+      ],
+      [
+        "rockzilla",
+        "cheerspring",
+        "synthhog",
+        "charflutter",
+        null
+      ],
+      [
+        "rockshell",
+        "rockwu",
+        "hyphoria",
+        "silversear",
+        "zenscarab"
+      ],
+      [
+        "solaflora",
+        "tideon",
+        "waveflutter",
+        "azurion",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Guide explicitly covers the requested stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": true
+  },
+  {
+    "source_message_id": "1544833214609096714",
+    "stage_start": 45,
+    "stage_end": 49,
+    "screenshot_displayed_stage": "32-50",
+    "screenshot_enemy_level": 852,
+    "tatari_level": 651,
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "rockzilla",
+        "rockwu",
+        "serrabloom",
+        "blitzmane",
+        null
+      ],
+      [
+        "rockshell",
+        "cheerspring",
+        "synthhog",
+        "charflutter",
+        null
+      ],
+      [
+        "solaflora",
+        "zenscarab",
+        "hyphoria",
+        "silversear",
+        null
+      ],
+      [
+        null,
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Guide explicitly covers the requested stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": true
+  },
+  {
+    "source_message_id": "1544833234594959372",
+    "stage_start": 50,
+    "stage_end": 50,
+    "screenshot_displayed_stage": "32-51",
+    "screenshot_enemy_level": 853,
+    "tatari_level": 651,
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        "zapooch",
+        "cactobloom",
+        "serrabloom"
+      ],
+      [
+        null,
+        "blitzmane",
+        "cheerspring",
+        "charflutter",
+        "silversear"
+      ],
+      [
+        null,
+        "rockwu",
+        "synthhog",
+        "cluckeroo",
+        "solaflora"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "hyphoria",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "November 13, 2026: the 32-50 card drew 3 stage reports on November 13; the previous board was posted September 2. Replaced by source 1569162572559556681; original board, level and source remain archived.",
+    "level_from_original_post_clear_screenshot": true,
+    "selected_for_website": false,
+    "replaced_by_website_source_message_ids": [
+      "1569162572559556681"
+    ]
+  },
+  {
+    "source_message_id": "1543335576034480200",
+    "stage_start": 51,
+    "stage_end": 54,
+    "screenshot_displayed_stage": "32-51",
+    "screenshot_enemy_level": 853,
+    "tatari_level": 671,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 671",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "range_snapshot",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "blitzmane",
+        null,
+        null
+      ],
+      [
+        null,
+        "clangnaga",
+        "nimbuzzy",
+        "frugagon",
+        "serrabloom"
+      ],
+      [
+        "silversear",
+        "cheerspring",
+        "sonarbat",
+        "hyphoria",
+        "pandaroot"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "clucky",
+        "solaflora"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user.",
+    "stage_assignment_basis": "Author explicitly reports the selected stages in the caption; screenshot displays 32-51, not the end-of-range next stage. Only the caption-supported portion of the requested block is selected.",
+    "level_from_original_post_clear_screenshot": false
+  },
+  {
+    "source_message_id": "1543335684893577236",
+    "stage_start": 55,
+    "stage_end": 59,
+    "screenshot_displayed_stage": "32-60",
+    "screenshot_enemy_level": 856,
+    "tatari_level": 671,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 671",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        "cobbledon",
+        "serrabloom"
+      ],
+      [
+        "capywata",
+        null,
+        null,
+        "rockwu",
+        "humbleetle"
+      ],
+      [
+        "seaswirl",
+        "cheerspring",
+        "hyphoria",
+        "charflutter",
+        "silversear"
+      ],
+      [
+        "frostique",
+        "clangnaga",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "November 13, 2026: the 32-55 card drew about 10 stage reports across November 10-12; the previous board was posted August 29. Replaced by source 1569168684260393070; original board, level and source remain archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "selected_for_website": false,
+    "replaced_by_website_source_message_ids": [
+      "1569168684260393070"
+    ]
+  },
+  {
+    "source_message_id": "1543580812048474212",
+    "stage_start": 60,
+    "stage_end": 60,
+    "screenshot_displayed_stage": "32-61",
+    "screenshot_enemy_level": 856,
+    "tatari_level": 671,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 671",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": "@.unonu.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "blitzmane",
+        null,
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        "cheerspring",
+        "zapantler",
+        null,
+        null
+      ],
+      [
+        "solaflora",
+        "rockwu",
+        "sonarbat",
+        "clangnaga",
+        null
+      ],
+      [
+        null,
+        "hyphoria",
+        "wobbler",
+        "charflutter",
+        "silversear"
+      ],
+      [
+        null,
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "November 13, 2026: the 32-60 card drew 3 stage reports on November 13; the previous Lv.671 board was posted August 30. Replaced by source 1549089095802822706; original board, level and source remain archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "selected_for_website": false,
+    "replaced_by_website_source_message_ids": [
+      "1549089095802822706"
+    ]
+  },
+  {
+    "source_message_id": "1543581073445752912",
+    "stage_start": 61,
+    "stage_end": 64,
+    "screenshot_displayed_stage": "32-65",
+    "screenshot_enemy_level": 857,
+    "tatari_level": 671,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 671",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "cobbledon",
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        "rockwu",
+        "blitzmane",
+        "clangnaga",
+        null
+      ],
+      [
+        "solaflora",
+        "cheerspring",
+        "hyphoria",
+        "charflutter",
+        "silversear"
+      ],
+      [
+        "clucky",
+        "zapantler",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": false
+  },
+  {
+    "source_message_id": "1544030793486176297",
+    "stage_start": 65,
+    "stage_end": 69,
+    "screenshot_displayed_stage": "32-70",
+    "screenshot_enemy_level": 859,
+    "tatari_level": 672,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 672",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "clucky",
+        "blitzmane",
+        "rockwu",
+        "serrabloom",
+        "voltverine"
+      ],
+      [
+        "silversear",
+        "charflutter",
+        "hyphoria",
+        "cheerspring",
+        "frostique"
+      ],
+      [
+        "clangnaga",
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "zapantler"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": false
+  },
+  {
+    "source_message_id": "1544709765920333845",
+    "stage_start": 70,
+    "stage_end": 70,
+    "screenshot_displayed_stage": "32-71",
+    "screenshot_enemy_level": 859,
+    "tatari_level": 684,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 684",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "blitzmane",
+        null,
+        null
+      ],
+      [
+        null,
+        "serrabloom",
+        "nimbuzzy",
+        "frugagon",
+        "frostique"
+      ],
+      [
+        "silversear",
+        "clangnaga",
+        "hyphoria",
+        "cheerspring",
+        "sonarbat"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "clucky",
+        "zapantler"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": false
+  },
+  {
+    "source_message_id": "1544709891489398915",
+    "stage_start": 71,
+    "stage_end": 74,
+    "screenshot_displayed_stage": "32-75",
+    "screenshot_enemy_level": 861,
+    "tatari_level": 684,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 684",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "blitzmane",
+        null,
+        null
+      ],
+      [
+        null,
+        "serrabloom",
+        "seaswirl",
+        "frugagon",
+        "swaystroll"
+      ],
+      [
+        "silversear",
+        "clangnaga",
+        "hyphoria",
+        "cheerspring",
+        "zapantler"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "clucky",
+        "frostique"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "November 9, 2026: replaced by a lower-level reference after user feedback that this board failed 32-71–32-74 until Clucky was swapped for a different grass unit. Original board, level and source remain archived.",
+    "level_from_original_post_clear_screenshot": false,
+    "selected_for_website": false,
+    "replaced_by_website_source_message_ids": [
+      "1553083152132481034"
+    ]
+  },
+  {
+    "source_message_id": "1544709941367935016",
+    "stage_start": 75,
+    "stage_end": 79,
+    "screenshot_displayed_stage": "32-80",
+    "screenshot_enemy_level": 862,
+    "tatari_level": 684,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 684",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "blitzmane",
+        null,
+        null
+      ],
+      [
+        "swaystroll",
+        "hellhound",
+        "silversear",
+        "flarevix",
+        null
+      ],
+      [
+        "seaswirl",
+        "charflutter",
+        "hyphoria",
+        "cheerspring",
+        "zapantler"
+      ],
+      [
+        "frostique",
+        "tideon",
+        "waveflutter",
+        "azurion",
+        "clangnaga"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": false
+  },
+  {
+    "source_message_id": "1544710020938334338",
+    "stage_start": 80,
+    "stage_end": 80,
+    "screenshot_displayed_stage": "33-1",
+    "screenshot_enemy_level": 863,
+    "tatari_level": 684,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 684",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "credited_player_name": null,
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "capywata",
+        null,
+        null
+      ],
+      [
+        null,
+        "flarevix",
+        "frostique",
+        "serrabloom",
+        "hellhound"
+      ],
+      [
+        "clangnaga",
+        "cheerspring",
+        "hyphoria",
+        "charflutter",
+        "seaswirl"
+      ],
+      [
+        "zapantler",
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "silversear"
+      ]
+    ],
+    "needs_review": false,
+    "notes": "",
+    "selection_reason": "Author-reported clear covering the stage block; exhaustive lowest-level comparison waived by user.",
+    "level_from_original_post_clear_screenshot": false
+  },
+  {
+    "source_message_id": "1553083152132481034",
+    "stage_start": 71,
+    "stage_end": 74,
+    "caption_stage_numbers": [
+      71,
+      72,
+      73,
+      74
+    ],
+    "screenshot_displayed_stage": "32-71",
+    "screenshot_enemy_level": 859,
+    "tatari_level": 668,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 668",
+    "tatari_level_basis": "Level explicitly typed in this source post and visible on the inventory cards.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "Layios",
+    "credit_basis": "Creator credited in the source caption; distinct from the posting author.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        "blitzmane",
+        "serrabloom",
+        "dreadclaw"
+      ],
+      [
+        null,
+        "pearpair",
+        "zapantler",
+        "charflutter",
+        "ospisces"
+      ],
+      [
+        "solaflora",
+        "cheerspring",
+        "sonarbat",
+        "hyphoria",
+        "silversear"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog. Pre-battle 32-71 screenshot; the 32-71 enemy board is unchanged in November posts, so the October 21 update did not affect it. The rear row is empty in the photographed board.",
+    "stage_assignment_basis": "Only the stages explicitly listed in the author's caption; screenshot stage is preserved separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 9, 2026: user feedback reported the previous level-684 board failing 32-71–32-74. Lower-level (668) reference without Clucky.",
+    "replaces_website_source_message_ids": [
+      "1544709891489398915"
+    ]
+  },
+  {
+    "source_message_id": "1569168684260393070",
+    "stage_start": 55,
+    "stage_end": 59,
+    "caption_stage_numbers": [
+      55,
+      56,
+      57,
+      58,
+      59
+    ],
+    "website_stage_numbers": [
+      55,
+      56,
+      57,
+      58,
+      59
+    ],
+    "screenshot_displayed_stage": "32-60",
+    "screenshot_enemy_level": 856,
+    "tatari_level": 635,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 635",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; the caption says the board was taken from the 'Chapter 20 and onwards' thread without naming its creator.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "clawzor",
+        "rockshell",
+        "rockfu",
+        "rockzilla",
+        null
+      ],
+      [
+        "armorjaw",
+        "cheerspring",
+        "trippet",
+        "charflutter",
+        "silversear"
+      ],
+      [
+        null,
+        "clangnaga",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ],
+      [
+        null,
+        null,
+        "rockhog",
+        "solaflora",
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog. Post-clear 32-60 screenshot; row 0 empty. The monkey is the Rockfu (T2) model in a blue costume with a sword (its inventory card matches); the caption's \"Monkey and Lion are T3\" line is the author's standard footer. Charflutter wears a flower costume.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 13, 2026: the 32-55 card drew about 10 stage reports across November 10-12; the previous board was posted August 29. Lower-level (Lv.635) clear posted after the chapter's publication cutoff.",
+    "replaces_website_source_message_ids": [
+      "1543335684893577236"
+    ]
+  },
+  {
+    "source_message_id": "1569162572559556681",
+    "stage_start": 50,
+    "stage_end": 51,
+    "caption_stage_numbers": [
+      50,
+      51
+    ],
+    "website_stage_numbers": [
+      50
+    ],
+    "screenshot_displayed_stage": "32-52",
+    "screenshot_enemy_level": 853,
+    "tatari_level": 635,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 635",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; the caption says the board was taken from the 'Chapter 20 and onwards' thread without naming its creator.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "clangnaga",
+        "nekowatt",
+        "pearpair",
+        "serrabloom"
+      ],
+      [
+        null,
+        "zapup",
+        "cheerspring",
+        "charflutter",
+        null
+      ],
+      [
+        null,
+        "solaflora",
+        "sonarbat",
+        "trippet",
+        null
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "clucky",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        "silversear",
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog. Post-clear 32-52 screenshot; all five rows used (one row higher than the author's 32-55 post on the same device). Charflutter wears a flower costume. Only 32-50 is published from this post; 32-51 keeps its card.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 13, 2026: the 32-50 card drew 3 stage reports on November 13; the previous board was posted September 2. Lower-level (Lv.635) clear posted after the chapter's publication cutoff.",
+    "replaces_website_source_message_ids": [
+      "1544833234594959372"
+    ]
+  },
+  {
+    "source_message_id": "1549089095802822706",
+    "stage_start": 60,
+    "stage_end": 60,
+    "caption_stage_numbers": [
+      60
+    ],
+    "website_stage_numbers": [
+      60
+    ],
+    "screenshot_displayed_stage": "32-61",
+    "screenshot_enemy_level": 856,
+    "tatari_level": 642,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 642",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "blitzmane",
+        null,
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        "cheerspring",
+        "sonarbat",
+        null,
+        null
+      ],
+      [
+        "silversear",
+        "rockwu",
+        "sparkdoe",
+        "clangnaga",
+        null
+      ],
+      [
+        null,
+        "hyphoria",
+        "boltskipper",
+        "charflutter",
+        "solaflora"
+      ],
+      [
+        null,
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog. Post-clear 32-61 screenshot; inventory cards read Lvl 642. All five rows used. Several posters note the 32-60 boss is RNG-heavy and may need retries.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 13, 2026: the 32-60 card drew 3 stage reports on November 13; the previous Lv.671 board was posted August 30. Lower-level (Lv.642) clear posted after the chapter's publication cutoff.",
+    "replaces_website_source_message_ids": [
+      "1543580812048474212"
+    ]
+  },
+  {
+    "source_message_id": "1568866433960775705",
+    "stage_start": 20,
+    "stage_end": 22,
+    "caption_stage_numbers": [
+      20,
+      21,
+      22
+    ],
+    "website_stage_numbers": [
+      20
+    ],
+    "screenshot_displayed_stage": "32-23",
+    "screenshot_enemy_level": null,
+    "tatari_level": 633,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 633",
+    "tatari_level_basis": "Level explicitly typed in this source post.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        "voltverine",
+        "zappur",
+        "zapup"
+      ],
+      [
+        "armorjaw",
+        "charflutter",
+        "trippet",
+        "cheerspring",
+        "zapantler"
+      ],
+      [
+        "capypapa",
+        null,
+        "sonarbat",
+        "silversear",
+        null
+      ],
+      [
+        null,
+        "azurion",
+        "waveflutter",
+        "tideon",
+        null
+      ],
+      [
+        null,
+        null,
+        "solaflora",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms and 25 grid positions against the planner catalog (November 15, 2026). Costumes and Sparkle skins are shown with the catalog's standard models.",
+    "stage_assignment_basis": "Only explicitly captioned stages; the screenshot's displayed stage is retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "November 15, 2026: 32-20 drew 6 stage reports Nov 14–15; previous board was Lv.651 (Sep 2).",
+    "replaces_website_source_message_ids": [
+      "1544819062838661131"
+    ]
+  },
+  {
+    "source_message_id": "1568888515629023322",
+    "stage_start": 30,
+    "stage_end": 32,
+    "caption_stage_numbers": [
+      30,
+      31,
+      32
+    ],
+    "website_stage_numbers": [
+      30
+    ],
+    "screenshot_displayed_stage": "32-33",
+    "screenshot_enemy_level": null,
+    "tatari_level": 633,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 633",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "The visible posting author is preserved; any adapted-from link stays in the original caption.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "voltverine",
+        "sonarbat",
+        "voltazar",
+        "blitzmane",
+        "serrabloom"
+      ],
+      [
+        "clangnaga",
+        "charflutter",
+        "trippet",
+        "cheerspring",
+        "silversear"
+      ],
+      [
+        "frostique",
+        "azurion",
+        "waveflutter",
+        "tideon",
+        "solaflora"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Owner-requested alternative for a frequently reported stage. Occupied cells and forms were matched to the planner catalog from the post-clear screenshot. The lion uses base Zappur artwork with a goggles costume; the caption says Lion is T3, so it is recorded as Blitzmane. Charflutter wears a flower costume.",
+    "stage_assignment_basis": "Author's caption; only the frequently reported stage is shown as an alternative.",
+    "selected_for_website": true,
+    "alternative": true,
+    "selection_reason": "November 30, 2026: owner asked for alternatives on the most-reported stages; newest lower-level clear found that differs from the current lineup."
+  },
+  {
+    "source_message_id": "1570330521500778556",
+    "stage_start": 60,
+    "stage_end": 62,
+    "caption_stage_numbers": [
+      60,
+      61,
+      62
+    ],
+    "website_stage_numbers": [
+      60
+    ],
+    "screenshot_displayed_stage": null,
+    "screenshot_enemy_level": null,
+    "tatari_level": 658,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 658",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "The visible posting author is preserved; any adapted-from link stays in the original caption.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "blitzmane",
+        null,
+        null,
+        null
+      ],
+      [
+        "serrabloom",
+        "cheerspring",
+        "sonarbat",
+        null,
+        null
+      ],
+      [
+        "silversear",
+        "rockwu",
+        "zapantler",
+        "clangnaga",
+        null
+      ],
+      [
+        null,
+        "trippet",
+        "boltskipper",
+        "charflutter",
+        "solaflora"
+      ],
+      [
+        null,
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Owner-requested alternative for a frequently reported stage. Occupied cells and forms were matched to the planner catalog from the post-clear screenshot. The lion (Zappur artwork, goggles costume) and the monkey (Rockfu artwork, costume with a sword) are recorded as Blitzmane and Rockwu because the caption says Monkey and Lion are T3.",
+    "stage_assignment_basis": "Author's caption; only the frequently reported stage is shown as an alternative.",
+    "selected_for_website": true,
+    "alternative": true,
+    "selection_reason": "November 30, 2026: owner asked for alternatives on the most-reported stages; newest lower-level clear found that differs from the current lineup."
+  },
+  {
+    "source_message_id": "1570672942717739041",
+    "stage_start": 70,
+    "stage_end": 72,
+    "caption_stage_numbers": [
+      70,
+      71,
+      72
+    ],
+    "website_stage_numbers": [
+      70
+    ],
+    "screenshot_displayed_stage": null,
+    "screenshot_enemy_level": null,
+    "tatari_level": 663,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 663",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "The visible posting author is preserved; any adapted-from link stays in the original caption.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        "blitzmane",
+        "serrabloom",
+        "armorjaw"
+      ],
+      [
+        null,
+        "pearpair",
+        "zapup",
+        "charflutter",
+        "voltazar"
+      ],
+      [
+        "solaflora",
+        "cheerspring",
+        "sonarbat",
+        "trippet",
+        "silversear"
+      ],
+      [
+        "azurion",
+        "waveflutter",
+        "tideon",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Owner-requested alternative for a frequently reported stage. Occupied cells and forms were matched to the planner catalog from the post-clear screenshot. The lion uses base Zappur artwork with a goggles costume; the caption says Lion is T3, so it is recorded as Blitzmane.",
+    "stage_assignment_basis": "Author's caption; only the frequently reported stage is shown as an alternative.",
+    "selected_for_website": true,
+    "alternative": true,
+    "selection_reason": "November 30, 2026: owner asked for alternatives on the most-reported stages; newest lower-level clear found that differs from the current lineup."
+  },
+  {
+    "source_message_id": "1568851007981625455",
+    "stage_start": 1,
+    "stage_end": 4,
+    "caption_stage_numbers": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "website_stage_numbers": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "screenshot_displayed_stage": "32-5",
+    "screenshot_enemy_level": 837,
+    "tatari_level": 631,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 631",
+    "tatari_level_basis": "Level explicitly stated in this source message; matches the unit cards in its own screenshot.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "The visible posting author is preserved; any adapted-from mention stays in the original caption.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        "armorjaw",
+        "hellhound",
+        "lickflicker",
+        "cheerspring",
+        "zapooch"
+      ],
+      [
+        "shellshy",
+        "charflutter",
+        "pyroprawn",
+        "sonarbat",
+        null
+      ],
+      [
+        null,
+        "solaflora",
+        "trippet",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ],
+      [
+        null,
+        null,
+        "silversear",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Owner-requested alternative for a frequently reported stage; lower level than Harsh's Lv.637 lineup. The caption also names 31-80, which is outside this chapter file. All 15 occupied cells and forms were matched to the planner catalog from the post-clear screenshot (Lv.631). Zapooch wears goggles; the catalog standard model is shown.",
+    "stage_assignment_basis": "Only the stages explicitly named in the author's caption; the screenshot shows the next stage after the clear.",
+    "selected_for_website": true,
+    "alternative": true,
+    "selection_reason": "December 1, 2026: owner asked for alternatives on the next most-reported stages; clear found that differs from the current lineup."
+  },
+  {
+    "source_message_id": "1561980162701135922",
+    "stage_start": 80,
+    "stage_end": 80,
+    "caption_stage_numbers": [
+      80
+    ],
+    "website_stage_numbers": [
+      80
+    ],
+    "screenshot_displayed_stage": "33-1",
+    "screenshot_enemy_level": null,
+    "tatari_level": 647,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "lvl 647",
+    "tatari_level_basis": "Level explicitly stated in this source message; matches the unit cards in its own screenshot.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "blitzmane",
+        "lickflicker",
+        "frostique",
+        "serrabloom",
+        null
+      ],
+      [
+        "magnedart",
+        "charflutter",
+        "funglet",
+        "cheerspring",
+        null
+      ],
+      [
+        "clangnaga",
+        "silversear",
+        "tideon",
+        "waveflutter",
+        "azurion"
+      ],
+      [
+        null,
+        "solaflora",
+        "capypapa",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Owner-requested alternative for a frequently reported stage; lower-level clear (Lv.647) that differs from Antzer's Lv.684 lineup. All 15 occupied cells and forms were matched to the planner catalog from the post-clear screenshot (33-1 shown; the second image shows 33-5 with the same board). The caption also names 33-1 – 33-4; only 32-80 is added here.",
+    "stage_assignment_basis": "Only 32-80 from the author's caption is added in this chapter; the screenshot shows the next stage after the clear.",
+    "selected_for_website": true,
+    "alternative": true,
+    "selection_reason": "December 4, 2026: owner asked for alternatives on the stages still drawing the most \"Can't pass this stage?\" reports; clear found that differs from the current lineup."
+  }
+]

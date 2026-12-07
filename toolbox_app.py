@@ -14,7 +14,8 @@ from PIL import Image, ImageTk
 from toolbox.android import saved_adb_path
 from toolbox.connections import ConnectionMonitor
 from toolbox.desktop_lock import SingleInstance
-from toolbox.local import DATA, DEFAULTS, load_settings, parse_exit_seconds, setting_values, write_json, write_png
+from toolbox.local import (DATA, DEFAULTS, install_mainline_cache, load_settings, parse_exit_seconds,
+                           setting_values, write_json, write_png)
 from toolbox.mainline_guides import family_by_sprite, sprite_tiers
 from toolbox.modes import Coordinator, MODES
 from toolbox.windows import enable_dpi_awareness
@@ -49,6 +50,10 @@ class App:
         except (OSError, ValueError) as exc:
             self.settings, notices = deepcopy(DEFAULTS), [f"读取本机设置失败 · {exc}"]
             self.settings_ready = False
+        try:
+            install_mainline_cache(data / "mainline-cache")
+        except OSError as exc:
+            notices.append(f"内置主线缓存未能补齐 · {exc}")
         device = self.settings["device"]
         self.adb = tk.StringVar(value=saved_adb_path(device["adb"]))
         self.serial = tk.StringVar(value=device["serial"])

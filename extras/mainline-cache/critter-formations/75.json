@@ -1,0 +1,3822 @@
+[
+  {
+    "source_message_id": "1551922466878660618",
+    "stage_start": 1,
+    "stage_end": 1,
+    "caption_stage_numbers": [
+      1
+    ],
+    "screenshot_displayed_stage": "75-1",
+    "screenshot_enemy_level": 1983,
+    "tatari_level": 1956,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "ignitoad",
+        "cribking",
+        "orchitoria",
+        null
+      ],
+      [
+        "magnedart",
+        "cheerstella",
+        "umbraveil",
+        "hyphoria",
+        "pyrodaemon"
+      ],
+      [
+        "heliabloom",
+        "haplysia",
+        "morphanessa",
+        "newflamander",
+        "phantifox"
+      ],
+      [
+        null,
+        "silversear",
+        "frostluna",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      1
+    ],
+    "website_stage_numbers": [
+      1
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1576401080818999478"
+    ]
+  },
+  {
+    "source_message_id": "1551922601201373235",
+    "stage_start": 2,
+    "stage_end": 2,
+    "caption_stage_numbers": [
+      2
+    ],
+    "screenshot_displayed_stage": "75-2",
+    "screenshot_enemy_level": 1983,
+    "tatari_level": 1956,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "ignitoad",
+        "cribking",
+        "orchitoria",
+        "pyrodaemon"
+      ],
+      [
+        "magnedart",
+        "cheerstella",
+        "hyphoria",
+        "charflutter",
+        "heliabloom"
+      ],
+      [
+        "boltallion:glitter",
+        "haplysia",
+        "morphanessa",
+        "newflamander",
+        "phantifox"
+      ],
+      [
+        null,
+        null,
+        "frostluna",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      2
+    ],
+    "website_stage_numbers": [
+      2
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1576401080818999478"
+    ]
+  },
+  {
+    "source_message_id": "1551922985244557332",
+    "stage_start": 3,
+    "stage_end": 4,
+    "caption_stage_numbers": [
+      3,
+      4
+    ],
+    "screenshot_displayed_stage": "75-4",
+    "screenshot_enemy_level": 1984,
+    "tatari_level": 1956,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "pyrodaemon",
+        "cribking",
+        "orchitoria",
+        "ignitoad"
+      ],
+      [
+        "magnedart",
+        "cheerstella",
+        "hyphoria",
+        "charflutter",
+        "heliabloom"
+      ],
+      [
+        "boltallion:glitter",
+        "haplysia",
+        "morphanessa",
+        "newflamander",
+        "phantifox"
+      ],
+      [
+        null,
+        null,
+        "sealord",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      3,
+      4
+    ],
+    "website_stage_numbers": [
+      3,
+      4
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1576401080818999478"
+    ]
+  },
+  {
+    "source_message_id": "1551923104102490134",
+    "stage_start": 5,
+    "stage_end": 5,
+    "caption_stage_numbers": [
+      5
+    ],
+    "screenshot_displayed_stage": "75-5",
+    "screenshot_enemy_level": 1984,
+    "tatari_level": 1956,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "pyrodaemon",
+        null,
+        "meteorax",
+        null
+      ],
+      [
+        null,
+        "umbraveil",
+        "cribking",
+        "terraton",
+        null
+      ],
+      [
+        "rockong",
+        "charflutter",
+        "hyphoria",
+        "cheerstella",
+        "orchitoria"
+      ],
+      [
+        "clangnaga",
+        "newflamander",
+        "morphanessa",
+        "haplysia",
+        "heliabloom"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      5
+    ],
+    "website_stage_numbers": [
+      5
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1576403138142015730"
+    ]
+  },
+  {
+    "source_message_id": "1551923465332858981",
+    "stage_start": 6,
+    "stage_end": 9,
+    "caption_stage_numbers": [
+      6,
+      7,
+      8,
+      9
+    ],
+    "screenshot_displayed_stage": "75-9",
+    "screenshot_enemy_level": 1986,
+    "tatari_level": 1956,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "cribking",
+        "meteorax",
+        null
+      ],
+      [
+        null,
+        "pyrodaemon",
+        "umbraveil",
+        "terraton",
+        null
+      ],
+      [
+        "rockong",
+        "charflutter",
+        "hyphoria",
+        "cheerstella",
+        "orchitoria"
+      ],
+      [
+        "clangnaga",
+        "newflamander",
+        "morphanessa",
+        "haplysia",
+        "heliabloom"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      6,
+      7,
+      8,
+      9
+    ],
+    "website_stage_numbers": [
+      6,
+      7,
+      8,
+      9
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1576403138142015730"
+    ]
+  },
+  {
+    "source_message_id": "1551924493906346046",
+    "stage_start": 10,
+    "stage_end": 10,
+    "caption_stage_numbers": [
+      10
+    ],
+    "screenshot_displayed_stage": "75-11",
+    "screenshot_enemy_level": 1986,
+    "tatari_level": 1958,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Lv1958",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": "DNA",
+    "credit_basis": "Creator explicitly credited in the source caption; distinct from the posting author.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        "stormlion",
+        "pyrodaemon",
+        "orchitoria",
+        null
+      ],
+      [
+        "voltverine",
+        "cheerstella",
+        "charflutter",
+        "hyphoria",
+        null
+      ],
+      [
+        "boltallion:glitter",
+        "frostluna",
+        "umbraveil",
+        "heliabloom",
+        "magnedart"
+      ],
+      [
+        null,
+        null,
+        "haplysia",
+        "morphanessa",
+        "newflamander"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      10
+    ],
+    "website_stage_numbers": [
+      10
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1576425272817745970"
+    ]
+  },
+  {
+    "source_message_id": "1551924673221103686",
+    "stage_start": 11,
+    "stage_end": 11,
+    "caption_stage_numbers": [
+      11
+    ],
+    "screenshot_displayed_stage": "75-11",
+    "screenshot_enemy_level": 1986,
+    "tatari_level": 1958,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        "stormlion",
+        "pyrodaemon",
+        "orchitoria",
+        null
+      ],
+      [
+        "voltverine",
+        "cheerstella",
+        "charflutter",
+        "hyphoria",
+        null
+      ],
+      [
+        "boltallion:glitter",
+        "frostluna",
+        "umbraveil",
+        "heliabloom",
+        "magnedart"
+      ],
+      [
+        null,
+        null,
+        "haplysia",
+        "morphanessa",
+        "newflamander"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      11
+    ],
+    "website_stage_numbers": [
+      11
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1576837791541895318"
+    ]
+  },
+  {
+    "source_message_id": "1551924832768364665",
+    "stage_start": 12,
+    "stage_end": 14,
+    "caption_stage_numbers": [
+      12,
+      13,
+      14
+    ],
+    "screenshot_displayed_stage": "75-14",
+    "screenshot_enemy_level": 1987,
+    "tatari_level": 1958,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        "stormlion",
+        "pyrodaemon",
+        "orchitoria",
+        null
+      ],
+      [
+        null,
+        "cheerstella",
+        "charflutter",
+        "hyphoria",
+        "magnedart"
+      ],
+      [
+        "boltallion:glitter",
+        "frostluna",
+        "umbraveil",
+        "heliabloom",
+        "phantifox"
+      ],
+      [
+        null,
+        null,
+        "haplysia",
+        "morphanessa",
+        "newflamander"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      12,
+      13,
+      14
+    ],
+    "website_stage_numbers": [
+      12,
+      13,
+      14
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1576837791541895318"
+    ]
+  },
+  {
+    "source_message_id": "1551925060015755435",
+    "stage_start": 15,
+    "stage_end": 17,
+    "caption_stage_numbers": [
+      15,
+      16,
+      17
+    ],
+    "screenshot_displayed_stage": "75-17",
+    "screenshot_enemy_level": 1988,
+    "tatari_level": 1958,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        "stormlion",
+        null,
+        null
+      ],
+      [
+        "cribking",
+        "pyrodaemon",
+        "hyphoria",
+        "meteorax",
+        "rockong"
+      ],
+      [
+        null,
+        "cheerstella",
+        "umbraveil",
+        "charflutter",
+        "clangnaga"
+      ],
+      [
+        null,
+        "haplysia",
+        "morphanessa",
+        "newflamander",
+        "heliabloom"
+      ],
+      [
+        null,
+        null,
+        "boltallion:glitter",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      15,
+      16,
+      17
+    ],
+    "website_stage_numbers": [
+      15,
+      16,
+      17
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1576839874097717338"
+    ]
+  },
+  {
+    "source_message_id": "1551925111903227976",
+    "stage_start": 18,
+    "stage_end": 18,
+    "caption_stage_numbers": [
+      18
+    ],
+    "screenshot_displayed_stage": "75-18",
+    "screenshot_enemy_level": 1989,
+    "tatari_level": 1958,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        "stormlion",
+        null,
+        null
+      ],
+      [
+        "cribking",
+        "pyrodaemon",
+        "hyphoria",
+        "meteorax",
+        "rockong"
+      ],
+      [
+        null,
+        "cheerstella",
+        "umbraveil",
+        "charflutter",
+        "clangnaga"
+      ],
+      [
+        null,
+        "haplysia",
+        "morphanessa",
+        "newflamander",
+        "heliabloom"
+      ],
+      [
+        null,
+        null,
+        "capypapa",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      18
+    ],
+    "website_stage_numbers": [
+      18
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1576839874097717338"
+    ]
+  },
+  {
+    "source_message_id": "1551925143717158932",
+    "stage_start": 19,
+    "stage_end": 19,
+    "caption_stage_numbers": [
+      19
+    ],
+    "screenshot_displayed_stage": "75-19",
+    "screenshot_enemy_level": 1989,
+    "tatari_level": 1958,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Lv1958",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        "stormlion",
+        null,
+        null
+      ],
+      [
+        "cribking",
+        "pyrodaemon",
+        "hyphoria",
+        "rockong",
+        "meteorax"
+      ],
+      [
+        null,
+        "cheerstella",
+        "umbraveil",
+        "charflutter",
+        "clangnaga"
+      ],
+      [
+        null,
+        "haplysia",
+        "morphanessa",
+        "newflamander",
+        "heliabloom"
+      ],
+      [
+        null,
+        null,
+        "sealord",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      19
+    ],
+    "website_stage_numbers": [
+      19
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1576839874097717338"
+    ]
+  },
+  {
+    "source_message_id": "1556646875090788492",
+    "stage_start": 20,
+    "stage_end": 20,
+    "caption_stage_numbers": [
+      20
+    ],
+    "screenshot_displayed_stage": "75-20",
+    "screenshot_enemy_level": 1989,
+    "tatari_level": 1987,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Lv1987",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        "stormlion",
+        null
+      ],
+      [
+        "orchitoria",
+        null,
+        "magnedart",
+        "chronerva",
+        "donscarab"
+      ],
+      [
+        null,
+        "umbraveil",
+        "hyphoria",
+        "cheerstella",
+        "silversear"
+      ],
+      [
+        null,
+        "newflamander",
+        "morphanessa",
+        "haplysia",
+        "phantifox"
+      ],
+      [
+        null,
+        "heliabloom",
+        "boltallion:glitter",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      20
+    ],
+    "website_stage_numbers": [
+      20
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1577010402674344049"
+    ]
+  },
+  {
+    "source_message_id": "1556653665236946994",
+    "stage_start": 21,
+    "stage_end": 24,
+    "caption_stage_numbers": [
+      21,
+      22,
+      23,
+      24
+    ],
+    "screenshot_displayed_stage": "75-24",
+    "screenshot_enemy_level": 1991,
+    "tatari_level": 1987,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "orchitoria",
+        null,
+        "rockong",
+        "umbraveil",
+        "pyrodaemon"
+      ],
+      [
+        "donscarab",
+        "chrysolaria",
+        "hyphoria",
+        "cheerstella",
+        "silversear"
+      ],
+      [
+        "heliabloom",
+        "newflamander",
+        "morphanessa",
+        "haplysia",
+        "phantifox"
+      ],
+      [
+        null,
+        null,
+        "boltallion:glitter",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      21,
+      22,
+      23,
+      24
+    ],
+    "website_stage_numbers": [
+      21,
+      22,
+      23,
+      24
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1577143299679060109"
+    ]
+  },
+  {
+    "source_message_id": "1556653836956078261",
+    "stage_start": 25,
+    "stage_end": 26,
+    "caption_stage_numbers": [
+      25,
+      26
+    ],
+    "screenshot_displayed_stage": "75-26",
+    "screenshot_enemy_level": 1991,
+    "tatari_level": 1987,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "cribking",
+        "orchitoria",
+        "umbraveil",
+        "rockong",
+        "magnedart"
+      ],
+      [
+        null,
+        "chrysolaria",
+        "hyphoria",
+        "cheerstella",
+        null
+      ],
+      [
+        "sealord",
+        "newflamander",
+        "morphanessa",
+        "haplysia",
+        "boltallion:glitter"
+      ],
+      [
+        null,
+        null,
+        "frostluna",
+        "heliabloom",
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      25,
+      26
+    ],
+    "website_stage_numbers": [
+      25,
+      26
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1577328223816253632",
+      "1577848804793782386"
+    ]
+  },
+  {
+    "source_message_id": "1556653905373429881",
+    "stage_start": 27,
+    "stage_end": 29,
+    "caption_stage_numbers": [
+      27,
+      28,
+      29
+    ],
+    "screenshot_displayed_stage": "75-29",
+    "screenshot_enemy_level": 1992,
+    "tatari_level": 1987,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        "cribking",
+        "rockong",
+        "umbraveil",
+        "meteorax",
+        null
+      ],
+      [
+        "frostluna",
+        "chrysolaria",
+        "hyphoria",
+        "cheerstella",
+        "magnedart"
+      ],
+      [
+        null,
+        "newflamander",
+        "morphanessa",
+        "haplysia",
+        "boltallion:glitter"
+      ],
+      [
+        null,
+        null,
+        "blubbles:glitter",
+        "heliabloom",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      27,
+      28,
+      29
+    ],
+    "website_stage_numbers": [
+      27,
+      28,
+      29
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1577848804793782386"
+    ]
+  },
+  {
+    "source_message_id": "1557733110194372759",
+    "stage_start": 30,
+    "stage_end": 30,
+    "caption_stage_numbers": [
+      30
+    ],
+    "screenshot_displayed_stage": "75-30",
+    "screenshot_enemy_level": 1993,
+    "tatari_level": 1997,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Lv1997",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        "cribking",
+        "stormlion",
+        "hypnostrix",
+        "orchitoria",
+        null
+      ],
+      [
+        null,
+        "cheerstella",
+        "hyphoria",
+        "chrysolaria",
+        "rockong"
+      ],
+      [
+        "frostluna",
+        "pandagrand",
+        "morphanessa",
+        "haplysia",
+        "clangnaga"
+      ],
+      [
+        null,
+        "frugantuan",
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "heliabloom",
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      30
+    ],
+    "website_stage_numbers": [
+      30
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1577852255951130624"
+    ]
+  },
+  {
+    "source_message_id": "1557735936576716862",
+    "stage_start": 31,
+    "stage_end": 34,
+    "caption_stage_numbers": [
+      31,
+      32,
+      33,
+      34
+    ],
+    "screenshot_displayed_stage": "75-34",
+    "screenshot_enemy_level": 1994,
+    "tatari_level": 1997,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "cribking",
+        "stormlion",
+        "hypnostrix",
+        "orchitoria",
+        "rockong"
+      ],
+      [
+        null,
+        "cheerstella",
+        "hyphoria",
+        "chrysolaria",
+        null
+      ],
+      [
+        "frostluna",
+        "boltallion:glitter",
+        "morphanessa",
+        "haplysia",
+        "clangnaga"
+      ],
+      [
+        null,
+        null,
+        "pandagrand",
+        "heliabloom",
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      31,
+      32,
+      33,
+      34
+    ],
+    "website_stage_numbers": [
+      31,
+      32,
+      33,
+      34
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1577854533604872265"
+    ]
+  },
+  {
+    "source_message_id": "1557736099282157820",
+    "stage_start": 35,
+    "stage_end": 39,
+    "caption_stage_numbers": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "screenshot_displayed_stage": "75-39",
+    "screenshot_enemy_level": 1996,
+    "tatari_level": 1997,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "pyrodaemon",
+        "magnedart",
+        "hypnostrix",
+        "rockong",
+        "orchitoria"
+      ],
+      [
+        "silversear",
+        "cheerstella",
+        "hyphoria",
+        "chrysolaria",
+        null
+      ],
+      [
+        "phantifox",
+        "haplysia",
+        "morphanessa",
+        "newflamander",
+        "pandagrand"
+      ],
+      [
+        null,
+        null,
+        "heliabloom",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "website_stage_numbers": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1577855579961958400"
+    ]
+  },
+  {
+    "source_message_id": "1557736305184481280",
+    "stage_start": 40,
+    "stage_end": 40,
+    "caption_stage_numbers": [
+      40
+    ],
+    "screenshot_displayed_stage": "75-40",
+    "screenshot_enemy_level": 1996,
+    "tatari_level": 1997,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "LV1997",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "cribking",
+        "magnedart",
+        "orchitoria",
+        "stormlion",
+        "pyrodaemon"
+      ],
+      [
+        "silversear",
+        "cheerstella",
+        "hyphoria",
+        "umbraveil",
+        null
+      ],
+      [
+        "sealord",
+        "haplysia",
+        "morphanessa",
+        "newflamander",
+        "phantifox"
+      ],
+      [
+        null,
+        null,
+        "hypnostrix",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      40
+    ],
+    "website_stage_numbers": [
+      40
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1577857072115097753"
+    ]
+  },
+  {
+    "source_message_id": "1557791671528202442",
+    "stage_start": 41,
+    "stage_end": 44,
+    "caption_stage_numbers": [
+      41,
+      42,
+      43,
+      44
+    ],
+    "screenshot_displayed_stage": "75-44",
+    "screenshot_enemy_level": 1997,
+    "tatari_level": 1997,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "cribking",
+        "stormlion",
+        "orchitoria",
+        "magnedart",
+        "pyrodaemon"
+      ],
+      [
+        null,
+        "cheerstella",
+        "hyphoria",
+        "umbraveil",
+        "silversear"
+      ],
+      [
+        "sealord",
+        "newflamander",
+        "morphanessa",
+        "haplysia",
+        "phantifox"
+      ],
+      [
+        null,
+        null,
+        null,
+        "boltallion:glitter",
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      41,
+      42,
+      43,
+      44
+    ],
+    "website_stage_numbers": [
+      41,
+      42,
+      43,
+      44
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1577858148218314812"
+    ]
+  },
+  {
+    "source_message_id": "1557791851379957861",
+    "stage_start": 45,
+    "stage_end": 45,
+    "caption_stage_numbers": [
+      45
+    ],
+    "screenshot_displayed_stage": "75-45",
+    "screenshot_enemy_level": 1998,
+    "tatari_level": 1997,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "pyrodaemon",
+        "stormlion",
+        "umbraveil",
+        "orchitoria",
+        "voltverine"
+      ],
+      [
+        null,
+        "cheerstella",
+        "hyphoria",
+        "hypnostrix",
+        "magnedart"
+      ],
+      [
+        "phantifox",
+        "haplysia",
+        "morphanessa",
+        "newflamander",
+        "boltallion:glitter"
+      ],
+      [
+        null,
+        null,
+        "pandagrand",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      45
+    ],
+    "website_stage_numbers": [
+      45
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1577859839600885810"
+    ]
+  },
+  {
+    "source_message_id": "1557792290229985425",
+    "stage_start": 46,
+    "stage_end": 47,
+    "caption_stage_numbers": [
+      46,
+      47
+    ],
+    "screenshot_displayed_stage": "75-47",
+    "screenshot_enemy_level": 1998,
+    "tatari_level": 1997,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "pyrodaemon",
+        "stormlion",
+        "umbraveil",
+        "hypnostrix",
+        "voltverine"
+      ],
+      [
+        null,
+        "cheerstella",
+        "hyphoria",
+        "chrysolaria",
+        "magnedart"
+      ],
+      [
+        "phantifox",
+        "haplysia",
+        "morphanessa",
+        "newflamander",
+        "heliabloom"
+      ],
+      [
+        null,
+        null,
+        "boltallion:glitter",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      46,
+      47
+    ],
+    "website_stage_numbers": [
+      46,
+      47
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1577859839600885810"
+    ]
+  },
+  {
+    "source_message_id": "1557792439270379542",
+    "stage_start": 48,
+    "stage_end": 48,
+    "caption_stage_numbers": [
+      48
+    ],
+    "screenshot_displayed_stage": "75-48",
+    "screenshot_enemy_level": 1999,
+    "tatari_level": 1997,
+    "tatari_level_source": "image",
+    "tatari_level_quote": null,
+    "tatari_level_basis": "Level readable on player inventory cards; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        "pyrodaemon",
+        "stormlion",
+        "umbraveil",
+        "hypnostrix",
+        "voltverine"
+      ],
+      [
+        null,
+        "cheerstella",
+        "hyphoria",
+        "chrysolaria",
+        "magnedart"
+      ],
+      [
+        "phantifox",
+        "haplysia",
+        "morphanessa",
+        "newflamander",
+        "boltallion:glitter"
+      ],
+      [
+        null,
+        null,
+        "heliabloom",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      48
+    ],
+    "website_stage_numbers": [
+      48
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1577860249061171281"
+    ]
+  },
+  {
+    "source_message_id": "1557792507985793036",
+    "stage_start": 49,
+    "stage_end": 49,
+    "caption_stage_numbers": [
+      49
+    ],
+    "screenshot_displayed_stage": "75-49",
+    "screenshot_enemy_level": 1999,
+    "tatari_level": 1997,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Lv1997",
+    "tatari_level_basis": "Level explicitly stated in this source message; enemy level is recorded separately.",
+    "level_from_original_post_clear_screenshot": false,
+    "credited_player_name": null,
+    "credit_basis": "No separate creator is credited; the visible posting author is preserved.",
+    "capture_type": "range_reference",
+    "board": [
+      [
+        null,
+        null,
+        "voltverine",
+        null,
+        null
+      ],
+      [
+        "pyrodaemon",
+        "stormlion",
+        "umbraveil",
+        "hypnostrix",
+        "magnedart"
+      ],
+      [
+        null,
+        "cheerstella",
+        "hyphoria",
+        "chrysolaria",
+        null
+      ],
+      [
+        "phantifox",
+        "haplysia",
+        "morphanessa",
+        "newflamander",
+        "boltallion:glitter"
+      ],
+      [
+        null,
+        null,
+        "heliabloom",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Exact forms, Glitter variants and occupied cells visually matched to the planner catalog. Empty cells are preserved. Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "stage_assignment_basis": "Only explicitly captioned stages are claimed; no unlisted stage is inferred from the screenshot’s displayed stage.",
+    "selected_for_website": false,
+    "selection_reason": "Date-eligible, caption-supported reference with a level in its own caption or image. Exhaustive lowest-level comparison was waived. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "caption_stage_numbers_original": [
+      49
+    ],
+    "website_stage_numbers": [
+      49
+    ],
+    "replaced_by_website_source_message_ids": [
+      "1577860249061171281"
+    ]
+  },
+  {
+    "source_message_id": "1567561309271232674",
+    "stage_start": 80,
+    "stage_end": 80,
+    "caption_stage_numbers": [
+      80
+    ],
+    "website_stage_numbers": [
+      80
+    ],
+    "screenshot_displayed_stage": "76-5",
+    "screenshot_enemy_level": null,
+    "tatari_level": 1921,
+    "tatari_level_source": "image",
+    "tatari_level_basis": "Player level read in this original screenshot inventory.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        "orchitoria",
+        "frostluna",
+        "umbraveil",
+        "terracrawler",
+        "pyrodaemon"
+      ],
+      [
+        "rockong:glitter",
+        "chrysolaria",
+        "hyphoria",
+        "cheerstella",
+        "phantifox:glitter"
+      ],
+      [
+        null,
+        null,
+        "boltallion:glitter",
+        "heliabloom",
+        null
+      ],
+      [
+        null,
+        "tideon",
+        "morphanessa",
+        "newflamander",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms, Glitter variants and 25 grid positions against planner catalog. The screenshot shows next stage 76-5; caption stages follow the author's caption. Same screenshot also supports 76-1 to 76-4.",
+    "stage_assignment_basis": "Only explicitly captioned clears; displayed next stage retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "Newest original reference for previously missing stages.",
+    "source_image_number": 1,
+    "replaces_website_source_message_ids": []
+  },
+  {
+    "source_message_id": "1567559629569794128",
+    "stage_start": 76,
+    "stage_end": 79,
+    "caption_stage_numbers": [
+      76,
+      77,
+      78,
+      79
+    ],
+    "website_stage_numbers": [
+      76,
+      77,
+      78,
+      79
+    ],
+    "screenshot_displayed_stage": "75-80",
+    "screenshot_enemy_level": null,
+    "tatari_level": 1921,
+    "tatari_level_source": "image",
+    "tatari_level_basis": "Player level read in this original screenshot inventory.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        "stormlion",
+        "ignitoad",
+        "chomperwraith:glitter",
+        "pyrodaemon",
+        "orchitoria"
+      ],
+      [
+        "magnedart",
+        "cheerstella",
+        "hyphoria",
+        "chrysolaria",
+        "hypnostrix"
+      ],
+      [
+        null,
+        "tideon",
+        "morphanessa",
+        "newflamander",
+        "heliabloom"
+      ],
+      [
+        null,
+        "phantifox:glitter",
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms, Glitter variants and 25 grid positions against planner catalog. The screenshot shows next stage 75-80; caption stages follow the author's caption.",
+    "stage_assignment_basis": "Only explicitly captioned clears; displayed next stage retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "Newest original reference for previously missing stages.",
+    "source_image_number": 1,
+    "replaces_website_source_message_ids": []
+  },
+  {
+    "source_message_id": "1567557422304993290",
+    "stage_start": 70,
+    "stage_end": 75,
+    "caption_stage_numbers": [
+      70,
+      71,
+      72,
+      73,
+      74,
+      75
+    ],
+    "website_stage_numbers": [
+      70,
+      71,
+      72,
+      73,
+      74,
+      75
+    ],
+    "screenshot_displayed_stage": "75-76",
+    "screenshot_enemy_level": null,
+    "tatari_level": 1921,
+    "tatari_level_source": "image",
+    "tatari_level_basis": "Player level read in this original screenshot inventory.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        "stormlion",
+        "rockong:glitter",
+        "umbraveil",
+        "orchitoria",
+        null
+      ],
+      [
+        "magnedart",
+        "hyphoria",
+        "cheerstella",
+        "chrysolaria",
+        "cribking"
+      ],
+      [
+        null,
+        "newflamander",
+        "morphanessa",
+        "tideon",
+        "sealord"
+      ],
+      [
+        null,
+        null,
+        "boltallion:glitter",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "silversear",
+        null,
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms, Glitter variants and 25 grid positions against planner catalog. The screenshot shows next stage 75-76; caption stages follow the author's caption.",
+    "stage_assignment_basis": "Only explicitly captioned clears; displayed next stage retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "Newest original reference for previously missing stages.",
+    "source_image_number": 1,
+    "replaces_website_source_message_ids": []
+  },
+  {
+    "source_message_id": "1567534908954378374",
+    "stage_start": 65,
+    "stage_end": 69,
+    "caption_stage_numbers": [
+      65,
+      66,
+      67,
+      68,
+      69
+    ],
+    "website_stage_numbers": [
+      65,
+      66,
+      67,
+      68,
+      69
+    ],
+    "screenshot_displayed_stage": "75-70",
+    "screenshot_enemy_level": null,
+    "tatari_level": 1921,
+    "tatari_level_source": "image",
+    "tatari_level_basis": "Player level read in this original screenshot inventory.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        "orchitoria",
+        null
+      ],
+      [
+        "voltreaver:glitter",
+        "stormlion",
+        "meteorax",
+        "chomperwraith:glitter",
+        "cribking"
+      ],
+      [
+        "terraton",
+        "cheerstella",
+        "zenscarab",
+        "pandagrand",
+        "magnedart"
+      ],
+      [
+        null,
+        "clangnaga",
+        "rockong:glitter",
+        "heliabloom",
+        "boltallion:glitter"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms, Glitter variants and 25 grid positions against planner catalog. The screenshot shows next stage 75-70; caption stages follow the author's caption.",
+    "stage_assignment_basis": "Only explicitly captioned clears; displayed next stage retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "Newest original reference for previously missing stages.",
+    "source_image_number": 1,
+    "replaces_website_source_message_ids": []
+  },
+  {
+    "source_message_id": "1567531843908141148",
+    "stage_start": 61,
+    "stage_end": 64,
+    "caption_stage_numbers": [
+      61,
+      62,
+      63,
+      64
+    ],
+    "website_stage_numbers": [
+      62,
+      63,
+      64
+    ],
+    "screenshot_displayed_stage": "75-65",
+    "screenshot_enemy_level": null,
+    "tatari_level": 1921,
+    "tatari_level_source": "image",
+    "tatari_level_basis": "Player level read in this original screenshot inventory.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "terracrawler",
+        null,
+        "rockong:glitter",
+        null
+      ],
+      [
+        "cribking",
+        "chrysolaria",
+        "orchitoria",
+        "hypnostrix",
+        "armorjaw"
+      ],
+      [
+        "sealord",
+        "hyphoria",
+        "pandagrand",
+        "cheerstella",
+        "frostluna"
+      ],
+      [
+        null,
+        "phantifox:glitter",
+        "morphanessa",
+        "frugantuan",
+        null
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms, Glitter variants and 25 grid positions against planner catalog. The screenshot shows next stage 75-65; caption stages follow the author's caption.",
+    "stage_assignment_basis": "Only explicitly captioned clears; displayed next stage retained separately.",
+    "selected_for_website": true,
+    "selection_reason": "Newest original reference for previously missing stages. December 2, 2026: stages 75-61 now use Casey's newer post; the rest stay.",
+    "source_image_number": 1,
+    "replaces_website_source_message_ids": [],
+    "replaced_by_website_source_message_ids": [
+      "1577868400229748916"
+    ]
+  },
+  {
+    "source_message_id": "1567530155944054824",
+    "stage_start": 60,
+    "stage_end": 60,
+    "caption_stage_numbers": [
+      60
+    ],
+    "website_stage_numbers": [
+      60
+    ],
+    "screenshot_displayed_stage": "75-61",
+    "screenshot_enemy_level": null,
+    "tatari_level": 1921,
+    "tatari_level_source": "image",
+    "tatari_level_basis": "Player level read in this original screenshot inventory.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        "pyrodaemon",
+        null,
+        null,
+        null
+      ],
+      [
+        "cribking",
+        "stormlion",
+        "orchitoria",
+        "terraton",
+        null
+      ],
+      [
+        "sealord",
+        "chrysolaria",
+        "hyphoria",
+        "cheerstella",
+        "rockong:glitter"
+      ],
+      [
+        "silversear",
+        "newflamander",
+        "morphanessa",
+        "donscarab",
+        "frostluna"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms, Glitter variants and 25 grid positions against planner catalog. The screenshot shows next stage 75-61; caption stages follow the author's caption.",
+    "stage_assignment_basis": "Only explicitly captioned clears; displayed next stage retained separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newest original reference for previously missing stages. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "source_image_number": 1,
+    "replaces_website_source_message_ids": [],
+    "replaced_by_website_source_message_ids": [
+      "1577867185454448712"
+    ]
+  },
+  {
+    "source_message_id": "1567529080813789265",
+    "stage_start": 55,
+    "stage_end": 59,
+    "caption_stage_numbers": [
+      55,
+      56,
+      57,
+      58,
+      59
+    ],
+    "website_stage_numbers": [
+      55,
+      56,
+      57,
+      58,
+      59
+    ],
+    "screenshot_displayed_stage": "75-60",
+    "screenshot_enemy_level": null,
+    "tatari_level": 1921,
+    "tatari_level_source": "image",
+    "tatari_level_basis": "Player level read in this original screenshot inventory.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "pyrodaemon",
+        "terraton",
+        "rockong:glitter",
+        "orchitoria",
+        "donscarab"
+      ],
+      [
+        "silversear",
+        "chrysolaria",
+        "hyphoria",
+        "chomperwraith:glitter",
+        "frugantuan"
+      ],
+      [
+        "newflamander",
+        "morphanessa",
+        "boltallion:glitter",
+        "hypnostrix",
+        "pandagrand"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms, Glitter variants and 25 grid positions against planner catalog. The screenshot shows next stage 75-60; caption stages follow the author's caption.",
+    "stage_assignment_basis": "Only explicitly captioned clears; displayed next stage retained separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newest original reference for previously missing stages. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "source_image_number": 1,
+    "replaces_website_source_message_ids": [],
+    "replaced_by_website_source_message_ids": [
+      "1577866254339805326"
+    ]
+  },
+  {
+    "source_message_id": "1567527741996277790",
+    "stage_start": 50,
+    "stage_end": 54,
+    "caption_stage_numbers": [
+      50,
+      51,
+      52,
+      53,
+      54
+    ],
+    "website_stage_numbers": [
+      50,
+      51,
+      52,
+      53,
+      54
+    ],
+    "screenshot_displayed_stage": "75-55",
+    "screenshot_enemy_level": null,
+    "tatari_level": 1921,
+    "tatari_level_source": "image",
+    "tatari_level_basis": "Player level read in this original screenshot inventory.",
+    "level_from_original_post_clear_screenshot": true,
+    "credited_player_name": null,
+    "credit_basis": "Posting author retained; no separate creator identified.",
+    "capture_type": "post_clear",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "pyrodaemon",
+        "cribking",
+        "voltreaver:glitter",
+        "stormlion",
+        "terraton"
+      ],
+      [
+        "silversear",
+        "chrysolaria",
+        "hyphoria",
+        "cheerstella",
+        "rockong:glitter"
+      ],
+      [
+        "newflamander",
+        "morphanessa",
+        "boltallion:glitter",
+        "magnedart",
+        "hypnostrix"
+      ]
+    ],
+    "deployed_count": 15,
+    "needs_review": false,
+    "notes": "Visually reviewed exact forms, Glitter variants and 25 grid positions against planner catalog. The screenshot shows next stage 75-55; caption stages follow the author's caption.",
+    "stage_assignment_basis": "Only explicitly captioned clears; displayed next stage retained separately.",
+    "selected_for_website": false,
+    "selection_reason": "Newest original reference for previously missing stages. December 2, 2026: replaced by Casey's newer posts at the owner's request; record archived.",
+    "source_image_number": 1,
+    "replaces_website_source_message_ids": [],
+    "replaced_by_website_source_message_ids": [
+      "1577862833172127845",
+      "1577864430190989342"
+    ]
+  },
+  {
+    "source_message_id": "1576401080818999478",
+    "screenshot_displayed_stage": "75-1",
+    "screenshot_enemy_level": 2036,
+    "tatari_level": 1711,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 1711",
+    "deployed_count": 15,
+    "stage_start": 1,
+    "stage_end": 4,
+    "caption_stage_numbers": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "website_stage_numbers": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1711 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption, split by chapter. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "voltverine",
+        "ignitoad",
+        "frostluna",
+        "orchitoria",
+        "pyrodaemon"
+      ],
+      [
+        "umbraveil:glitter",
+        "cheerstella",
+        "hyphoria",
+        "charflutter",
+        "cinderclaw"
+      ],
+      [
+        null,
+        "tideon",
+        "morphanessa",
+        "azurion",
+        "phantifox"
+      ],
+      [
+        null,
+        null,
+        "solaflora:glitter",
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1551922466878660618",
+      "1551922601201373235",
+      "1551922985244557332"
+    ]
+  },
+  {
+    "source_message_id": "1576403138142015730",
+    "screenshot_displayed_stage": "75-10",
+    "screenshot_enemy_level": 2040,
+    "tatari_level": 1711,
+    "tatari_level_source": "image",
+    "deployed_count": 15,
+    "stage_start": 5,
+    "stage_end": 9,
+    "caption_stage_numbers": [
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "website_stage_numbers": [
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1711 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        "terraton",
+        "blitzmane",
+        "pyrodaemon",
+        "rockong",
+        "orchitoria"
+      ],
+      [
+        null,
+        "charflutter",
+        "hyphoria",
+        "cheerstella",
+        "chronerva"
+      ],
+      [
+        "cinderclaw",
+        "solaflora:glitter",
+        "umbraveil:glitter",
+        null,
+        null
+      ],
+      [
+        null,
+        "tideon",
+        "morphanessa",
+        "azurion",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1551923104102490134",
+      "1551923465332858981"
+    ]
+  },
+  {
+    "source_message_id": "1576425272817745970",
+    "screenshot_displayed_stage": "75-11",
+    "screenshot_enemy_level": 2041,
+    "tatari_level": 1719,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 1719",
+    "deployed_count": 15,
+    "stage_start": 10,
+    "stage_end": 10,
+    "caption_stage_numbers": [
+      10
+    ],
+    "website_stage_numbers": [
+      10
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1719 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "voltazar",
+        "blitzmane",
+        "ignitoad",
+        "orchitoria",
+        "pyrodaemon"
+      ],
+      [
+        null,
+        "cheerstella",
+        "hyphoria",
+        "charflutter",
+        "armorjaw"
+      ],
+      [
+        null,
+        null,
+        "solaflora:glitter",
+        "umbraveil:glitter",
+        "cinderclaw"
+      ],
+      [
+        null,
+        "tideon",
+        "morphanessa",
+        "azurion",
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1551924493906346046"
+    ]
+  },
+  {
+    "source_message_id": "1576837791541895318",
+    "screenshot_displayed_stage": "75-15",
+    "screenshot_enemy_level": 2043,
+    "tatari_level": 1732,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 1732",
+    "deployed_count": 15,
+    "stage_start": 11,
+    "stage_end": 14,
+    "caption_stage_numbers": [
+      11,
+      12,
+      13,
+      14
+    ],
+    "website_stage_numbers": [
+      11,
+      12,
+      13,
+      14
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1732 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        "voltverine",
+        "blitzmane",
+        "ignitoad",
+        "orchitoria",
+        "frostluna"
+      ],
+      [
+        null,
+        "cheerstella",
+        "hyphoria",
+        "charflutter",
+        "cinderclaw"
+      ],
+      [
+        null,
+        null,
+        "umbraveil:glitter",
+        "solaflora:glitter",
+        "phantifox"
+      ],
+      [
+        null,
+        "tideon",
+        "morphanessa",
+        "azurion",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1551924673221103686",
+      "1551924832768364665"
+    ]
+  },
+  {
+    "source_message_id": "1576839874097717338",
+    "screenshot_displayed_stage": "75-20",
+    "screenshot_enemy_level": 2045,
+    "tatari_level": 1732,
+    "tatari_level_source": "image",
+    "deployed_count": 15,
+    "stage_start": 15,
+    "stage_end": 19,
+    "caption_stage_numbers": [
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "website_stage_numbers": [
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1732 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        "dreadclaw",
+        "pyrodaemon",
+        "blitzmane",
+        "rockong",
+        null
+      ],
+      [
+        null,
+        "cheerstella",
+        "hyphoria",
+        "charflutter",
+        "terraton"
+      ],
+      [
+        "frostluna",
+        null,
+        "umbraveil:glitter",
+        "solaflora:glitter",
+        "cinderclaw"
+      ],
+      [
+        null,
+        "azurion",
+        "morphanessa",
+        "tideon",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1551925060015755435",
+      "1551925111903227976",
+      "1551925143717158932"
+    ]
+  },
+  {
+    "source_message_id": "1577010402674344049",
+    "screenshot_displayed_stage": "75-21",
+    "screenshot_enemy_level": 2046,
+    "tatari_level": 1732,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 1732",
+    "deployed_count": 15,
+    "stage_start": 20,
+    "stage_end": 20,
+    "caption_stage_numbers": [
+      20
+    ],
+    "website_stage_numbers": [
+      20
+    ],
+    "credited_player_name": "Liamesso",
+    "credit_basis": "Casey is the posting author; the caption credits @Liamesso for the lineup.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1732 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        "blitzmane",
+        null
+      ],
+      [
+        "orchitoria",
+        "pyrodaemon",
+        null,
+        "umbraveil:glitter",
+        null
+      ],
+      [
+        null,
+        "cheerstella",
+        "voltazar",
+        null,
+        "chronerva"
+      ],
+      [
+        null,
+        "cinderclaw",
+        "hyphoria",
+        "charflutter",
+        "solaflora:glitter"
+      ],
+      [
+        null,
+        "irisia",
+        "tideon",
+        "morphanessa",
+        "azurion"
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1556646875090788492"
+    ]
+  },
+  {
+    "source_message_id": "1577143299679060109",
+    "screenshot_displayed_stage": "75-25",
+    "screenshot_enemy_level": 2048,
+    "tatari_level": 1733,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 1733",
+    "deployed_count": 15,
+    "stage_start": 21,
+    "stage_end": 24,
+    "caption_stage_numbers": [
+      21,
+      22,
+      23,
+      24
+    ],
+    "website_stage_numbers": [
+      21,
+      22,
+      23,
+      24
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1733 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        "blitzmane",
+        null
+      ],
+      [
+        "solaflora:glitter",
+        "pyrodaemon",
+        "rockong",
+        "cheerstella",
+        null
+      ],
+      [
+        "orchitoria",
+        "charflutter",
+        "hyphoria",
+        "chronerva",
+        null
+      ],
+      [
+        null,
+        "cinderclaw",
+        "umbraveil:glitter",
+        null,
+        "donscarab"
+      ],
+      [
+        null,
+        null,
+        "tideon",
+        "morphanessa",
+        "azurion"
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1556653665236946994"
+    ]
+  },
+  {
+    "source_message_id": "1577328223816253632",
+    "screenshot_displayed_stage": "75-26",
+    "screenshot_enemy_level": 2048,
+    "tatari_level": 1734,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 1734",
+    "deployed_count": 15,
+    "stage_start": 25,
+    "stage_end": 25,
+    "caption_stage_numbers": [
+      25
+    ],
+    "website_stage_numbers": [
+      25
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1734 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        "dreadclaw",
+        "rockong",
+        "sealord",
+        "terraton",
+        "voltverine"
+      ],
+      [
+        "frostluna",
+        "cheerstella",
+        "hyphoria",
+        "charflutter",
+        "armorjaw"
+      ],
+      [
+        null,
+        "tideon",
+        "morphanessa",
+        "azurion",
+        "cinderclaw"
+      ],
+      [
+        null,
+        null,
+        null,
+        "solaflora:glitter",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1556653836956078261"
+    ]
+  },
+  {
+    "source_message_id": "1577848804793782386",
+    "screenshot_displayed_stage": "75-30",
+    "screenshot_enemy_level": 2050,
+    "tatari_level": 1809,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 1809",
+    "deployed_count": 15,
+    "stage_start": 26,
+    "stage_end": 29,
+    "caption_stage_numbers": [
+      26,
+      27,
+      28,
+      29
+    ],
+    "website_stage_numbers": [
+      26,
+      27,
+      28,
+      29
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1809 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        "dreadclaw",
+        "rockong",
+        "sealord",
+        "terraton",
+        "voltverine"
+      ],
+      [
+        "frostluna",
+        "cheerstella",
+        "hyphoria",
+        "charflutter",
+        "armorjaw"
+      ],
+      [
+        null,
+        "tideon",
+        "morphanessa",
+        "azurion",
+        "cinderclaw"
+      ],
+      [
+        null,
+        null,
+        null,
+        "solaflora:glitter",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1556653836956078261",
+      "1556653905373429881"
+    ]
+  },
+  {
+    "source_message_id": "1577852255951130624",
+    "screenshot_displayed_stage": "75-31",
+    "screenshot_enemy_level": 2051,
+    "tatari_level": 1809,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 1809",
+    "deployed_count": 15,
+    "stage_start": 30,
+    "stage_end": 30,
+    "caption_stage_numbers": [
+      30
+    ],
+    "website_stage_numbers": [
+      30
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1809 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        "dreadclaw",
+        "orchitoria",
+        "frugagon",
+        "chronerva",
+        "terraton"
+      ],
+      [
+        "frostluna",
+        "cheerstella",
+        "hyphoria",
+        "charflutter",
+        "rockong"
+      ],
+      [
+        "solaflora:glitter",
+        "tideon",
+        "morphanessa",
+        "azurion",
+        "cinderclaw"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1557733110194372759"
+    ]
+  },
+  {
+    "source_message_id": "1577854533604872265",
+    "screenshot_displayed_stage": "75-35",
+    "screenshot_enemy_level": 2053,
+    "tatari_level": 1809,
+    "tatari_level_source": "image",
+    "deployed_count": 15,
+    "stage_start": 31,
+    "stage_end": 34,
+    "caption_stage_numbers": [
+      31,
+      32,
+      33,
+      34
+    ],
+    "website_stage_numbers": [
+      31,
+      32,
+      33,
+      34
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1809 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        "dreadclaw",
+        "blitzmane",
+        "orchitoria",
+        "donscarab",
+        "terraton"
+      ],
+      [
+        "frostluna",
+        "cheerstella",
+        "hyphoria",
+        "charflutter",
+        "rockong"
+      ],
+      [
+        null,
+        "tideon",
+        "morphanessa",
+        "azurion",
+        null
+      ],
+      [
+        null,
+        "cinderclaw",
+        null,
+        "solaflora:glitter",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1557735936576716862"
+    ]
+  },
+  {
+    "source_message_id": "1577855579961958400",
+    "screenshot_displayed_stage": "75-40",
+    "screenshot_enemy_level": 2055,
+    "tatari_level": 1809,
+    "tatari_level_source": "image",
+    "deployed_count": 15,
+    "stage_start": 35,
+    "stage_end": 39,
+    "caption_stage_numbers": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "website_stage_numbers": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1809 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        "terraton",
+        "orchitoria"
+      ],
+      [
+        "pyrodaemon",
+        "blitzmane",
+        "chronerva",
+        "charflutter",
+        null
+      ],
+      [
+        null,
+        "cheerstella",
+        "hyphoria",
+        "rockong",
+        null
+      ],
+      [
+        "cinderclaw",
+        "solaflora:glitter",
+        "umbraveil:glitter",
+        null,
+        null
+      ],
+      [
+        "azurion",
+        "morphanessa",
+        "tideon",
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1557736099282157820"
+    ]
+  },
+  {
+    "source_message_id": "1577857072115097753",
+    "screenshot_displayed_stage": "75-41",
+    "screenshot_enemy_level": 2056,
+    "tatari_level": 1809,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 1809",
+    "deployed_count": 15,
+    "stage_start": 40,
+    "stage_end": 40,
+    "caption_stage_numbers": [
+      40
+    ],
+    "website_stage_numbers": [
+      40
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1809 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        "dreadclaw",
+        "blitzmane",
+        "orchitoria",
+        null,
+        "pyrodaemon"
+      ],
+      [
+        null,
+        "charflutter",
+        "hyphoria",
+        "cheerstella",
+        null
+      ],
+      [
+        "sealord",
+        "magnedart",
+        "umbraveil:glitter",
+        "solaflora:glitter",
+        "cinderclaw"
+      ],
+      [
+        null,
+        "tideon",
+        "morphanessa",
+        "azurion",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1557736305184481280"
+    ]
+  },
+  {
+    "source_message_id": "1577858148218314812",
+    "screenshot_displayed_stage": "75-45",
+    "screenshot_enemy_level": 2058,
+    "tatari_level": 1809,
+    "tatari_level_source": "image",
+    "deployed_count": 15,
+    "stage_start": 41,
+    "stage_end": 44,
+    "caption_stage_numbers": [
+      41,
+      42,
+      43,
+      44
+    ],
+    "website_stage_numbers": [
+      41,
+      42,
+      43,
+      44
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1809 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        null,
+        "voltverine",
+        "orchitoria",
+        "blitzmane",
+        "pyrodaemon"
+      ],
+      [
+        "frostluna",
+        "charflutter",
+        "hyphoria",
+        "cheerstella",
+        null
+      ],
+      [
+        "phantifox",
+        "solaflora:glitter",
+        "umbraveil:glitter",
+        null,
+        "cinderclaw"
+      ],
+      [
+        null,
+        "tideon",
+        "morphanessa",
+        "azurion",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1557791671528202442"
+    ]
+  },
+  {
+    "source_message_id": "1577859839600885810",
+    "screenshot_displayed_stage": "75-48",
+    "screenshot_enemy_level": 2059,
+    "tatari_level": 1809,
+    "tatari_level_source": "image",
+    "deployed_count": 15,
+    "stage_start": 45,
+    "stage_end": 47,
+    "caption_stage_numbers": [
+      45,
+      46,
+      47
+    ],
+    "website_stage_numbers": [
+      45,
+      46,
+      47
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1809 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        "donscarab",
+        null
+      ],
+      [
+        null,
+        "voltazar",
+        "blitzmane",
+        "orchitoria",
+        "voltverine"
+      ],
+      [
+        null,
+        "charflutter",
+        "hyphoria",
+        "cheerstella",
+        "armorjaw"
+      ],
+      [
+        "cinderclaw",
+        "solaflora:glitter",
+        "umbraveil:glitter",
+        null,
+        null
+      ],
+      [
+        "azurion",
+        "morphanessa",
+        "tideon",
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1557791851379957861",
+      "1557792290229985425"
+    ]
+  },
+  {
+    "source_message_id": "1577860249061171281",
+    "screenshot_displayed_stage": "75-50",
+    "screenshot_enemy_level": 2060,
+    "tatari_level": 1809,
+    "tatari_level_source": "image",
+    "deployed_count": 15,
+    "stage_start": 48,
+    "stage_end": 49,
+    "caption_stage_numbers": [
+      48,
+      49
+    ],
+    "website_stage_numbers": [
+      48,
+      49
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1809 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        null,
+        null,
+        null,
+        "donscarab",
+        null
+      ],
+      [
+        null,
+        "blitzmane",
+        "voltazar",
+        "orchitoria",
+        "voltverine"
+      ],
+      [
+        null,
+        "charflutter",
+        "hyphoria",
+        "cheerstella",
+        "armorjaw"
+      ],
+      [
+        "cinderclaw",
+        "solaflora:glitter",
+        "umbraveil:glitter",
+        null,
+        null
+      ],
+      [
+        "azurion",
+        "morphanessa",
+        "tideon",
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1557792439270379542",
+      "1557792507985793036"
+    ]
+  },
+  {
+    "source_message_id": "1577862833172127845",
+    "screenshot_displayed_stage": "75-51",
+    "screenshot_enemy_level": 2061,
+    "tatari_level": 1809,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 1809",
+    "deployed_count": 15,
+    "stage_start": 50,
+    "stage_end": 50,
+    "caption_stage_numbers": [
+      50
+    ],
+    "website_stage_numbers": [
+      50
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1809 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        null,
+        null,
+        "blitzmane",
+        "voltazar",
+        "orchitoria"
+      ],
+      [
+        null,
+        null,
+        "rockong",
+        "cheerstella",
+        null
+      ],
+      [
+        "phantifox",
+        "frostluna",
+        "umbraveil:glitter",
+        "hyphoria",
+        "clangnaga"
+      ],
+      [
+        "cinderclaw",
+        "azurion",
+        "morphanessa",
+        "tideon",
+        null
+      ],
+      [
+        null,
+        null,
+        "solaflora:glitter",
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1567527741996277790"
+    ]
+  },
+  {
+    "source_message_id": "1577864430190989342",
+    "screenshot_displayed_stage": "75-55",
+    "screenshot_enemy_level": 2063,
+    "tatari_level": 1809,
+    "tatari_level_source": "image",
+    "deployed_count": 15,
+    "stage_start": 51,
+    "stage_end": 54,
+    "caption_stage_numbers": [
+      51,
+      52,
+      53,
+      54
+    ],
+    "website_stage_numbers": [
+      51,
+      52,
+      53,
+      54
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1809 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        "pyrodaemon",
+        "ignitoad",
+        "rockong",
+        "blitzmane",
+        "terraton"
+      ],
+      [
+        "cinderclaw",
+        "charflutter",
+        "hyphoria",
+        "cheerstella",
+        null
+      ],
+      [
+        null,
+        "frostluna",
+        "umbraveil:glitter",
+        "solaflora:glitter",
+        null
+      ],
+      [
+        null,
+        "azurion",
+        "morphanessa",
+        "tideon",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1567527741996277790"
+    ]
+  },
+  {
+    "source_message_id": "1577866254339805326",
+    "screenshot_displayed_stage": "75-60",
+    "screenshot_enemy_level": 2065,
+    "tatari_level": 1809,
+    "tatari_level_source": "image",
+    "deployed_count": 15,
+    "stage_start": 55,
+    "stage_end": 59,
+    "caption_stage_numbers": [
+      55,
+      56,
+      57,
+      58,
+      59
+    ],
+    "website_stage_numbers": [
+      55,
+      56,
+      57,
+      58,
+      59
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1809 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        null,
+        "terraton",
+        "blitzmane",
+        "rockong",
+        "orchitoria"
+      ],
+      [
+        "sealord",
+        "cheerstella",
+        "hyphoria",
+        "charflutter",
+        null
+      ],
+      [
+        "cinderclaw",
+        "clangnaga",
+        "umbraveil:glitter",
+        "solaflora:glitter",
+        null
+      ],
+      [
+        null,
+        "azurion",
+        "morphanessa",
+        "tideon",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1567529080813789265"
+    ]
+  },
+  {
+    "source_message_id": "1577867185454448712",
+    "screenshot_displayed_stage": "75-61",
+    "screenshot_enemy_level": 2066,
+    "tatari_level": 1809,
+    "tatari_level_source": "message_text",
+    "tatari_level_quote": "Level 1809",
+    "deployed_count": 15,
+    "stage_start": 60,
+    "stage_end": 60,
+    "caption_stage_numbers": [
+      60
+    ],
+    "website_stage_numbers": [
+      60
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1809 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        "voltazar",
+        "pyrodaemon",
+        "orchitoria",
+        "blitzmane",
+        null
+      ],
+      [
+        null,
+        "cheerstella",
+        "hyphoria",
+        "charflutter",
+        null
+      ],
+      [
+        "cinderclaw",
+        "solaflora:glitter",
+        "umbraveil:glitter",
+        "rockong",
+        "frostluna"
+      ],
+      [
+        null,
+        "azurion",
+        "morphanessa",
+        "tideon",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1567530155944054824"
+    ]
+  },
+  {
+    "source_message_id": "1577868400229748916",
+    "screenshot_displayed_stage": "75-62",
+    "screenshot_enemy_level": 2066,
+    "tatari_level": 1809,
+    "tatari_level_source": "image",
+    "deployed_count": 15,
+    "stage_start": 61,
+    "stage_end": 61,
+    "caption_stage_numbers": [
+      61
+    ],
+    "website_stage_numbers": [
+      61
+    ],
+    "credited_player_name": null,
+    "credit_basis": "Casey is the posting author; any adapted-from credit remains in the original caption.",
+    "capture_type": "post_clear",
+    "level_from_original_post_clear_screenshot": true,
+    "tatari_level_basis": "Player level 1809 is readable in this source's own screenshot inventory or caption.",
+    "selected_for_website": true,
+    "needs_review": false,
+    "stage_assignment_basis": "Casey's literal, explicitly inclusive stage caption. No additional stage is inferred from the displayed next stage.",
+    "selection_reason": "December 2, 2026: owner asked for more of Casey's formations; Casey's newest posts (74-60 through 75-61) replace higher-level references.",
+    "board": [
+      [
+        "voltazar",
+        "chronerva",
+        "orchitoria",
+        "blitzmane",
+        null
+      ],
+      [
+        null,
+        "cheerstella",
+        "hyphoria",
+        "charflutter",
+        null
+      ],
+      [
+        "cinderclaw",
+        "solaflora:glitter",
+        "umbraveil:glitter",
+        "rockong",
+        "frostluna"
+      ],
+      [
+        null,
+        "azurion",
+        "morphanessa",
+        "tideon",
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "notes": "Exact forms, evolution tiers and all 25 cells were visually reviewed against the original screenshot and catalog (December 2, 2026). Costumes are shown with the catalog's standard models; Umbraveil and Solaflora are the glitter forms as in Casey's earlier boards.",
+    "replaces_website_source_message_ids": [
+      "1567531843908141148"
+    ]
+  }
+]

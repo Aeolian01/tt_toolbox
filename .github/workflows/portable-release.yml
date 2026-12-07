@@ -56,7 +56,7 @@ jobs:
           Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
           gh release download hunt-calibration-1080x2400 --repo $env:GITHUB_REPOSITORY --pattern hunt-calibration-1080x2400-r3.zip --dir $env:RUNNER_TEMP
 
-      - name: 构建便携 ZIP 和自解压 EXE
+      - name: 构建含主线缓存的便携 ZIP 和自解压 EXE
         run: |
           python tools/build_portable.py --runtime "$env:RUNNER_TEMP/python.zip" --calibration "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip" --output "$env:RUNNER_TEMP/tt_toolbox.zip"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -106,7 +106,7 @@ jobs:
         with:
           python-version: '3.13'
           architecture: x64
-      - name: 对已复核的文件验证首次解压、重复启动和便携环境
+      - name: 验证首次解压、离线主线缓存和重复启动
         run: |
           python tools/verify_portable.py --zip "$env:RUNNER_TEMP/reviewed/tt_toolbox.zip" --exe "$env:RUNNER_TEMP/reviewed/tt_toolbox.exe" --version $env:RELEASE_TAG
 
@@ -147,7 +147,7 @@ jobs:
               $announcement.TrimEnd()
               ""
             }
-            "Windows x64。两个版本均内置 Python、ADB 和 1080×2400 围猎 r3 校准。", "",
+            "Windows x64。两个版本均内置 Python、ADB、1080×2400 围猎 r3 校准和主线攻略与图标缓存。", "",
             "- 启动版：解压 tt_toolbox-exe.zip，双击 tt_toolbox.exe。",
             "- 目录版：完整解压 tt_toolbox.zip，双击 start-toolbox.bat。", "",
             "SHA-256", "", "- tt_toolbox-exe.zip — $env:EXE_ZIP_HASH", "- 包内 tt_toolbox.exe — $env:EXE_HASH",
