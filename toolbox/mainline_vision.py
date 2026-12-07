@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Recognize the main-stage screens and their controls in the 9:20 layout."""
+from dataclasses import dataclass
+import re
+
+import cv2
+import numpy as np
+
+from .navigation import ASSETS, SIZE, locate
+
+
+STAGE = re.compile(r"([1-9]\d{0,2})[-–−]([1-9]\d{0,2})")
+BOARD_COLUMNS = (102, 158, 214, 270, 326)
+BOARD_ROWS = (368, 424, 480, 536, 592)
+BOARD_POINTS = tuple((x, y - 13) for y in BOARD_ROWS for x in BOARD_COLUMNS)
+
+
+@dataclass(frozen=True)
+class Scene:
+    kind: str = "unknown"
+    stage: tuple[int, int] | None = None
+    point: tuple[int, int] | None = None
+    full: bool = False
+    count: int | None = None
+    map_retry: bool = False
+    boss: bool = False
+
+    @property
+    def label(self):
+        return "-".join(map(str, self.stage)) if self.stage else ""
+
+
+class Detector:
+    def __init__(self, ocr):
+        self.ocr = ocr
+        self.templates = {}
+        paths = [*(ASSETS / "mainline").glob("*.png"), ASSETS / "rally" / "home-play.png"]
+        for path in paths:
+            image = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_GRAYSCALE)
+            if image is None:
+                raise ValueError(f"主线识别模板无法读取 · {path.name}")
+            self.templates[path.stem] = image
+
+    def find(self, gray, name, bounds, threshold=.89):
+        template = self.templates.get(name)
+        return locate(gray, template, bounds, threshold, lit=True) if template is not None else None
+
+    def stage(self, gray, *, fight=False):
+        left = 165 if fight else 151
+        data = gray[9:37, left:left + 76]
+        text = self.ocr.read([("en-US", data)])[0]
+        match = STAGE.fullmatch("".join(text.split()))
+        if match:
+            return int(match[1]), int(match[2])
+        return None
+
+    def formation_count(self, gray):
+        crops = []
+        for right in (161, 151):
+            digits = cv2.inRange(gray[639:657, 116:right], 175, 255)
+            data = cv2.copyMakeBorder(255 - digits, 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=255)
+            crops.append(("en-US", data))
+        counts = set()
+        for text in self.ocr.read(crops):
+            match = re.fullmatch(r"(0|[1-9]|1[0-5])/15", "".join(text.split()))
+            if match:
+                counts.add(int(match[1]))
+        return counts.pop() if len(counts) == 1 else None
+
+    def milestone(self, image, close):
+        # Locate the whole yellow button so its pulsing size does not affect the text crop.
+        hsv = cv2.cvtColor(image[30:891, 80:420], cv2.COLOR_BGR2HSV)
+        mask = cv2.inRange(hsv, (17, 130, 215), (39, 255, 255))
+        _, _, boxes, _ = cv2.connectedComponentsWithStats(mask)
+        buttons = [(80 + x + width // 2, 30 + y + height) for x, y, width, height, area in boxes[1:].tolist()
+                   if 115 <= width <= 159 and 76 <= height <= 105 and area > 4150]
+        if not buttons:
+            return Scene("milestone", point=close)
+        confirmed = []
+        for centre, bottom in buttons:
+            texts = self.ocr.read([("zh-Hans-CN", image[bottom - 49:bottom - 3, centre - 49:centre + 49]),
+                                   ("zh-Hans-CN", image[bottom - 43:bottom, centre - 40:centre + 40])])
+            if any("".join(text.split()).rstrip("!！") == "解锁" for text in texts):
+                confirmed.append((159 if centre < 216 else 331, round((bottom - 26) / 8) * 8))
+        return Scene("unlock", point=confirmed[0]) if len(confirmed) == 1 else Scene()
+
+    def read(self, image):
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        if point := self.find(gray, "short-lineup-confirm", (239, 507, 400, 577), .94):
+            text = self.ocr.read([("zh-Hans-CN", image[431:492, 111:326])])[0]
+            if "".join(text.split()).rstrip("？?") == "还可以上阵1只塔塔是否仍要继续":
+                return Scene("confirm-short", point=point)
+        if ((close := self.find(gray, "milestone-close", (190, 908, 242, 955), .94))
+                and self.find(gray, "milestone-star", (3, 60, 78, 899), .93)):
+            return self.milestone(image, close)
+        if (self.find(gray, "defeat", (121, 224, 313, 331))
+                and (point := self.find(gray, "retry", (91, 835, 244, 882)))):
+            return Scene("defeat", point=point)
+        # The deployed count and formation button distinguish the board from battle and results.
+        if self.find(gray, "formation", (25, 630, 128, 666)):
+            stage = self.stage(gray)
+            start_row = (275, 892, 409, 939)
+            boss_button = self.find(gray, "boss", start_row)
+            point = boss_button or self.find(gray, "auto", start_row)
+            if stage and point:
+                count = self.formation_count(gray)
+                return Scene("formation", stage, point, count == 15, count, boss=boss_button is not None)
+        if (self.find(gray, "map", (330, 737, 430, 830))
+                or (close and self.find(gray, "map-chapter-reward", (148, 40, 286, 78), .94))):
+            button_row = (141, 839, 290, 895)
+            if point := self.find(gray, "map-retry", button_row, .92):
+                return Scene("map", point=point, map_retry=True)
+            point = self.find(gray, "map-boss", button_row) or self.find(gray, "map-fight", button_row)
+            return Scene("map", point=point)
+        if self.find(gray, "battle", (139, 844, 310, 895)):
+            return Scene("battle", self.stage(gray, fight=True))
+        if (self.find(gray, "battle-badge", (236, 3, 287, 41))
+                and self.find(gray, "clock", (349, 6, 390, 39))):
+            return Scene("battle", self.stage(gray, fight=True))
+        if ((point := self.find(gray, "home-fight", (0, 872, 88, 960), .93))
+                and self.find(gray, "home-play", (76, 863, 184, 960))):
+            return Scene("home", point=point)
+        return Scene()
+
+    def victory(self, image):
+        # A title and a dedicated progression button must both be visible on the result.
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        if (self.find(gray, "boss-victory", (129, 272, 305, 368), .91)
+                and (point := self.find(gray, "boss-continue", (297, 879, 381, 934), .93))):
+            return Scene("victory", point=point)
+        title, controls = self.ocr.read_lines([("zh-Hans-CN", image[160:352, 93:339]),
+                                               ("zh-Hans-CN", image[795:938, 51:381])])
+        if not any("".join(text.split()) in {"胜利", "战斗胜利", "挑战成功"} for text, _ in title):
+            return Scene()
+        buttons = {(51 + x + w // 2, 795 + y + h // 2) for text, (x, y, w, h) in controls
+                   if "".join(text.split()) in {"下一关", "继续挑战", "继续推关"}}
+        return Scene("victory", point=buttons.pop()) if len(buttons) == 1 else Scene()

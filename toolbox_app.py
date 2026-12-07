@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""One Windows window for the four emulator assistants."""
+"""One Windows window for the emulator assistants."""
 from copy import deepcopy
 import ctypes
 from datetime import datetime
@@ -7,6 +7,7 @@ import os
 import queue
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+import webbrowser
 
 from PIL import Image, ImageTk
 
@@ -135,6 +136,14 @@ class App:
         if mode == "rally":
             ttk.Label(tab, text="按 F8 可从游戏主页进入夺金并切到势力频道。").pack(anchor="w")
             return
+        if mode == "mainline":
+            ttk.Label(tab, text="在主线地图或上阵页按 F8。首领战前按攻略布阵，普通关先用现有阵容。",
+                      wraplength=440).pack(anchor="w")
+            self.guide_url = ""
+            self.guide_button = ttk.Button(tab, text="打开攻略", state="disabled",
+                                           command=lambda: webbrowser.open(self.guide_url))
+            self.guide_button.pack(anchor="w", pady=(6, 0))
+            return
         values = self.settings[mode]
         self.inputs[mode] = inputs = {}
         options = FIELDS[mode]
@@ -173,7 +182,7 @@ class App:
 
     def values(self):
         mode = self.mode
-        if mode == "rally":
+        if mode in {"rally", "mainline"}:
             return {}
         widgets = self.inputs[mode]
         values = {}
@@ -274,7 +283,7 @@ class App:
 
     def new_round(self):
         current = self.coordinator.current
-        if not current or current.status().running or self.mode == "rally":
+        if not current or current.status().running or self.mode in {"rally", "mainline"}:
             return
         prompt = ("清空围猎本轮全部记录，包括累计消耗和待确认扣费？清空后保持暂停。"
                   if self.mode == "hunt" else "开始新一轮并重置本功能的本轮计数？")
@@ -357,9 +366,13 @@ class App:
         ready = current is not None and not current.gate.disconnected and current.thread.is_alive()
         if ready and self.mode == "hunt" and current.runtime.resetting:
             ready = False
+        if ready and self.mode == "mainline" and not status.running:
+            self.monitor.reopen_gate.set(False)
         self.start_button.configure(state="normal" if ready and not status.running else "disabled")
-        self.new_button.configure(state="normal" if ready and not status.running and self.mode != "rally"
-                                  else "disabled")
+        self.new_button.configure(state="normal" if ready and not status.running
+                                  and self.mode not in {"rally", "mainline"} else "disabled")
+        self.guide_url = status.guide_url if self.mode == "mainline" else ""
+        self.guide_button.configure(state="normal" if self.guide_url else "disabled")
         if status.frame is not self.frame:
             self.frame = status.frame
             if self.frame is None:

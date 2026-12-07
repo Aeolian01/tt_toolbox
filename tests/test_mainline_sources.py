@@ -1,0 +1,297 @@
+# SPDX-License-Identifier: GPL-3.0-only
+from dataclasses import replace
+from pathlib import Path
+import json
+from tempfile import TemporaryDirectory
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+import cv2
+import numpy as np
+
+from toolbox.mainline import Runtime
+from toolbox.mainline_formation import FormationError, Portraits
+from toolbox.mainline_guides import (Guide, LANE_GUIDE, TATADEX, fetch_chapter, reviewed_chapter,
+                                   source_board, source_label)
+from toolbox.mainline_lanes import BEATS, enemy_lanes, family_roles, recommend
+from toolbox.mainline_tatadex import TeamParser, boss_guides
+from toolbox.mainline_vision import Scene
+
+
+ASSETS = Path(__file__).with_name("assets")
+LANES = (("Lightning",) * 3, ("Rock", "Grass", "Rock"), ("Grass",) * 3,
+         ("Grass", "Grass", "Fire"), ("Fire",) * 3)
+
+
+def grid(count=15):
+    return list(family_roles())[:count] + [None] * (25 - count)
+
+
+def chapter_guide(stage, cells):
+    return Guide(30, (stage,), f"stage-30-{stage}", "", source_board(cells))
+
+
+def tatadex_team(stage, cells):
+    slots = ['<li class="fcell-e"></li>' if cell is None else
+             f'<li class="fcell"><img src="/tatari/{cell}.webp?v=4"></li>' for cell in cells]
+    return (f'<div role="img" aria-label="Team for stage 30-{stage}, top row faces the enemy: units">'
+            '<ul class="grid grid-cols-5">' + "".join(slots) + '</ul></div>')
+
+
+def critter_article(stage, cells):
+    board = "".join(f'<div class="cell occupied"><img src="/sprites/{unit}.png" '
+                    f'alt="Unit · T1 · row {i // 5 + 1}, column {i % 5 + 1}"></div>'
+                    if unit else '<div class="cell"></div>' for i, unit in enumerate(cells))
+    return (f'<article class="stage" id="stage-30-{stage}" data-chapter="30" '
+            f'data-stages="{stage}">{board}</article>').encode()
+
+
+class SourceTests(unittest.TestCase):
+    @patch("toolbox.mainline_guides.fetch")
+    def test_chapter_preserves_each_source_and_prefers_new_valid_live_data(self, fetch):
+        cells = grid(14)
+        reviewed = json.dumps([dict(selected_for_website=True, website_stage_numbers=[51], deployed_count=14,
+                                    board=[cells[i:i + 5] for i in range(0, 25, 5)])]).encode()
+        page = critter_article(53, grid())
+        updated_page = critter_article(53, grid(14))
+        offline = OSError("offline")
+        fetch.side_effect = (reviewed, page, offline, offline, offline, updated_page, b"[]", b"<html></html>")
+        with TemporaryDirectory() as directory:
+            cache_dir = Path(directory)
+            fresh = fetch_chapter(30, cache_dir=cache_dir)
+            self.assertTrue(all(not guide.cached for guide in fresh))
+            self.assertEqual({(g.stages, len(g.units)) for g in fresh}, {((51,), 14), ((53,), 15)})
+            saved = fetch_chapter(30, cache_dir=cache_dir)
+            self.assertEqual(saved, tuple(replace(guide, cached=True) for guide in fresh))
+            mixed = fetch_chapter(30, cache_dir=cache_dir)
+            self.assertEqual({(g.stages, len(g.units), g.cached) for g in mixed},
+                             {((51,), 14, True), ((53,), 14, False)})
+            self.assertEqual(fetch_chapter(30, cache_dir=cache_dir),
+                             tuple(replace(guide, cached=True) for guide in mixed))
+
+    @patch("toolbox.mainline_tatadex.fetch")
+    def test_tatadex_cache_is_reused_only_for_the_requested_boss(self, fetch):
+        fetch.side_effect = (tatadex_team(60, grid()).encode(), OSError("offline"), OSError("offline"))
+        with TemporaryDirectory() as directory:
+            cache_dir = Path(directory)
+            online, = boss_guides(30, 60, cache_dir=cache_dir)
+            offline, = boss_guides(30, 60, cache_dir=cache_dir)
+            self.assertEqual(offline, replace(online, cached=True))
+            with self.assertRaises(OSError):
+                boss_guides(30, 70, cache_dir=cache_dir)
+
+    def test_portrait_cache_is_read_after_restart_without_network(self):
+        frame = np.random.default_rng(13).integers(0, 256, (96, 96, 4), dtype=np.uint8)
+        frame[:, :, 3] = 255
+        ok, png = cv2.imencode(".png", frame)
+        self.assertTrue(ok)
+        with TemporaryDirectory() as directory:
+            cache_dir = Path(directory)
+            with patch.object(Portraits, "download", return_value=png.tobytes()) as download:
+                Portraits(cache_dir).load(("bubbit",))
+                download.assert_called_once_with("bubbit")
+            restarted = Portraits(cache_dir)
+            with patch.object(Portraits, "download", side_effect=OSError("offline")) as download:
+                restarted.load(("bubbit", "absent"), cached_only=True)
+                download.assert_not_called()
+            self.assertIsNotNone(restarted.references["bubbit"][1])
+            self.assertNotIn("absent", restarted.references)
+
+    def test_only_verified_public_json_stage_assignments_are_used(self):
+        cells = grid(14)
+        cells[0] = "charflutter:glitter"
+        rows = [cells[i:i + 5] for i in range(0, 25, 5)]
+        record = dict(selected_for_website=True, website_stage_numbers=[51, 52, 53, 54],
+                      stage_number=55, deployed_count=14, board=rows)
+        invalid = [dict(record, **change) for change in (
+            {"selected_for_website": False}, {"needs_review": True}, {"website_stage_numbers": []},
+            {"deployed_count": 15}, {"board": rows[:4]}, {"board": [["unknown"] * 5] + rows[1:]})]
+        duplicate = grid(14)
+        duplicate[1] = "charflutter-glitter"  # Already represented by Ashlarva in slot zero.
+        self.assertIsNone(source_board(duplicate))
+        primary, alt = reviewed_chapter(30, [record, *invalid, dict(record, alternative=True)])
+        self.assertEqual(primary.stages, (51, 52, 53, 54))
+        self.assertEqual(len(primary.units), 14)
+        self.assertEqual(primary.key, tuple(grid(14)))
+        self.assertEqual(primary.board[0].form, "T3 · Glitter")
+        self.assertTrue(primary.url.endswith("#stage-30-51"))
+        self.assertTrue(alt.url.endswith("#stage-30-51-alt"))
+
+    @patch("toolbox.mainline_guides.fetch", side_effect=[b'[{"stage_number": 5}]', b'<html></html>'])
+    def test_legacy_json_uses_published_chapter_page(self, fetch):
+        self.assertEqual(fetch_chapter(47), ())
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(fetch.call_args.args[0], "/chapter/47/")
+
+    @patch("toolbox.mainline_guides.fetch")
+    def test_mixed_chapter_keeps_primary_and_html_only_boss_alternative(self, fetch):
+        cells = grid(14)
+        record = dict(selected_for_website=True, website_stage_numbers=[40], deployed_count=14,
+                      board=[cells[i:i + 5] for i in range(0, 25, 5)])
+        html_cells = "".join(f'<div class="cell occupied"><img src="/sprites/{u}.png" '
+                             f'alt="Unit · T1 · row {i // 5 + 1}, column {i % 5 + 1}"></div>'
+                             if u else '<div class="cell"></div>' for i, u in enumerate(grid(15)))
+        def article(anchor):
+            return (f'<article class="stage" id="{anchor}" data-chapter="31" '
+                    f'data-stages="40">{html_cells}</article>')
+        data = json.dumps([record]).encode()
+        page = (article("stage-31-40") + article("stage-31-40-alt")).encode()
+        fetch.side_effect = [data, page, data, OSError("offline")]
+        guides = fetch_chapter(31)
+        self.assertEqual([(g.anchor, len(g.units)) for g in guides],
+                         [("stage-31-40", 14), ("stage-31-40-alt", 15)])
+        self.assertEqual(fetch_chapter(31)[0].key, guides[0].key)
+
+    def test_tatadex_requires_same_stage_and_known_shapes_on_all_25_squares(self):
+        parser = TeamParser(30, 50)
+        cells = grid()
+        damaged = tatadex_team(50, cells).replace('/tatari/ashlarva.webp', '/unknown.webp', 1)
+        parser.feed(tatadex_team(40, cells) + tatadex_team(50, grid(13)) +
+                    tatadex_team(50, cells[:-1]) + damaged + tatadex_team(50, grid(14)) +
+                    tatadex_team(50, cells))
+        parser.close()
+        self.assertEqual([len(g.units) for g in parser.guides], [14, 15])
+        self.assertEqual(parser.guides[-1].key, tuple(cells))
+        self.assertEqual(parser.guides[-1].url, TATADEX + "/en/campaign/30-50")
+
+    def test_all_five_lanes_required_and_board_icons_excluded(self):
+        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        self.assertEqual(enemy_lanes(frame), LANES)
+        frame[:, 275:300] = 255
+        self.assertIsNone(enemy_lanes(frame))
+        self.assertIsNone(enemy_lanes(np.zeros_like(frame)))
+
+    def test_recommend_matches_elements_roles_and_verified_families(self):
+        roles = family_roles()
+        lanes = tuple((element,) for element in BEATS)
+        guide = recommend(30, 53, lanes, roles)
+        self.assertEqual(guide.stages, (53,))
+        self.assertEqual(guide.url, LANE_GUIDE)
+        self.assertIn("通用推荐", source_label(guide.url))
+        self.assertEqual(len(set(u.family for u in guide.units)), 15)
+        for lane, (enemy,) in enumerate(lanes):
+            front = roles[guide.board[5 + lane].family]
+            damage = roles[guide.board[15 + lane].family]
+            self.assertIn(front[1], {"Tank", "Guardian"})
+            self.assertEqual(damage[1], "DPS")
+            self.assertEqual((BEATS[front[0]], BEATS[damage[0]]), (enemy, enemy))
+        self.assertEqual(roles[guide.board[12].family][1], "Healer")
+        roster = {u.family for u in guide.units} - {guide.board[14].family}
+        short = recommend(30, 53, lanes, roster)
+        self.assertEqual({u.family for u in short.units}, roster)
+        self.assertEqual(recommend(30, 53, lanes, sorted(roster)).key, short.key)
+        self.assertIsNone(recommend(30, 53, lanes, {u for u in roles if roles[u][1] == "DPS"}))
+
+
+class GuideRoutingTests(unittest.TestCase):
+    def setUp(self):
+        self.worker = Runtime(Mock())
+        self.worker.begin()
+        self.worker.portraits.load = Mock()
+        self.worker.send = Mock(return_value=True)
+        self.frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        self.scene = Scene("formation", (30, 50), (339, 914), True, 15, boss=True)
+
+    def observe(self, scene):
+        for _ in range(2):
+            self.worker.step(self.worker.epoch, self.frame, scene, time.monotonic())
+
+    @patch("toolbox.mainline.boss_guides")
+    @patch("toolbox.mainline.Editor")
+    def test_boss_uses_guide_before_first_fight_then_tries_distinct_secondary_and_stops(self, edit, fetch_boss):
+        primary = chapter_guide(50, grid())
+        duplicate = replace(primary, source_url=TATADEX + "/en/campaign/30-50")
+        swapped = list(duplicate.board)
+        swapped[0], swapped[1] = swapped[1], swapped[0]
+        alternate = replace(duplicate, board=tuple(swapped))
+        fetch_boss.return_value = (duplicate, alternate)
+        self.worker.chapter_cache[30] = (primary,)
+        editor = edit.return_value
+        editor.scan.side_effect = lambda sprites: set(sprites.values())
+        editor.io.read.return_value = self.frame, self.scene
+        editor.apply.return_value = lambda frame: True
+
+        def retry():
+            self.observe(Scene("battle", self.scene.stage))
+            self.observe(Scene("defeat", point=(173, 857)))
+            self.observe(self.scene)
+
+        self.observe(self.scene)
+        fetch_boss.assert_not_called()
+        self.assertEqual(self.worker.session.stage, self.scene.stage)
+        self.assertEqual(editor.apply.call_args.args[0], primary)
+        self.assertEqual(self.worker.session.attempt_keys(), {primary.key})
+        retry()
+        fetch_boss.assert_called_once_with(30, 50, cache_dir=None)
+        self.assertEqual(editor.apply.call_args.args[0], alternate)
+        self.assertEqual(self.worker.session.attempt_keys(), {primary.key, alternate.key})
+        retry()
+        self.assertEqual(self.worker.status.guide_url, alternate.url)
+        self.assertIn("已尝试两套", self.worker.status.message)
+        self.assertEqual(self.worker.send.call_count, 4)
+        self.assertEqual(editor.scan.call_count, 2)
+        self.assertFalse(self.worker.enabled.is_set())
+
+    @patch("toolbox.mainline.boss_guides")
+    def test_ordinary_sources_evaluated_in_order(self, boss):
+        exact = chapter_guide(53, grid(14))
+        near = chapter_guide(55, grid())
+        scene = replace(self.scene, stage=(30, 53), boss=False)
+        generic = recommend(30, 53, LANES, family_roles())
+        self.worker.lane_guide = Mock(return_value=generic)
+        order = self.worker.guide_candidates(self.worker.epoch, Mock(), self.frame, scene, (near, exact), set())
+        self.assertEqual(next(order), exact)
+        self.worker.lane_guide.assert_not_called()
+        self.assertEqual(list(order), [generic, near])
+        self.worker.lane_guide.return_value = None
+        self.assertEqual(list(self.worker.guide_candidates(
+            self.worker.epoch, Mock(), self.frame, scene, (near, exact), {exact.key})), [near])
+        boss.assert_not_called()
+
+    @patch("toolbox.mainline.Editor")
+    def test_changed_lane_after_preflight_preserves_board(self, edit):
+        scene = replace(self.scene, stage=(30, 53), boss=False)
+        self.worker.set_stage(scene.stage)
+        self.worker.chapter_cache[30] = ()
+        generic = recommend(30, 53, LANES, family_roles())
+        self.worker.lane_guide = Mock(return_value=generic)
+        editor = edit.return_value
+        editor.scan.return_value = {u.family for u in generic.units}
+        editor.io.read.return_value = np.zeros_like(self.frame), scene
+        with self.assertRaisesRegex(FormationError, "五路预览已变化"):
+            self.worker.fight_with_guide(self.worker.epoch, self.frame, scene)
+        editor.apply.assert_not_called()
+        self.worker.send.assert_not_called()
+
+    @patch("toolbox.mainline.boss_guides", return_value=())
+    @patch("toolbox.mainline.Editor")
+    def test_boss_without_same_stage_guide_pauses_before_board_input(self, edit, fetch_boss):
+        scene = replace(self.scene, stage=(30, 55))
+        self.worker.chapter_cache[30] = (chapter_guide(56, grid()),)
+        self.observe(scene)
+        fetch_boss.assert_called_once_with(30, 55, cache_dir=None)
+        edit.return_value.apply.assert_not_called()
+        self.worker.send.assert_not_called()
+        self.assertFalse(self.worker.enabled.is_set())
+
+    @patch("toolbox.mainline_formation.Portraits.download", side_effect=AssertionError("unexpected network"))
+    @patch("toolbox.mainline_guides.fetch")
+    @patch("toolbox.mainline.Editor")
+    def test_cached_boss_guide_can_arrange_and_start_after_restarting(self, edit, fetch, download):
+        with TemporaryDirectory() as directory:
+            cache_dir = Path(directory)
+            fetch.side_effect = (b"[]", critter_article(50, grid()), OSError("offline"), OSError("offline"))
+            original, = fetch_chapter(30, cache_dir=cache_dir)
+            self.worker.cache_dir = cache_dir
+            editor = edit.return_value
+            editor.scan.return_value = {u.family for u in original.units}
+            editor.io.read.return_value = self.frame, self.scene
+            editor.apply.return_value = lambda frame: True
+            self.observe(self.scene)
+        self.worker.portraits.load.assert_called_once_with(original.matching_sprites, cached_only=True)
+        editor.apply.assert_called_once_with(replace(original, cached=True), original.matching_sprites)
+        download.assert_not_called()
+        self.worker.send.assert_called_once()
+        self.assertTrue(self.worker.status.guide_cached)
+        self.assertEqual(self.worker.status.guide_url, original.url)

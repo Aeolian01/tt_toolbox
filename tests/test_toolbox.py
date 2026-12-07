@@ -258,7 +258,7 @@ class Switching(unittest.TestCase):
     @patch("threading.Thread.start")
     def test_recovered_modes_start_from_desktop_without_a_previous_game_frame(self, start_thread):
         with TemporaryDirectory() as data:
-            for mode in ("fish", "ruins", "rally", "hunt"):
+            for mode in ("fish", "ruins", "rally", "hunt", "mainline"):
                 with self.subTest(mode=mode):
                     worker = ModeRuntime(mode, self.device, False, DEFAULTS.get(mode, {}), SavedRuns(),
                                          Path(data), after_restart=True)
@@ -271,6 +271,8 @@ class Switching(unittest.TestCase):
                         self.assertTrue(runtime.recovery_allowed())
                     elif mode == "rally":
                         self.assertTrue(runtime.live())
+                    elif mode == "mainline":
+                        self.assertTrue(runtime.live(runtime.epoch))
                     else:
                         self.assertIs(runtime.command.get_nowait()[0], runtime.request)
                     game = runtime.game
@@ -287,6 +289,17 @@ class Switching(unittest.TestCase):
                     self.assertTrue(game.device.launch_game.call_args.args[0]())
                     game.update("home", 32, allowed, exited)
                     game.device.launch_game.assert_called_once()
+
+    @patch("threading.Thread.start")
+    def test_mainline_recovery_intent_survives_transport_revocation_until_f9(self, start_thread):
+        with TemporaryDirectory() as data:
+            device = replace(self.device, gate=InputGate())
+            worker = ModeRuntime("mainline", device, False, {}, SavedRuns(), Path(data), after_restart=True)
+            device.gate.disconnect()
+            self.assertFalse(worker.gate.enabled)
+            self.assertTrue(worker.can_recover())
+            worker.pause()
+            self.assertFalse(worker.can_recover())
 
 
 class ConnectionTests(unittest.TestCase):

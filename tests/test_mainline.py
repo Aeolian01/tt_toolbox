@@ -1,0 +1,598 @@
+# SPDX-License-Identifier: GPL-3.0-only
+from dataclasses import replace
+from itertools import cycle, product
+from pathlib import Path
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+import cv2
+import numpy as np
+
+from toolbox.android import AdbUnavailable, InputGate, PACKAGE
+from toolbox.mainline import BoardInput, Cancelled, Runtime, Session, UNLOCK_SECONDS
+from toolbox.mainline_formation import Card, Editor, FormationError, Portraits, RIGHT, board_patch
+from toolbox.mainline_guides import Guide, Unit, candidates, parse_chapter
+from toolbox.mainline_vision import BOARD_POINTS, Detector, Scene, SIZE
+
+
+ASSETS = Path(__file__).with_name("assets")
+PREP = Scene("formation", (30, 15), (339, 914), True, 15)
+FIGHT = Scene("battle", (30, 15))
+DEFEAT = Scene("defeat", point=(173, 857))
+SHORT_LINEUP = Scene("confirm-short", point=(318, 541))
+
+
+def lineup(stages=(15,), *, name="current", offset=0, count=15):
+    units = tuple(Unit(f"unit-{n + offset}", f"塔塔 {n + offset}", "T3") for n in range(count))
+    return Guide(30, stages, f"stage-30-{name}", "2026-11-28", units + (None,) * (25 - count))
+
+
+class GuideTests(unittest.TestCase):
+    def test_normal_evolution_and_glitter_share_one_family(self):
+        buddi = Unit("buddi", "盆盆葵", "T1")
+        solaflora = Unit("solaflora-glitter", "冲浪葵", "T3 · Glitter")
+        heliabloom = Unit("heliabloom", "逐日金葵", "T4")
+        self.assertEqual({unit.family for unit in (buddi, solaflora, heliabloom)}, {"buddi"})
+        guide = lineup()
+        first = replace(guide, board=(buddi,) + guide.board[1:])
+        second = replace(guide, board=(heliabloom,) + guide.board[1:])
+        self.assertEqual(first.key, second.key)
+        self.assertEqual(first.matching_sprites["solaflora-glitter"], "buddi")
+        self.assertEqual(list(candidates((first, second), 15)), [first])
+
+    def test_parses_explicit_placements_for_fourteen_or_fifteen_units(self):
+        def article(count):
+            cells = "".join(
+                f'<div class="cell occupied"><img src="/sprites/unit-{i}.png" '
+                f'alt="Unit {i} · T3 · row {i // 5 + 1}, column {i % 5 + 1}"></div>'
+                for i in range(count)
+            ) + '<div class="cell"></div>' * (25 - count)
+            return ('<article class="stage" id="stage-30-15" data-chapter="30" '
+                    f'data-stages="15,16,19">{cells}</article>')
+
+        for count in (14, 15):
+            (guide,) = parse_chapter(30, article(count))
+            self.assertEqual(guide.stages, (15, 16, 19))
+            self.assertEqual(len(guide.units), count)
+            self.assertIsNone(guide.board[count])
+            self.assertTrue(guide.url.endswith("#stage-30-15"))
+        self.assertEqual(parse_chapter(30, article(13)), ())
+        html = article(15)
+        for damaged in (html.replace("column 1", "column 2", 1), html.replace("unit-1.png", "unit-0.png"),
+                        html.replace('data-stages="15,16,19"', 'data-stages=""'),
+                        html.replace("<img", "<span", 1)):
+            self.assertEqual(parse_chapter(30, damaged), ())
+        duplicate_family = html.replace("unit-0.png", "solaflora.png").replace("unit-1.png", "heliabloom.png")
+        self.assertEqual(parse_chapter(30, duplicate_family), ())
+
+    def test_exact_then_nearest_same_type_skips_tried_and_duplicate_boards(self):
+        exact = lineup((15, 16), name="15")
+        near = lineup((12, 13, 14), name="12", offset=15)
+        dup = replace(near, anchor="stage-30-14")
+        too_far = lineup((21,), name="21", offset=30)
+        boss = lineup((10, 20), name="20", offset=45)
+        self.assertEqual(list(candidates((boss, near, too_far, exact, dup), 15)), [exact, near])
+        self.assertEqual(list(candidates((boss, exact, near), 15, {exact.key})), [near])
+        self.assertEqual(list(candidates((boss, near), 20)), [boss])
+
+    def test_explicit_fourteen_unit_guide_ranks_before_nearby_full_guide(self):
+        direct = lineup((51, 52, 53, 54), name="51", count=14)
+        nearby = lineup((55, 56, 57, 58, 59), name="55", offset=15)
+        self.assertEqual(list(candidates((nearby, direct), 53)), [direct, nearby])
+        full = replace(nearby, stages=(53,))
+        self.assertEqual(list(candidates((direct, full), 53)), [full, direct])
+
+
+class ReplayTests(unittest.TestCase):
+    def setUp(self):
+        self.gate = InputGate()
+        self.gate.set(True)
+        self.device = Mock(gate=self.gate)
+        self.session = Session()
+        self.worker = Runtime(self.device, session=self.session)
+        self.worker.size = (1080, 2400)
+        self.worker.send = Mock(return_value=True)
+        self.worker.begin()
+        self.frame = np.zeros((960, 432, 3), np.uint8)
+
+    def observe(self, scene):
+        for _ in range(2):
+            self.worker.step(self.worker.epoch, self.frame, scene, time.monotonic())
+
+    @patch("toolbox.mainline.fetch_chapter")
+    def test_original_lineup_then_native_win_advances_to_boss(self, fetch):
+        self.observe(PREP)
+        self.worker.send.assert_called_once()
+        self.observe(FIGHT)
+        self.observe(Scene("map"))
+        self.observe(Scene("battle", (30, 19)))
+        self.observe(Scene("map", point=(214, 868)))
+        boss = replace(PREP, stage=(30, 20), boss=True)
+        with patch.object(self.worker, "fight_with_guide") as arrange:
+            self.observe(boss)
+        arrange.assert_called_once_with(self.worker.epoch, self.frame, boss)
+        self.assertEqual(self.worker.send.call_count, 2)
+        fetch.assert_not_called()
+
+    def test_map_that_closes_by_itself_still_advances_to_next_stage(self):
+        self.session.stage = (30, 20)
+        self.worker.transition = "victory"
+        self.worker.send.side_effect = (False, True)
+        self.observe(Scene("map", point=(214, 868)))
+        self.assertTrue(self.worker.enabled.is_set())
+        self.assertEqual(self.worker.transition, "map")
+        self.observe(replace(PREP, stage=(30, 21)))
+        self.assertEqual(self.session.stage, (30, 21))
+        self.assertEqual(self.worker.transition, "fight")
+
+    def test_fresh_start_opens_boss_formation_from_chapter_map(self):
+        chapter_map = Scene("map", point=(214, 868))
+        self.observe(chapter_map)
+        self.worker.send.assert_called_once()
+        _, point, check = self.worker.send.call_args.args
+        self.assertEqual(point, chapter_map.point)
+        self.assertTrue(check(self.frame, chapter_map))
+        self.assertFalse(check(self.frame, Scene("map")))
+        self.assertIsNone(self.session.stage)
+
+        boss = replace(PREP, stage=(30, 60), boss=True)
+        with patch.object(self.worker, "fight_with_guide") as arrange:
+            self.observe(boss)
+        arrange.assert_called_once_with(self.worker.epoch, self.frame, boss)
+        self.worker.send.assert_called_once()
+
+    def test_fresh_start_waits_for_a_verified_map_entry(self):
+        self.observe(Scene("map"))
+        self.worker.send.assert_not_called()
+        self.assertFalse(self.worker.enabled.is_set())
+
+    def test_recovery_opens_home_map_and_preserves_failed_stage_and_attempts(self):
+        self.session.stage = self.session.failed = PREP.stage
+        self.session.tried = {PREP.stage: {lineup().key}}
+        self.worker.pending_guide = lineup(offset=15).key
+        self.worker.transition = "confirm-short"
+        self.worker.game_exited(time.monotonic())
+        self.assertIsNone(self.worker.pending_guide)
+
+        self.observe(Scene("home", point=(44, 921)))
+        self.assertEqual(self.worker.transition, "home")
+        self.observe(Scene("map", point=(214, 868)))
+        self.assertEqual(self.worker.transition, "map")
+        with patch.object(self.worker, "fight_with_guide") as arrange:
+            self.observe(PREP)
+        arrange.assert_called_once_with(self.worker.epoch, self.frame, PREP)
+        self.assertEqual(self.worker.send.call_count, 2)
+        self.assertEqual(self.session.failed, PREP.stage)
+        self.assertEqual(self.session.attempt_keys(), {lineup().key})
+        self.assertIsNone(self.worker.resume_until)
+
+    def test_only_a_confirmed_game_exit_reopens_the_launcher(self):
+        self.device.launcher_package = "launcher"
+        self.device.game_running.return_value = False
+        self.device.launch_game.return_value = True
+        epoch = self.worker.epoch
+        self.device.focused_app.return_value = PACKAGE
+        self.worker.advance(epoch, self.frame, FIGHT, 10)
+        self.device.focused_app.return_value = "launcher"
+        self.worker.advance(epoch, self.frame, Scene(), 11)
+        self.device.launch_game.assert_not_called()
+        self.worker.advance(epoch, self.frame, Scene(), 13)
+        self.device.launch_game.assert_called_once()
+        self.assertIsNotNone(self.worker.resume_until)
+        self.worker.pause()
+        self.assertTrue(self.device.launch_game.call_args.args[0]())
+        self.worker.advance(epoch, self.frame, Scene(), 29)
+        self.device.launch_game.assert_called_once()
+
+    def test_recovery_rejects_an_older_stage(self):
+        self.session.stage = (30, 16)
+        self.worker.game_exited(time.monotonic())
+        self.observe(PREP)
+        self.worker.send.assert_not_called()
+        self.assertFalse(self.worker.enabled.is_set())
+
+    def test_transport_failure_preserves_an_armed_task_for_the_coordinator(self):
+        self.device.dimensions.side_effect = AdbUnavailable("offline")
+        with patch.object(self.worker.stop, "wait", side_effect=lambda _: self.worker.stop.set()):
+            self.worker.run()
+        self.assertTrue(self.worker.enabled.is_set())
+        self.assertIn("正在重连", self.worker.status.message)
+
+    def test_exit_during_opening_click_keeps_recovery_armed(self):
+        self.worker.send.return_value = False
+        self.device.foreground.return_value = False
+        self.observe(PREP)
+        self.assertTrue(self.worker.enabled.is_set())
+
+    def test_exit_during_formation_edit_keeps_recovery_armed(self):
+        self.device.foreground.return_value = False
+        self.worker.game.last_focus = time.monotonic() - 30
+        with patch.object(self.worker, "capture", return_value=(self.frame, PREP)), \
+                patch.object(self.worker, "advance", side_effect=FormationError("换阵画面已变化")), \
+                patch.object(self.worker.stop, "wait", side_effect=lambda _: self.worker.stop.set()):
+            self.worker.monitor()
+        self.assertTrue(self.worker.enabled.is_set())
+        self.assertTrue(self.worker.game.interrupted)
+
+    def test_map_retry_can_open_the_same_stage(self):
+        self.session.stage = (30, 75)
+        retry = Scene("map", point=(215, 868), map_retry=True)
+        self.observe(retry)
+        self.assertEqual(self.worker.transition, "map-retry")
+        check = self.worker.send.call_args.args[2]
+        self.assertTrue(check(self.frame, retry))
+        self.assertFalse(check(self.frame, replace(retry, map_retry=False)))
+
+        self.observe(replace(PREP, stage=self.session.stage))
+        self.assertTrue(self.worker.enabled.is_set())
+        self.assertEqual(self.worker.transition, "fight")
+
+    def test_defeat_can_return_to_formation_through_map_retry(self):
+        self.session.stage = (30, 75)
+        self.observe(DEFEAT)
+        self.observe(Scene("map"))
+        self.assertEqual(self.worker.transition, "defeat")
+        self.worker.send.assert_called_once()
+        self.observe(Scene("map", point=(215, 868), map_retry=True))
+        self.assertEqual(self.worker.transition, "map-retry")
+        self.assertEqual(self.worker.send.call_count, 2)
+        prep = replace(PREP, stage=self.session.stage)
+        with patch.object(self.worker, "fight_with_guide") as arrange:
+            self.observe(prep)
+        arrange.assert_called_once_with(self.worker.epoch, self.frame, prep)
+        self.assertEqual(self.session.failed, (30, 75))
+
+    def test_unlocks_once_waits_for_reward_and_returns_to_mainline(self):
+        self.session.stage = (30, 20)
+        unlock = Scene("unlock", point=(331, 648))
+        reward = Scene("milestone", point=(215, 931))
+        self.observe(unlock)
+        self.worker.send.assert_called_once()
+        check = self.worker.send.call_args.args[2]
+        self.assertFalse(check(self.frame, reward))
+        self.assertTrue(check(self.frame, unlock))
+
+        epoch = self.worker.epoch
+        start = self.worker.deadline - UNLOCK_SECONDS
+        for seconds, scene in ((.3, unlock), (.6, reward), (1.1, reward), (2, Scene()),
+                               (6, Scene()), (7, reward)):
+            self.worker.step(epoch, self.frame, scene, start + seconds)
+        self.worker.send.assert_called_once()
+        self.worker.step(epoch, self.frame, reward, start + 8)
+        self.assertEqual(self.worker.send.call_count, 2)
+        self.assertEqual(self.worker.send.call_args.args[1], reward.point)
+
+        self.observe(replace(PREP, stage=(30, 21)))
+        self.assertEqual(self.session.stage, (30, 21))
+        self.assertEqual(self.worker.transition, "fight")
+        self.assertEqual(self.worker.send.call_count, 3)
+        self.assertFalse(self.session.tried)
+
+    @patch("toolbox.mainline.Editor")
+    @patch("toolbox.mainline.fetch_chapter")
+    def test_defeat_checks_roster_then_tries_adjacent_guide(self, fetch, editor):
+        exact = lineup()
+        other = lineup((14,), name="14", offset=15)
+        fetch.return_value = (exact, other)
+        self.worker.portraits.load = Mock()
+        edit = editor.return_value
+        edit.scan.side_effect = [set(), {unit.sprite for unit in other.units}]
+        edit.apply.return_value = Mock(return_value=True)
+        edit.io.read.return_value = self.frame, PREP
+        self.observe(PREP)
+        self.observe(FIGHT)
+        self.observe(DEFEAT)
+        fetch.assert_not_called()
+        self.observe(PREP)
+        fetch.assert_called_once_with(30, cache_dir=None)
+        edit.apply.assert_called_once_with(other, other.matching_sprites)
+        self.assertEqual(self.session.tried, {(30, 15): {other.key}})
+        self.assertEqual(self.worker.status.guide_url, other.url)
+        check = self.worker.send.call_args.args[2]
+        self.assertFalse(check(self.frame, replace(PREP, full=False, count=14)))
+        self.assertTrue(check(self.frame, PREP))
+
+    @patch("toolbox.mainline.Editor")
+    @patch("toolbox.mainline.fetch_chapter")
+    def test_defeat_switches_to_fourteen_at_current_stage_then_reuses_it(self, fetch, editor):
+        direct = lineup((51, 52, 53, 54), name="51", count=14)
+        fetch.return_value = (lineup((55,), name="55", offset=15), direct)
+        initial = replace(PREP, stage=(30, 53))
+        placed = replace(initial, count=14, full=False)
+        edit = editor.return_value
+        edit.scan.return_value = set(direct.matching_sprites.values())
+        verify = edit.apply.return_value = Mock(return_value=True)
+        edit.io.read.return_value = self.frame, placed
+        self.worker.portraits.load = Mock()
+        self.session.stage = self.session.failed = initial.stage
+        self.observe(initial)
+
+        edit.apply.assert_called_once_with(direct, direct.matching_sprites)
+        self.assertFalse(self.session.tried.get(initial.stage))
+        self.assertEqual(self.worker.status.guide_url, direct.url)
+        check = self.worker.send.call_args.args[2]
+        self.assertTrue(check(self.frame, placed))
+        self.assertFalse(check(self.frame, initial))
+        self.assertFalse(check(self.frame, replace(placed, count=13)))
+        verify.return_value = False
+        self.assertFalse(check(self.frame, placed))
+
+        self.observe(SHORT_LINEUP)
+        self.assertEqual(self.session.tried, {initial.stage: {direct.key}})
+        confirm = self.worker.send.call_args.args[2]
+        self.assertTrue(confirm(self.frame, SHORT_LINEUP))
+        self.assertFalse(confirm(self.frame, Scene()))
+        self.observe(SHORT_LINEUP)
+        self.assertEqual(self.worker.send.call_count, 2)
+        self.observe(Scene("battle", initial.stage))
+        self.observe(replace(placed, stage=(30, 54)))
+        self.assertEqual(self.session.stage, (30, 54))
+        self.assertEqual(self.worker.send.call_count, 3)
+        fetch.assert_called_once_with(30, cache_dir=None)
+
+    def test_existing_short_lineup_prompt_requires_a_fresh_start(self):
+        self.observe(SHORT_LINEUP)
+        self.worker.send.assert_not_called()
+        self.assertFalse(self.worker.enabled.is_set())
+
+    @patch("toolbox.mainline.Editor")
+    @patch("toolbox.mainline.fetch_chapter", return_value=())
+    def test_two_distinct_retries_pause_before_any_more_inputs(self, fetch, editor):
+        self.session.stage = self.session.failed = PREP.stage
+        self.session.tried[PREP.stage] = {lineup().key, lineup(offset=15).key}
+        self.observe(PREP)
+        self.assertFalse(self.worker.enabled.is_set())
+        self.assertIn("已尝试两套", self.worker.status.message)
+        fetch.assert_not_called()
+        editor.assert_not_called()
+        self.worker.send.assert_not_called()
+
+    @patch("toolbox.mainline.Editor")
+    @patch("toolbox.mainline.fetch_chapter")
+    def test_no_verified_lineup_preserves_board_and_lists_missing_units(self, fetch, editor):
+        fetch.return_value = (lineup(),)
+        self.session.stage = self.session.failed = PREP.stage
+        self.worker.portraits.load = Mock()
+        edit = editor.return_value
+        edit.scan.return_value = {unit.sprite for unit in lineup().units[:-1]}
+        self.observe(PREP)
+        self.assertFalse(self.worker.enabled.is_set())
+        self.assertIn("塔塔 14", self.worker.status.message)
+        self.assertEqual(self.worker.status.guide_url, lineup().url)
+        edit.apply.assert_not_called()
+        self.worker.send.assert_not_called()
+
+    @patch("toolbox.mainline.fetch_chapter", side_effect=OSError)
+    def test_unavailable_source_pauses_without_a_board_input(self, fetch):
+        self.session.stage = self.session.failed = PREP.stage
+        self.observe(PREP)
+        self.assertFalse(self.worker.enabled.is_set())
+        self.assertIn("攻略站暂时无法读取", self.worker.status.message)
+        self.worker.send.assert_not_called()
+
+    def test_pause_or_disconnect_during_fresh_drag_guard_prevents_dispatch(self):
+        for paused in (True, False):
+            with self.subTest(paused=paused):
+                gate = InputGate()
+                gate.set(True)
+                runtime = Runtime(Mock(gate=gate))
+                runtime.size = (1080, 2400)
+                runtime.begin()
+                epoch = runtime.epoch
+
+                def capture():
+                    if paused:
+                        runtime.pause()
+                        runtime.begin()
+                    else:
+                        gate.disconnect()
+                    return self.frame, PREP
+
+                runtime.capture = capture
+                runtime.device.swipe.side_effect = lambda start, end, cancelled, guard: guard() and not cancelled()
+                operator = BoardInput(runtime, epoch, PREP.stage)
+                with self.assertRaises(Cancelled):
+                    operator.swipe((120, 700), (220, 420), guard=lambda frame, scene: True)
+                self.assertFalse(runtime.live(epoch))
+
+    def test_bulk_clear_rechecks_the_right_button_and_deployed_count(self):
+        self.worker.detector = Detector(Mock())
+        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        operator = BoardInput(self.worker, self.worker.epoch, PREP.stage)
+        operator.clear(frame, 15)
+        _, point, check, _ = self.worker.send.call_args.args
+        self.assertEqual(point, (401, 548))
+        self.assertTrue(check(frame, PREP))
+        self.assertFalse(check(frame, replace(PREP, full=False, count=14)))
+        self.assertFalse(check(np.zeros_like(frame), PREP))
+
+    def test_missing_or_swapped_cell_cannot_pass_final_board_check(self):
+        complete = self.frame.copy()
+        verified = {}
+        for cell in range(15):
+            board_patch(complete, cell)[:] = 25 + cell * 12
+            verified[cell] = [board_patch(complete, cell).copy()]
+        self.assertTrue(Editor.complete(self.frame, verified, complete, 15))
+        verified[12].insert(0, np.full_like(verified[12][0], 255))
+        self.assertTrue(Editor.complete(self.frame, verified, complete, 15))
+        board_patch(complete, 12)[:] = 0
+        self.assertFalse(Editor.complete(self.frame, verified, complete, 15))
+        board_patch(complete, 12)[:] = 52
+        self.assertFalse(Editor.complete(self.frame, verified, complete, 15))
+
+
+class ScreenTests(unittest.TestCase):
+    def test_uses_both_home_controls_to_recognize_the_battle_entry(self):
+        detector = Detector(Mock())
+        frame = cv2.imread(str(ASSETS / "mainline-home.jpg"))
+        self.assertEqual(detector.read(frame), Scene("home", point=(44, 921)))
+        frame[865:960, 76:184] = 0
+        self.assertEqual(detector.read(frame), Scene())
+
+    def test_distinguishes_boss_formation_from_ordinary_formation(self):
+        detector = Detector(Mock(read=Mock(side_effect=[["30-60"], ["14/15", ""],
+                                                        ["30-15"], ["15/15", ""]])))
+        boss = detector.read(cv2.imread(str(ASSETS / "mainline-boss-formation.jpg")))
+        self.assertEqual(boss, Scene("formation", (30, 60), (339, 914), count=14, boss=True))
+        self.assertEqual(detector.read(cv2.imread(str(ASSETS / "mainline-formation.jpg"))), PREP)
+
+    def test_map_recognizes_the_retry_button(self):
+        detector = Detector(Mock())
+        frame = cv2.imread(str(ASSETS / "mainline-map-retry.jpg"))
+        self.assertEqual(detector.read(frame), Scene("map", point=(215, 868), map_retry=True))
+
+    def test_short_lineup_prompt_confirms_only_one_missing_critter(self):
+        frame = cv2.imread(str(ASSETS / "mainline-short-lineup.jpg"))
+        ocr = Mock(read=Mock(return_value=["还可以上阵 1 只塔塔 是否仍要继续？"]))
+        detector = Detector(ocr)
+        self.assertEqual(detector.read(frame), SHORT_LINEUP)
+        ocr.read.return_value = ["还可以上阵 2 只塔塔 是否仍要继续？"]
+        self.assertEqual(detector.read(frame), Scene())
+
+    def test_mainline_screens_from_mumu_capture(self):
+        detector = Detector(Mock(read=Mock(return_value=["30-15", "15/15"])))
+        for name, kind in (("formation", "formation"), ("battle", "battle"), ("boss", "battle"),
+                           ("map", "map"), ("defeat", "defeat")):
+            with self.subTest(name=name):
+                image = cv2.imread(str(ASSETS / f"mainline-{name}.jpg"))
+                self.assertEqual(image.shape[1::-1], SIZE)
+                self.assertEqual(detector.read(image).kind, kind)
+        self.assertTrue(detector.read(cv2.imread(str(ASSETS / "mainline-formation.jpg"))).full)
+        detector.ocr.read.side_effect = [["30-20"], ["14/15", ""]]
+        partial = detector.read(cv2.imread(str(ASSETS / "mainline-partial.jpg")))
+        self.assertEqual(partial.count, 14)
+        self.assertFalse(partial.full)
+        self.assertEqual(detector.read(np.zeros((960, 432, 3), np.uint8)).kind, "unknown")
+
+    def test_deployed_count_uses_digits_and_rejects_conflicting_reads(self):
+        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        detector = Detector(Mock())
+        detector.ocr.read.side_effect = [["30-15"], ["13/15", ""]]
+        scene = detector.read(frame)
+        self.assertEqual(scene.count, 13)
+        self.assertFalse(scene.full)
+        detector.ocr.read.side_effect = [["30-15"], ["13/15", "15/15"]]
+        scene = detector.read(frame)
+        self.assertIsNone(scene.count)
+        self.assertFalse(scene.full)
+
+    def test_victory_requires_both_title_and_next_stage_control(self):
+        image = np.zeros((960, 432, 3), np.uint8)
+        ocr = Mock()
+        detector = Detector(ocr)
+        ocr.read_lines.return_value = [[("挑战成功", (0, 0, 80, 20))], [("下一关", (80, 60, 50, 20))]]
+        self.assertEqual(detector.victory(image), Scene("victory", point=(156, 865)))
+        ocr.read_lines.return_value[1][0] = ("去升级", (80, 60, 50, 20))
+        self.assertEqual(detector.victory(image), Scene())
+
+    def test_boss_victory_requires_the_right_continue_button(self):
+        frame = cv2.imread(str(ASSETS / "mainline-boss-victory.jpg"))
+        detector = Detector(Mock(read_lines=Mock(return_value=([], []))))
+        self.assertEqual(detector.victory(frame), Scene("victory", point=(339, 906)))
+        frame[879:934, 297:381] = 0
+        self.assertEqual(detector.victory(frame), Scene())
+
+    def test_milestone_distinguishes_unlock_reward_animation_and_close(self):
+        detector = Detector(Mock(read=Mock(return_value=["解 锁 ！", ""])))
+        def screen(name):
+            return cv2.imread(str(ASSETS / f"mainline-{name}.jpg"))
+
+        waiting = screen("milestone")
+        self.assertEqual(detector.read(waiting), Scene("unlock", point=(331, 648)))
+        self.assertEqual(detector.read(screen("milestone-animation")), Scene())
+        self.assertEqual(detector.read(screen("milestone-unlocked")), Scene("milestone", point=(215, 931)))
+        self.assertEqual(detector.read(screen("map-after-milestone")), Scene("map", point=(213, 869)))
+        detector.ocr.read.return_value = ["即将解锁", ""]
+        self.assertEqual(detector.read(waiting), Scene())
+
+
+class FormationTests(unittest.TestCase):
+    def test_scroll_waits_for_the_roster_to_stop(self):
+        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        moving = np.roll(frame, 33, axis=1)
+        io = Mock()
+        editor = Editor(io, Mock())
+        io.read.side_effect = [(moving, PREP), (frame, PREP), (frame, PREP)]
+        self.assertIs(editor.scroll(RIGHT), frame)
+        self.assertEqual(io.read.call_count, 3)
+        io.swipe.assert_called_once()
+
+    def test_close_scores_for_one_family_keep_the_card_but_another_family_is_ambiguous(self):
+        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        portraits = Portraits()
+        sprites = {"solaflora": "buddi", "heliabloom": "buddi", "charflutter": "ashlarva"}
+        portraits.matches = Mock(return_value=[(24, "heliabloom"), (23, "solaflora"), (15, "charflutter")])
+        self.assertEqual(set(portraits.cards(frame, sprites)), {"buddi"})
+        portraits.matches.return_value = [(24, "heliabloom"), (23, "solaflora"), (22, "charflutter")]
+        self.assertEqual(portraits.cards(frame, sprites), {})
+
+    @patch("toolbox.mainline_formation.card_selected", return_value=True)
+    def test_places_the_guide_size_and_checks_each_target(self, selected):
+        for size, wrong_target in product((14, 15), (False, True)):
+            with self.subTest(size=size, wrong_target=wrong_target):
+                selected.side_effect = cycle((False, True, True))
+                grass = (108, 200, 163)
+                frame = np.empty((960, 432, 3), np.uint8)
+                frame[:] = grass
+                count = 15
+                deployed = set(range(10, 25))
+                for cell in deployed:
+                    board_patch(frame, cell)[:] = 60 + cell * 5
+                io = Mock()
+                portraits = Mock()
+                portraits.cards.side_effect = lambda image, sprites, native: {
+                    family: Card(family, (155, 705), False) for family in sprites.values()
+                    if family not in placed}
+                placed = set()
+
+                def read():
+                    return frame.copy(), replace(PREP, count=count, full=count == 15)
+
+                def clear(image, previous_count):
+                    nonlocal count
+                    self.assertEqual(previous_count, 15)
+                    np.testing.assert_array_equal(image, frame)
+                    for cell in deployed:
+                        board_patch(frame, cell)[:] = grass
+                    deployed.clear()
+                    count = 0
+
+                def swipe(start, end, *, guard):
+                    nonlocal count
+                    image, scene = read()
+                    self.assertTrue(guard(image, scene))
+                    if end in BOARD_POINTS:
+                        target = BOARD_POINTS.index(end) + int(wrong_target)
+                        board_patch(frame, target)[:] = 50 + count * 10
+                        placed.add(f"unit-{count}")
+                        count += 1
+
+                io.read.side_effect = read
+                io.clear.side_effect = clear
+                io.swipe.side_effect = swipe
+                editor = Editor(io, portraits)
+                guide = lineup(count=size)
+                if wrong_target:
+                    with self.assertRaises(FormationError):
+                        editor.apply(guide, guide.matching_sprites)
+                    self.assertEqual(count, 1)
+                else:
+                    verify = editor.apply(guide, guide.matching_sprites)
+                    self.assertEqual(count, size)
+                    self.assertTrue(verify(frame.copy()))
+                    self.assertFalse(deployed)
+                    self.assertGreaterEqual(selected.call_count, size)
+                    for cell in range(size, 25):
+                        self.assertTrue(np.all(board_patch(frame, cell) == grass))
+                io.clear.assert_called_once()
+
+    def test_formation_waits_for_zero_before_swiping_cards(self):
+        frame = np.zeros((960, 432, 3), np.uint8)
+        io = Mock()
+        io.read.side_effect = [(frame, PREP), (frame, replace(PREP, full=False, count=1))]
+        guide = lineup()
+        with self.assertRaisesRegex(FormationError, "0/15"):
+            Editor(io, Mock()).apply(guide, guide.matching_sprites)
+        io.clear.assert_called_once()
+        io.swipe.assert_not_called()

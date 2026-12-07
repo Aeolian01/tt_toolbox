@@ -1,0 +1,541 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Run main-stage progression through the shared, foreground-checked ADB device."""
+from dataclasses import dataclass, field
+import threading
+import time
+
+import cv2
+
+from .android import AdbUnavailable, PACKAGE
+from .game import GameRecovery, WAIT_FOR_GAME
+from .mainline_formation import Editor, FormationError, Portraits
+from .mainline_guides import (LANE_GUIDE, LINEUP_SIZES, MAX_RETRIES, TATADEX, candidates, chapter_url,
+                              family_by_sprite, fetch_chapter, sprite_tiers)
+from .mainline_lanes import enemy_lanes, recommend
+from .mainline_tatadex import boss_guides
+from .mainline_vision import Detector, Scene, SIZE
+from .ocr import WindowsOcr
+from .recognition import RecognitionWait, RecognitionWatch
+
+
+LABELS = {"unknown": "主线画面待识别", "home": "游戏主页", "formation": "上阵", "battle": "主线战斗",
+          "map": "主线地图", "defeat": "挑战失败", "victory": "挑战胜利",
+          "unlock": "里程碑待解锁", "milestone": "里程碑奖励", "confirm-short": "少一只上阵确认"}
+TRANSITION_SECONDS = 8
+RECOVERY_SECONDS = 60
+UNLOCK_SECONDS = 16
+UNLOCK_ANIMATION_START = 2
+
+
+@dataclass
+class Session:
+    stage: tuple[int, int] | None = None
+    failed: tuple[int, int] | None = None
+    tried: dict = field(default_factory=dict)
+    guide_url: str = ""
+    guide_cached: bool = False
+
+    def attempt_keys(self):
+        return self.tried.setdefault(self.stage, set())
+
+    def select_source(self, url, cached=False):
+        self.guide_url = url
+        self.guide_cached = cached
+
+
+@dataclass(frozen=True)
+class Status:
+    frame: object = None
+    scene: Scene = Scene()
+    message: str = "打开主线地图或上阵页后按 F8。"
+    stage: tuple[int, int] | None = None
+    attempts: int = 0
+    guide_url: str = ""
+    guide_cached: bool = False
+
+
+class Cancelled(Exception):
+    pass
+
+
+class BoardInput:
+    def __init__(self, runtime, epoch, stage):
+        self.runtime = runtime
+        self.epoch = epoch
+        self.stage = stage
+        self.native_frame = None
+
+    def read(self):
+        runtime = self.runtime
+        if not runtime.live(self.epoch):
+            raise Cancelled
+        if not runtime.device.foreground():
+            raise FormationError("游戏已离开前台，换阵已暂停。")
+        frame, scene = runtime.capture()
+        if scene.kind != "formation" or scene.stage != self.stage:
+            raise FormationError("主线上阵画面或关卡已变化，换阵已暂停。")
+        self.native_frame = runtime.native_frame
+        runtime.publish(frame, scene, runtime.message)
+        return frame, scene
+
+    def send(self, point, guard, end=None):
+        def recheck(frame, scene):
+            return scene.kind == "formation" and scene.stage == self.stage and guard(frame, scene)
+
+        if not self.runtime.send(self.epoch, point, recheck, end):
+            if not self.runtime.live(self.epoch):
+                raise Cancelled
+            raise FormationError("操作前的画面复核未通过，换阵已暂停。")
+        self.runtime.stop.wait(.65)
+
+    def swipe(self, start, end, *, guard):
+        self.send(start, guard, end)
+
+    def clear(self, frame, count):
+        def button(image):
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            return self.runtime.detector.find(gray, "clear", (368, 519, 429, 579), .94)
+
+        point = button(frame)
+        if point is None:
+            raise FormationError("未确认右下角「一键下阵」按钮。")
+        self.send(point, lambda fresh, scene: scene.count == count and button(fresh) == point)
+
+    def all_selected(self, frame, _=None):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        return self.runtime.detector.find(gray, "all", (6, 831, 68, 883)) is not None
+
+class Runtime:
+    def __init__(self, device, observe=False, session=None, *, cache_dir=None):
+        self.device = device
+        self.observe = observe
+        self.session = session if session is not None else Session()
+        self.cache_dir = cache_dir
+        self.game = GameRecovery(device)
+        self.resume_until = None
+        self.watch = RecognitionWatch()
+        self.enabled = threading.Event()
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.run, name="mainline-monitor", daemon=True)
+        self.epoch = 0
+        self.status = Status()
+        self.message = self.status.message
+        self.chapter_cache = {}
+        self.boss_cache = {}
+        self.lane_cache = {}
+        self.portraits = Portraits(cache_dir)
+        self.detector = None
+        self.native_frame = None
+        self.size = None
+        self.previous = None
+        self.transition = None
+        self.pending_guide = None
+        self.deadline = 0.
+        self.unknown_since = None
+
+    def begin(self):
+        self.epoch += 1
+        self.enabled.set()
+
+    def pause(self):
+        self.enabled.clear()
+        self.epoch += 1
+
+    def disconnect(self):
+        self.pause()
+        self.stop.set()
+
+    def live(self, epoch):
+        return (not self.observe and self.enabled.is_set() and not self.stop.is_set()
+                and epoch == self.epoch and self.device.gate.enabled)
+
+    def game_exited(self, now):
+        self.resume_until = now + RECOVERY_SECONDS
+        self.previous = self.transition = self.pending_guide = self.unknown_since = None
+        self.watch.reset()
+
+    def capture(self):
+        native = self.device.screenshot(self.size, fast=True)
+        self.native_frame = native
+        frame = cv2.resize(native, SIZE, interpolation=cv2.INTER_AREA)
+        scene = self.detector.read(frame)
+        if (scene.kind == "unknown" and self.session.stage and self.transition != "defeat"
+                and self.live(self.epoch)):
+            scene = self.detector.victory(frame)
+        return frame, scene
+
+    def publish(self, frame, scene, message):
+        self.message = message
+        stage = scene.stage or self.session.stage
+        same_stage = stage == self.session.stage
+        self.status = Status(frame, scene, message, stage, len(self.session.tried.get(stage, ())),
+                             self.session.guide_url if same_stage else "", same_stage and self.session.guide_cached)
+
+    def halt(self, epoch, frame, scene, message):
+        if self.live(epoch):
+            self.publish(frame, scene, message)
+            self.enabled.clear()
+
+    def send(self, epoch, point, check, end=None):
+        def guard():
+            if not self.live(epoch) or not self.device.foreground():
+                return False
+            frame, scene = self.capture()
+            return check(frame, scene) and self.live(epoch) and self.device.foreground()
+
+        def native(point):
+            return tuple(round(coord * scale / base) for coord, scale, base in zip(point, self.size, SIZE, strict=True))
+
+        def cancelled():
+            return not self.live(epoch)
+
+        if end is None:
+            return self.device.tap(native(point), cancelled, guard)
+        return self.device.swipe(native(point), native(end), cancelled, guard)
+
+    def click(self, epoch, frame, scene, transition, *, verify=None):
+        sent = self.send(epoch, scene.point, lambda fresh, current: current == scene and
+                         (verify is None or verify(fresh)))
+        # The map can disappear by itself as the next formation screen opens.
+        if sent or (transition == "map" and self.live(epoch)):
+            self.transition = transition
+            self.deadline = time.monotonic() + (UNLOCK_SECONDS if transition == "unlock" else TRANSITION_SECONDS)
+            self.previous = None
+            return sent
+        if self.live(epoch):
+            if not self.device.foreground():
+                self.game.connection_lost()
+                self.publish(frame, Scene(), WAIT_FOR_GAME)
+            else:
+                self.halt(epoch, frame, scene, "点击前画面已变化，请核对后按 F8。")
+        return False
+
+    def set_stage(self, stage):
+        if stage != self.session.stage:
+            self.session.stage = stage
+            self.session.failed = None
+            self.session.select_source("")
+
+    def start_fight(self, epoch, frame, scene, *, verify=None, guide_key=None, expected_count=None):
+        allowed = LINEUP_SIZES if expected_count is None else (expected_count,)
+        if scene.count not in allowed:
+            count = "14 或 15" if expected_count is None else str(expected_count)
+            self.halt(epoch, frame, scene, f"请核对上阵塔塔数量为 {count} 只，再按 F8。")
+            return
+        self.set_stage(scene.stage)
+        if scene.count == 14:
+            if self.click(epoch, frame, scene, "confirm-short", verify=verify):
+                self.pending_guide = guide_key
+                self.publish(frame, scene, "已核对 14 只塔塔，等待游戏确认少一只上阵。")
+            return
+        self.send_fight(epoch, frame, scene, guide_key, verify)
+
+    def record_fight(self, guide_key):
+        if guide_key is not None:
+            self.session.attempt_keys().add(guide_key)
+        self.session.failed = None
+
+    def send_fight(self, epoch, frame, scene, guide_key, verify=None):
+        try:
+            started = self.click(epoch, frame, scene, "fight", verify=verify)
+        except OSError:
+            if guide_key is not None:
+                # ADB may report failure after Android received the start tap.
+                self.session.attempt_keys().add(guide_key)
+            raise
+        if started:
+            self.record_fight(guide_key)
+            self.publish(frame, scene, "已开始挑战，等待游戏确认战斗。")
+
+    def lane_guide(self, epoch, editor, scene, lanes, *, cached_only=False):
+        cache_key = scene.stage, lanes
+        if cache_key not in self.lane_cache:
+            catalog = family_by_sprite()
+            tiers = sprite_tiers()
+            t2 = {sprite: family for sprite, family in catalog.items() if tiers[sprite] == 2}
+            for sprites in (t2, catalog):
+                if not self.live(epoch):
+                    raise Cancelled
+                try:
+                    self.portraits.load(sprites, cached_only=cached_only)
+                except (OSError, ValueError, cv2.error) as exc:
+                    raise FormationError("通用推荐所需的塔塔图标无法读取，已暂停。") from exc
+                present = editor.scan(sprites)
+                guide = recommend(*scene.stage, lanes, present)
+                if guide is not None:
+                    self.lane_cache[cache_key] = guide
+                    break
+        return self.lane_cache.get(cache_key)
+
+    def guide_candidates(self, epoch, editor, frame, scene, guides, tried):
+        chapter, stage = scene.stage
+        ranked = list(candidates(guides, stage, tried))
+        yield from (guide for guide in ranked if stage in guide.stages)
+        if not self.live(epoch):
+            raise Cancelled
+        if scene.boss:
+            self.session.select_source(f"{TATADEX}/en/campaign/{chapter}-{stage}")
+            self.publish(frame, scene, "正在查询 Tatadex 的本关首领站位。")
+            if scene.stage not in self.boss_cache:
+                try:
+                    self.boss_cache[scene.stage] = boss_guides(chapter, stage, cache_dir=self.cache_dir)
+                except (OSError, ValueError) as exc:
+                    raise FormationError("Tatadex 首领攻略暂时无法读取，本地也没有可用缓存。按 F8 可重新查询。") from exc
+            yield from self.boss_cache[scene.stage]
+            return
+        lanes = enemy_lanes(frame)
+        if lanes:
+            self.session.select_source(LANE_GUIDE)
+            self.publish(frame, scene, "正在按五路敌人元素核对可用的前排、输出和辅助。")
+            cached_only = bool(guides) and all(g.cached for g in guides)
+            guide = self.lane_guide(epoch, editor, scene, lanes, cached_only=cached_only)
+            if guide is not None:
+                yield guide
+        yield from (guide for guide in ranked if stage not in guide.stages)
+
+    def fight_with_guide(self, epoch, frame, scene):
+        self.set_stage(scene.stage)
+        chapter, _ = scene.stage
+        tried = self.session.attempt_keys()
+        if len(tried) >= MAX_RETRIES:
+            self.halt(epoch, frame, scene, "本关已尝试两套攻略阵容。可打开攻略并在游戏中手动调整。")
+            return
+        self.session.select_source(chapter_url(chapter))
+        if scene.boss and self.session.failed != scene.stage:
+            self.publish(frame, scene, "首领开战前，正在查询本关站位。")
+        else:
+            self.publish(frame, scene, "已确认战败，正在查询覆盖本关的攻略。")
+        try:
+            guides = self.chapter_cache.get(chapter)
+            if guides is None:
+                guides = self.chapter_cache[chapter] = fetch_chapter(chapter, cache_dir=self.cache_dir)
+        except (OSError, ValueError):
+            if not scene.boss:
+                self.halt(epoch, frame, scene, "攻略站暂时无法读取，本地也没有可用缓存。按 F8 可重新查询。")
+                return
+            guides = ()
+
+        editor = Editor(BoardInput(self, epoch, scene.stage), self.portraits)
+        missing = None
+        seen = set(tried)
+        for guide in self.guide_candidates(epoch, editor, frame, scene, guides, tried):
+            if not self.live(epoch):
+                return
+            if guide.key in seen:
+                continue
+            seen.add(guide.key)
+            self.session.select_source(guide.url, cached=guide.cached)
+            expected_count = len(guide.units)
+            self.publish(frame, scene, f"正在核对攻略中的 {expected_count} 只塔塔。")
+            sprites = guide.matching_sprites
+            try:
+                cached_only = guide.cached or (guide.source_url == LANE_GUIDE and bool(guides)
+                                               and all(g.cached for g in guides))
+                self.portraits.load(sprites, cached_only=cached_only)
+            except (OSError, ValueError, cv2.error):
+                self.halt(epoch, frame, scene, "攻略塔塔图标暂时无法读取，已暂停。")
+                return
+            present = editor.scan(sprites)
+            if present != set(sprites.values()):
+                names = tuple(unit.name for unit in guide.units if unit.family not in present)
+                if missing is None or len(names) < len(missing[0]):
+                    missing = names, guide
+                continue
+            if guide.source_url == LANE_GUIDE and enemy_lanes(editor.io.read()[0]) != enemy_lanes(frame):
+                raise FormationError("敌方五路预览已变化，请核对后按 F8。")
+            self.publish(self.status.frame, scene, "攻略阵容已核齐，正在逐格布阵。")
+            verify = editor.apply(guide, sprites)
+            fresh, current = editor.io.read()
+            if not verify(fresh):
+                raise FormationError("开战前阵容复核失败，请检查站位。")
+            self.start_fight(epoch, fresh, current, verify=verify, guide_key=guide.key, expected_count=expected_count)
+            return
+        if missing:
+            names, guide = missing
+            self.session.select_source(guide.url, cached=guide.cached)
+            message = "攻略阵容缺少或未确认 · " + "、".join(names)
+        else:
+            message = "本关没有新的可核实阵容，请查看攻略并手动调整。"
+        self.halt(epoch, self.status.frame, scene, message)
+
+    def step(self, epoch, frame, scene, now):
+        stable = scene == self.previous
+        self.previous = scene
+        if self.resume_until is not None and now >= self.resume_until:
+            issue = RecognitionWait("游戏重开后仍未确认主线，请回到主线地图后按 F8。")
+            hint = self.watch.observe(issue, now, frame)
+            self.halt(epoch, frame, scene, hint or issue)
+            return
+        if self.transition == "unlock" and now < self.deadline:
+            if scene.kind in {"unlock", "unknown"}:
+                return
+            if scene.kind == "milestone" and now < self.deadline - UNLOCK_SECONDS + UNLOCK_ANIMATION_START:
+                return
+        if scene.kind == "unknown":
+            if self.resume_until is not None:
+                self.publish(frame, scene, "正在识别游戏重开后的主线入口。")
+                return
+            if self.unknown_since is None:
+                self.unknown_since = now
+            if now - self.unknown_since >= TRANSITION_SECONDS:
+                issue = RecognitionWait("主线画面无法确认，请打开上阵页后按 F8。")
+                hint = self.watch.observe(issue, now, frame)
+                self.halt(epoch, frame, scene, hint or issue)
+            return
+        self.unknown_since = None
+        if not stable:
+            return
+        if self.transition:
+            waiting = ((self.transition in {"fight", "confirm-short"} and scene.kind == "formation")
+                       or (self.transition == "fight" and scene.kind == "confirm-short")
+                       or (self.transition == "defeat" and
+                           (scene.kind == "defeat" or (scene.kind == "map" and not scene.map_retry)))
+                       or (self.transition in {"map", "map-retry"} and scene.kind == "map")
+                       or (self.transition == "home" and scene.kind == "home")
+                       or (self.transition == "victory" and scene.kind == "victory")
+                       or (self.transition == "unlock" and scene.kind == "unlock")
+                       or (self.transition == "milestone" and scene.kind == "milestone"))
+            if waiting:
+                if now >= self.deadline:
+                    self.halt(epoch, frame, scene, "游戏未确认上一次操作，请核对画面后按 F8。")
+                return
+            transition, self.transition = self.transition, None
+            if transition == "confirm-short":
+                guide_key, self.pending_guide = self.pending_guide, None
+                if scene.kind == "confirm-short":
+                    self.send_fight(epoch, frame, scene, guide_key)
+                    return
+                if scene.kind != "battle" or scene.stage not in (None, self.session.stage):
+                    self.halt(epoch, frame, scene, "未确认少一只的开战提示，请核对游戏画面。")
+                    return
+                self.record_fight(guide_key)
+            if (self.resume_until is None and transition in {"map", "victory", "milestone"} and scene.kind == "formation"
+                    and self.session.stage and scene.stage <= self.session.stage):
+                self.halt(epoch, frame, scene, "地图未确认进入后续关卡，请核对后按 F8。")
+                return
+            if transition == "map-retry":
+                if (scene.kind != "formation" or (self.session.failed and scene.stage != self.session.failed)
+                        or (self.session.stage and scene.stage < self.session.stage)):
+                    self.halt(epoch, frame, scene, "重新挑战后未确认回到原关卡上阵页，请核对画面。")
+                    return
+            if transition == "defeat" and not (scene.kind == "map" and scene.map_retry):
+                if scene.kind != "formation" or scene.stage < self.session.failed:
+                    self.halt(epoch, frame, scene, "再次挑战后未确认回到原关卡，请核对画面。")
+                    return
+                self.set_stage(scene.stage)
+                self.session.failed = scene.stage
+        if self.resume_until is not None and scene.stage is not None and scene.kind in {"formation", "battle"}:
+            if self.session.stage and scene.stage < self.session.stage:
+                self.halt(epoch, frame, scene, "重开后显示了较早的关卡，请核对主线进度后按 F8。")
+                return
+            self.resume_until = None
+        if scene.kind == "formation":
+            if scene.boss or self.session.failed == scene.stage:
+                self.fight_with_guide(epoch, frame, scene)
+            else:
+                self.start_fight(epoch, frame, scene)
+        elif scene.kind == "confirm-short":
+            self.halt(epoch, frame, scene, "请返回上阵页，再按 F8 核对少一只的阵容。")
+        elif scene.kind == "battle":
+            if scene.stage is not None:
+                self.set_stage(scene.stage)
+                self.session.failed = None
+            self.publish(frame, scene, "等待游戏战斗结束。")
+        elif scene.kind == "defeat":
+            if self.session.stage is None:
+                self.halt(epoch, frame, scene, "请在游戏中回到主线上阵页，再按 F8。")
+                return
+            self.session.failed = self.session.stage
+            if self.click(epoch, frame, scene, "defeat"):
+                self.publish(frame, scene, "战败，正在返回上阵页。")
+        elif scene.kind == "victory" and self.session.stage:
+            if self.click(epoch, frame, scene, "victory"):
+                self.publish(frame, scene, "挑战胜利，正在进入下一关。")
+        elif scene.kind in {"unlock", "milestone"}:
+            if self.session.stage is None:
+                self.halt(epoch, frame, scene, "请先在游戏中打开主线上阵页，再按 F8。")
+            elif self.click(epoch, frame, scene, scene.kind):
+                message = "已点击解锁，等待奖励展示结束。" if scene.kind == "unlock" else "已关闭里程碑奖励页，正在返回主线。"
+                self.publish(frame, scene, message)
+        elif scene.kind == "map":
+            if scene.point:
+                transition = "map-retry" if scene.map_retry else "map"
+                if self.click(epoch, frame, scene, transition):
+                    self.publish(frame, scene, "正在打开主线上阵页。")
+            elif self.session.stage is None:
+                self.halt(epoch, frame, scene, "主线地图上未识别到挑战按钮，请打开上阵页后按 F8。")
+            else:
+                self.publish(frame, scene, "等待游戏进入下一关。")
+        elif scene.kind == "home":
+            if self.resume_until is None:
+                self.halt(epoch, frame, scene, "请打开主线地图或上阵页后按 F8。")
+            elif self.click(epoch, frame, scene, "home"):
+                self.publish(frame, scene, "游戏已重开，正在进入主线。")
+
+    def advance(self, epoch, frame, scene, now):
+        def allowed():
+            return self.live(epoch)
+
+        focus = self.device.focused_app()
+        recovery = self.game.update(focus, now, allowed, self.game_exited)
+        if focus != PACKAGE:
+            self.previous = self.unknown_since = None
+            self.publish(frame, Scene(), recovery or WAIT_FOR_GAME)
+        elif self.resume_until is not None and scene.kind in {"home", "unknown"} and (popup := self.game.startup_popup(
+                self.native_frame, self.size, now, allowed, in_activity=False)):
+            self.previous = None
+            self.publish(frame, scene, popup)
+        elif allowed():
+            self.step(epoch, frame, scene, now)
+
+    def monitor(self):
+        seen_epoch = None
+        while not self.stop.is_set():
+            epoch = self.epoch
+            if seen_epoch != epoch:
+                if seen_epoch is not None:
+                    self.game.reset()
+                    self.resume_until = None
+                seen_epoch = epoch
+                self.previous = self.transition = self.pending_guide = self.unknown_since = None
+                if self.enabled.is_set():
+                    self.message = "正在核对主线画面。"
+                self.watch.reset()
+            frame, scene = self.capture()
+            before = self.status
+            if self.live(epoch):
+                try:
+                    self.advance(epoch, frame, scene, time.monotonic())
+                except FormationError as exc:
+                    if self.live(epoch) and not self.device.foreground():
+                        self.game.connection_lost()
+                        self.publish(frame, Scene(), WAIT_FOR_GAME)
+                    else:
+                        self.halt(epoch, self.status.frame, self.status.scene, str(exc))
+                except Cancelled:
+                    continue
+            if self.status is before:
+                self.publish(frame, scene, self.message)
+            self.stop.wait(.24)
+
+    def run(self):
+        while not self.stop.is_set():
+            ocr = None
+            try:
+                self.size = self.device.dimensions()
+                if abs(self.size[0] / self.size[1] - SIZE[0] / SIZE[1]) > .008:
+                    raise ValueError("自动推主线需要 9:20 竖屏，例如 1080×2400。")
+                ocr = WindowsOcr()
+                self.detector = Detector(ocr)
+                self.monitor()
+            except (OSError, ValueError, cv2.error) as exc:
+                if isinstance(exc, AdbUnavailable) or self.device.gate.disconnected:
+                    self.game.connection_lost()
+                    self.publish(self.status.frame, Scene(), f"正在重连 · {exc}")
+                else:
+                    self.pause()
+                    self.publish(self.status.frame, Scene(), f"主线已暂停 · {exc}")
+            finally:
+                if ocr is not None:
+                    ocr.close()
+            self.stop.wait(1)

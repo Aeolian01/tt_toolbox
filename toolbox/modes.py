@@ -13,9 +13,12 @@ from rally.session import Session as RallySession
 
 from .android import AdbDevice, InputGate
 from .connections import DeviceChoice
+from .mainline import LABELS as MAINLINE_LABELS, Runtime as MainlineRuntime, Session as MainlineSession
+from .mainline_guides import MAX_RETRIES, source_label
 
 
-MODES = {"fish": "自动钓鱼", "ruins": "遗迹探险", "rally": "夺金总攻", "hunt": "围猎臭臭"}
+MODES = {"fish": "自动钓鱼", "ruins": "遗迹探险", "rally": "夺金总攻", "hunt": "围猎臭臭",
+         "mainline": "自动推主线"}
 RALLY_LABELS = {
     "home": "营地", "map": "夺金地图", "chat": "势力聊天", "list": "总攻列表",
     "chat_channels": "左侧频道列表",
@@ -35,6 +38,7 @@ class SavedRuns:
     fish: FishingProgress = field(default_factory=FishingProgress)
     ruins: Expedition | None = None
     rally: RallySession = field(default_factory=RallySession)
+    mainline: MainlineSession = field(default_factory=MainlineSession)
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,7 @@ class Status:
     frame: object = None
     running: bool = False
     detail: str = ""
+    guide_url: str = ""
 
 
 def fishing_config(values, observe):
@@ -73,6 +78,9 @@ class ModeRuntime:
             session = deepcopy(saved.rally) if observe else saved.rally
             runtime = RallyRuntime(device, observe=observe, session=session,
                                    log_path=data / "logs" / "rally.jsonl")
+        elif mode == "mainline":
+            runtime = MainlineRuntime(device, observe=observe, session=saved.mainline,
+                                      cache_dir=data / "mainline-cache")
         else:
             runtime = Worker(device, data / "hunt", log_path=data / "logs" / "hunt.jsonl")
         runtime.watch.sample_dir = data / "logs" / "recognition" / mode
@@ -87,6 +95,8 @@ class ModeRuntime:
     def can_recover(self):
         if self.observe or not self.gate.requested:
             return False
+        if self.mode == "mainline":
+            return self.runtime.enabled.is_set()
         if self.runtime.game.framework_restarted:
             return True  # The replacement worker is still starting.
         if self.mode == "fish":
@@ -102,6 +112,8 @@ class ModeRuntime:
         runtime = self.runtime
         if self.mode == "hunt" and self.observe:
             return "取消勾选「仅观察」后，可按 F8 开始或继续围猎。"
+        if self.mode == "mainline" and self.observe:
+            return "取消勾选「仅观察」后，可从主线地图或上阵页按 F8 开始。"
         if self.mode == "hunt" and runtime.resetting:
             return "正在清零本轮累计，请稍候。"
         if self.status().running:
@@ -115,13 +127,15 @@ class ModeRuntime:
             runtime.command("start", (values["budget"], values["retreat_below"], values["s_retreat_below"]))
         elif self.mode == "rally":
             runtime.begin(after_restart=after_restart)
+        elif self.mode == "mainline":
+            runtime.begin()
         else:
             runtime.begin(values["budget"], values["stock"], False, values["exit_seconds"])
         return ""
 
     def pause(self):
         self.gate.set(False)
-        if self.mode == "hunt":
+        if self.mode in {"hunt", "mainline"}:
             self.runtime.pause()
         elif self.mode == "rally":
             self.runtime.enabled.clear()
@@ -132,7 +146,7 @@ class ModeRuntime:
         self.pause()
         if self.mode == "hunt":
             self.runtime.stop.set()
-        elif self.mode == "rally":
+        elif self.mode in {"rally", "mainline"}:
             self.runtime.disconnect()
         else:
             self.runtime.command("disconnect")
@@ -186,6 +200,16 @@ class ModeRuntime:
         if self.mode == "rally":
             return Status(RALLY_LABELS.get(status.state, "总攻详情"), status.message,
                           f"已确认申请 {status.count} 次", status.frame, runtime.enabled.is_set())
+        if self.mode == "mainline":
+            phase = MAINLINE_LABELS[status.scene.kind]
+            if status.stage:
+                chapter, stage = status.stage
+                phase = f"{chapter}-{stage} · {phase}"
+            source = source_label(status.guide_url)
+            if status.guide_cached:
+                source += "（本地缓存）"
+            return Status(phase, status.message, f"已试攻略阵容 {status.attempts}/{MAX_RETRIES}", status.frame,
+                          runtime.enabled.is_set(), source, status.guide_url)
         scene = status.scene
         counts = f"已确认累计 {status.spent:,}" if status.spend_incomplete else f"累计 {status.spent:,}"
         if status.resumable:
