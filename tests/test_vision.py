@@ -318,10 +318,13 @@ class Vision(unittest.TestCase):
         self.image[130:133, 49:52] = 235
         self.image[116:133, 70:86] = 235
         ocr = Mock()
-        ocr.read.side_effect = lambda crops: ["73 万"] * len(crops)
-        reading = profile.read(self.image, ocr)
-        self.assertIsNone(reading.scene.coins_quantized)
-        self.assertIsNotNone(reading.balance_crop)
+        for truncated in ("73", "73 万"):
+            with self.subTest(truncated=truncated):
+                ocr.read.side_effect = lambda crops: [truncated] * len(crops)
+                reading = profile.read(self.image, ocr, recheck_balance=True)
+                self.assertIsNone(reading.scene.coins)
+                self.assertIsNone(reading.scene.coins_quantized)
+                self.assertIsNotNone(reading.balance_crop)
 
         ocr.read.side_effect = lambda crops: ["46.73 万" if len(crops) == 6 else "73 万"] * len(crops)
         reading = profile.read(self.image, ocr)
@@ -334,6 +337,38 @@ class Vision(unittest.TestCase):
         self.image[110:142, 33:66] = self.image[110:142, 53:86].copy()
         self.image[110:142, 66:] = 0
         self.assertEqual(profile.read(self.image, ocr).scene.coins_quantized, 730000)
+
+    def test_arena_recovers_digits_when_ocr_only_reads_the_tail_next_to_the_gold_icon(self):
+        for whole, fraction, amount in (("1", "68", 16800), ("46", "73", 467300)):
+            with self.subTest(amount=amount):
+                profile = self.arena_wallet("")
+                # The bright rim enters the crop at the same height as a digit.
+                self.image[117:131, 30:32] = (45, 220, 255)
+                x = 34
+                for char in whole + "." + fraction:
+                    if char == ".":
+                        self.image[130:133, x:x+3] = 255
+                        x += 5
+                        continue
+                    glyph = _digit_templates().glyphs[0][int(char)].astype(np.uint8) * 255
+                    left, top, w, h = cv2.boundingRect(glyph)
+                    glyph = cv2.resize(glyph[top:top+h, left:left+w], (round(w * 16 / h), 16))
+                    self.image[117:133, x:x+glyph.shape[1]] = glyph[:, :, None]
+                    x += glyph.shape[1] + 2
+                self.image[116:134, x:x+16] = 255
+                ocr = Mock()
+                ocr.read.side_effect = lambda crops: [fraction + " 万"] * len(crops)
+                # This narrow crop clips the suffix.
+                self.assertIsNone(profile.read(self.image, ocr).scene.coins_quantized)
+                self.profile_data["screens"]["arena_200"]["fields"]["coins"]["region"][2] = 57
+                profile = self.profile()
+                for partial in (fraction, fraction + " 万"):
+                    ocr.read.side_effect = lambda crops: [partial] * len(crops)
+                    scene = profile.read(self.image, ocr, recheck_balance=True).scene
+                    self.assertIsNone(scene.coins)
+                    self.assertEqual(scene.coins_quantized, amount)
+                self.image[116:134, x:x+16] = 0
+                self.assertIsNone(profile.read(self.image, ocr).scene.coins_quantized)
 
     def test_only_prefixes_stay_unknown_until_wider_native_crop_recovers_full_balance(self):
         profile = self.arena_wallet("5421")
@@ -361,9 +396,10 @@ class Vision(unittest.TestCase):
     def test_calibrated_lobby_reads_the_exact_balance_below_ten_thousand(self):
         spec = self.profile_data["screens"]["arena_200"]
         spec.update(screen="lobby", controls={"enter_200": "shot"}, signals={},
-                    fields={"coins": {"anchor": "coin", "region": [30, 5, 25, 12], "display_step": 100}})
+                    fields={"coins": {"anchor": "coin", "region": [30, 110, 65, 32], "display_step": 100}})
+        cv2.putText(self.image, "7763", (33, 133), cv2.FONT_HERSHEY_SIMPLEX, .55, (255, 255, 255), 2)
         ocr = Mock()
-        ocr.read.return_value = ["7763", "7763", "7763"]
+        ocr.read.return_value = ["77", "7763", "7763"]
         reading = self.profile().read(self.image, ocr)
         self.assertEqual(reading.scene.coins, 7763)
         self.assertIsNone(reading.scene.coins_quantized)
@@ -421,6 +457,20 @@ class Vision(unittest.TestCase):
         reading = self.profile().read(self.image, ocr)
         self.assertIsNone(reading.scene.coins_quantized)
         self.assertEqual(ocr.read.call_count, 3)
+
+    def test_lobby_requires_the_white_label_to_accept_whole_wan(self):
+        spec = self.profile_data["screens"]["arena_200"]
+        spec.update(screen="lobby", controls={"enter_200": "shot"}, signals={},
+                    fields={"coins": {"anchor": "coin", "region": [32, 13, 52, 26], "display_step": 100}})
+        ocr = Mock()
+        ocr.read.side_effect = lambda crops: ["73 万"] * len(crops)
+        profile = self.profile()
+        self.assertIsNone(profile.read(self.image, ocr).scene.coins_quantized)
+        self.image[18:33, 28:31] = (45, 220, 255)
+        for x in (36, 45):
+            self.image[18:33, x:x+6] = 240
+        self.image[17:34, 55:70] = 240
+        self.assertEqual(profile.read(self.image, ocr).scene.coins_quantized, 730000)
 
     def test_exit_recheck_still_reads_configured_multiplier(self):
         profile = self.profile()

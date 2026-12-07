@@ -41,10 +41,16 @@ def enlarged_balance_crops(image, frame_width):
     return crops
 
 
-def integer_digit_count(crop):
+def coin_label_gray(crop):
+    """Keep the white balance text, even when the gold icon enters the label region."""
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    return cv2.bitwise_and(hsv[:, :, 2], cv2.inRange(hsv, (0, 0, 0), (179, 70, 255)))
+
+
+def integer_digit_count(gray):
     """Count complete white digits on the coin label, independent of the OCR text."""
-    height, width = crop.shape[:2]
-    mask = cv2.inRange(cv2.cvtColor(crop, cv2.COLOR_BGR2HSV), (0, 0, 180), (179, 70, 255))
+    height, width = gray.shape
+    mask = cv2.inRange(gray, 180, 255)
     stats = cv2.connectedComponentsWithStats(mask)[2][1:]
     glyphs = sorted((x, y, w, h) for x, y, w, h, _ in stats.tolist() if h >= max(5, height * .28))
     if not glyphs or len(glyphs) > 4:
@@ -100,8 +106,7 @@ def _decimal_layout(ink, *, allow_whole=False):
     return None
 
 
-def arena_wan_shape(crop):
-    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+def wan_shape(gray):
     whole = None
     for threshold in (170, 145):
         layout = _decimal_layout(cv2.inRange(gray, threshold, 255), allow_whole=True)
@@ -118,7 +123,7 @@ def _digit_templates():
     return OddsGlyphs(assets / "ruins" / GLYPH_ASSET)
 
 
-def read_lobby_digits(gray):
+def read_wan_digits(gray):
     """Read the first mask with a complete number, decimal point and suffix."""
     for threshold in (139, 145, 155, 170):
         mask = cv2.inRange(gray, threshold, 255)
@@ -127,7 +132,9 @@ def read_lobby_digits(gray):
             continue
         (whole, _), glyphs = layout
         *digits, (x, _, suffix_width, suffix_height) = glyphs
-        if (x + suffix_width >= gray.shape[1]
+        if (not 0 < digits[0][0] <= gray.shape[0] * .65
+                or any(top <= 0 or top + h >= gray.shape[0] for _, top, _, h in glyphs)
+                or x + suffix_width >= gray.shape[1]
                 or suffix_width < 1.13 * max(w for _, _, w, _ in digits)
                 or suffix_height < .92 * max(h for _, _, _, h in digits)):
             continue
@@ -147,11 +154,10 @@ def read_lobby_balance(image, region, texts, ocr):
     pad = max(1, round(h * .22))
     top = max(0, y - max(1, round(h * .13)))
     expanded = image[top:y+h, max(0, x-pad):x+w+pad]
-    gray = cv2.cvtColor(expanded, cv2.COLOR_BGR2GRAY)
-    layout = _decimal_layout(cv2.inRange(gray, 170, 255))
-    shape = layout[0] if layout is not None else None
-    digits = None if shape else integer_digit_count(expanded) or None
-    balance = read_balance(texts, decimal_shape=shape, integer_digits=digits)
+    gray = coin_label_gray(expanded)
+    shape = wan_shape(gray)
+    digits = 0 if shape else integer_digit_count(gray)
+    balance = read_balance(texts, decimal_shape=shape, integer_digits=digits, verify_whole_wan=True)
     if balance is not None:
         return balance
 
@@ -168,12 +174,12 @@ def read_lobby_balance(image, region, texts, ocr):
         padded = cv2.copyMakeBorder(255 - tight, 6, 6, 7, 7, cv2.BORDER_CONSTANT, value=255)
         crops.append(("zh-Hans-CN", padded))
     reframed = [*texts, *read_texts(ocr, crops)]
-    balance = read_balance(reframed, decimal_shape=shape, integer_digits=digits)
+    balance = read_balance(reframed, decimal_shape=shape, integer_digits=digits, verify_whole_wan=True)
     if balance is not None:
         return balance
     balance = read_balance([*reframed, *read_texts(ocr, enlarged_balance_crops(expanded, image.shape[1]))],
-                           decimal_shape=shape, integer_digits=digits)
-    return balance if balance is not None else read_lobby_digits(gray)
+                           decimal_shape=shape, integer_digits=digits, verify_whole_wan=True)
+    return balance if balance is not None else read_wan_digits(gray)
 
 
 def read_balance(texts, *, decimal_shape=None, integer_digits=None, verify_whole_wan=False):
