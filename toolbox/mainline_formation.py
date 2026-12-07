@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Find roster cards and verify the board after each drag."""
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from hashlib import sha256
 from itertools import combinations
 import time
 from urllib.error import HTTPError
@@ -22,6 +24,7 @@ LEFT = ((108, 703), (319, 703))
 RIGHT = ((257, 703), (151, 703))
 PLANNER = "https://jeremycanlas.github.io"
 SPRITE_LIMIT = 300_000
+PORTRAIT_CACHE_SIZE = 512
 
 
 @dataclass(frozen=True)
@@ -41,11 +44,22 @@ class UnrecognizedUnits(FormationError):
         self.families = set(families)
 
 
+class RosterChanged(UnrecognizedUnits):
+    """A previously confirmed unit could not be found during placement."""
+
+
+@dataclass
+class RosterCache:
+    first: np.ndarray | None = None
+    families: set[str] = field(default_factory=set)
+
+
 class Portraits:
     def __init__(self, cache_dir=None):
         self.sift = cv2.SIFT_create(contrastThreshold=.019)
         self.matcher = cv2.BFMatcher(cv2.NORM_L2)
         self.references = {}
+        self.card_scores = OrderedDict()
         self.cache_dir = cache_dir / "sprites" if cache_dir is not None else None
 
     def features(self, gray, mask=None):
@@ -118,17 +132,29 @@ class Portraits:
 
     def matches(self, image, sprites):
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        key = gray.shape, sha256(gray).digest()
+        scores = self.card_scores.setdefault(key, {})
+        self.card_scores.move_to_end(key)
+        if len(self.card_scores) > PORTRAIT_CACHE_SIZE:
+            self.card_scores.popitem(last=False)
+
+        # A different guide can request more sprites for the same portrait.
+        missing = [sprite for sprite in sprites if sprite not in scores
+                   and self.references.get(sprite, (None, None))[1] is not None]
+        if missing:
+            scores.update(self.score_sprites(gray, missing))
+        return sorted(((scores[sprite], sprite) for sprite in sprites if scores.get(sprite)), reverse=True)
+
+    def score_sprites(self, gray, sprites):
+        scores = dict.fromkeys(sprites, 0)
         if gray.shape[0] < 110:
             scale = 110 / gray.shape[0]
             gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
         points, desc = self.features(gray)
         if desc is None or len(desc) < 9:
-            return []
-        scores = []
+            return scores
         for sprite in sprites:
-            source, reference = self.references.get(sprite, (None, None))
-            if reference is None:
-                continue
+            source, reference = self.references[sprite]
             pairs = self.matcher.knnMatch(reference, desc, k=2)
             matches = [first for pair in pairs if len(pair) == 2 for first, second in [pair]
                        if first.distance < .75 * second.distance]
@@ -142,8 +168,8 @@ class Portraits:
             good = inliers.ravel().astype(bool)
             count = len(set(map(tuple, target[good])))
             if count >= 9 and min(np.ptp(target[good], axis=0)) >= 17 and count >= len(matches) * .35:
-                scores.append((count, sprite))
-        return sorted(scores, reverse=True)
+                scores[sprite] = count
+        return scores
 
     def cards(self, frame, sprites, native=None):
         results = {}
@@ -235,9 +261,12 @@ def changed_cells(before, after, threshold=21):
 
 class Editor:
     """Scan the undeployed roster, then verify each placement on fresh guarded frames."""
-    def __init__(self, io, portraits):
+    def __init__(self, io, portraits, roster=None):
         self.io = io
         self.portraits = portraits
+        self.roster = roster if roster is not None else RosterCache()
+        self.reused_roster = False
+        self.verify_all = False
 
     def scroll(self, direction):
         self.io.swipe(*direction, guard=self.io.all_selected)
@@ -251,6 +280,10 @@ class Editor:
         raise FormationError("塔塔列表仍在滑动，换阵已暂停。")
 
     def first_page(self, frame):
+        if self.roster.first is not None and same_rack(self.roster.first, frame):
+            if not self.io.all_selected(frame):
+                raise FormationError("请在上阵页选择「全部」塔塔后按 F8。")
+            return frame
         for _ in range(PAGES):
             fresh = self.scroll(LEFT)
             if same_rack(frame, fresh):
@@ -271,16 +304,29 @@ class Editor:
             if scene.count != 0:
                 raise FormationError("一键下阵后未确认人数为 0/15，请检查上阵页。")
         frame = self.first_page(frame)
+        if self.roster.first is None or not same_rack(self.roster.first, frame):
+            self.roster.first = frame.copy()
+            self.roster.families.clear()
+        needed = families if self.verify_all else families - self.roster.families
+        self.reused_roster = not needed
+        if self.reused_roster:
+            return families
         found = set()
         for _ in range(PAGES):
             found.update(self.portraits.cards(frame, sprites, self.io.native_frame))
-            if found == families:
-                return found
+            if needed <= found:
+                self.reused_roster = found != families
+                found = families
+                break
             fresh = self.scroll(RIGHT)
             if same_rack(frame, fresh):
-                return found
+                break
             frame = fresh
-        raise FormationError("塔塔列表未能完整核对。")
+        else:
+            raise FormationError("塔塔列表未能完整核对。")
+        self.roster.families.difference_update(families - found)
+        self.roster.families.update(found)
+        return found
 
     def apply(self, guide, sprites):
         empty, scene = self.io.read()
@@ -308,6 +354,10 @@ class Editor:
                 break
             frame = fresh
         if remaining:
+            if self.reused_roster:
+                self.roster.first = None
+                self.roster.families.clear()
+                raise RosterChanged(remaining)
             raise UnrecognizedUnits(remaining)
         if not self.complete(empty, verified, frame, expected_count):
             raise FormationError("阵容未能全部复核，请检查站位。")

@@ -8,7 +8,7 @@ import cv2
 
 from .android import AdbUnavailable, PACKAGE
 from .game import GameRecovery, WAIT_FOR_GAME
-from .mainline_formation import Editor, FormationError, Portraits, UnrecognizedUnits
+from .mainline_formation import Editor, FormationError, Portraits, RosterCache, RosterChanged, UnrecognizedUnits
 from .mainline_guides import (LANE_GUIDE, LINEUP_SIZES, MAX_RETRIES, SITE, TATADEX, Unit, candidates, chapter_url,
                               family_by_sprite, fetch_chapter, sprite_tiers)
 from .mainline_lanes import enemy_lanes, recommend
@@ -152,6 +152,7 @@ class Runtime:
         self.boss_cache = {}
         self.lane_cache = {}
         self.portraits = Portraits(cache_dir)
+        self.roster = RosterCache()
         self.detector = None
         self.native_frame = None
         self.size = None
@@ -343,9 +344,19 @@ class Runtime:
                 return
             guides = ()
 
-        editor = Editor(BoardInput(self, epoch, scene.stage), self.portraits)
+        editor = Editor(BoardInput(self, epoch, scene.stage), self.portraits, self.roster)
+        try:
+            self.arrange_from_guides(epoch, editor, frame, scene, guides)
+        except RosterChanged:
+            frame, scene = editor.io.read()
+            self.lane_cache.pop((scene.stage, enemy_lanes(frame)), None)
+            editor.verify_all = True
+            self.publish(frame, scene, "待上阵列表已变化，正在重新核对塔塔。")
+            self.arrange_from_guides(epoch, editor, frame, scene, guides)
+
+    def arrange_from_guides(self, epoch, editor, frame, scene, guides):
         missing = None
-        played = tried.union(self.session.shortened_boards.get(scene.stage, ()))
+        played = self.session.attempt_keys().union(self.session.shortened_boards.get(scene.stage, ()))
         seen = set(played)
         for guide in self.guide_candidates(epoch, editor, frame, scene, guides, played):
             if not self.live(epoch):
@@ -370,7 +381,8 @@ class Runtime:
             self.session.note_missing(guide, absent)
             names = tuple(unit.name for unit in guide.units if unit.family in absent)
             lineup = guide
-            message = "攻略阵容已核齐，正在逐格布阵。"
+            message = ("已复用待上阵塔塔缓存，正在逐格布阵。" if editor.reused_roster
+                       else "攻略阵容已核齐，正在逐格布阵。")
             if len(names) == 1 and expected_count == 15 and guide.url.startswith(SITE + "/"):
                 lineup = replace(guide, board=tuple(unit if unit and unit.family in present else None
                                                     for unit in guide.board))

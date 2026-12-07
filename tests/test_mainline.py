@@ -6,12 +6,13 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+import cv2
 import numpy as np
 
 from fisher.vision import read_image
 from toolbox.android import AdbUnavailable, InputGate, PACKAGE
 from toolbox.mainline import BoardInput, Cancelled, Runtime, Session, UNLOCK_SECONDS
-from toolbox.mainline_formation import Card, Editor, FormationError, Portraits, RIGHT, board_patch
+from toolbox.mainline_formation import Card, Editor, FormationError, Portraits, RIGHT, RosterCache, RosterChanged, board_patch
 from toolbox.mainline_guides import Guide, Unit, candidates, parse_chapter
 from toolbox.mainline_vision import BOARD_POINTS, Detector, Scene, SIZE
 
@@ -337,6 +338,25 @@ class ReplayTests(unittest.TestCase):
         self.assertFalse(self.worker.enabled.is_set())
 
     @patch("toolbox.mainline.Editor")
+    def test_stale_roster_rescans_before_starting_with_fourteen(self, edit):
+        guide = lineup()
+        families = {unit.family for unit in guide.units}
+        lost = {guide.units[-1].family}
+        self.worker.chapter_cache[30] = (guide,)
+        self.worker.portraits.load = Mock()
+        editor = edit.return_value
+        editor.scan.side_effect = (families, families - lost)
+        editor.apply.side_effect = (RosterChanged(lost), lambda frame: True)
+        editor.io.read.side_effect = ((self.frame, replace(PREP, count=4, full=False)),
+                                      (self.frame, replace(PREP, count=14, full=False)))
+        self.worker.fight_with_guide(self.worker.epoch, self.frame, PREP)
+        self.assertEqual(editor.scan.call_count, 2)
+        self.assertIs(editor.verify_all, True)
+        self.assertEqual(len(editor.apply.call_args.args[0].units), 14)
+        self.assertEqual(self.worker.transition, "confirm-short")
+        self.worker.send.assert_called_once()
+
+    @patch("toolbox.mainline.Editor")
     @patch("toolbox.mainline.fetch_chapter", return_value=())
     def test_two_distinct_retries_pause_before_any_more_inputs(self, fetch, editor):
         self.session.stage = self.session.failed = PREP.stage
@@ -508,6 +528,102 @@ class ScreenTests(unittest.TestCase):
 
 
 class FormationTests(unittest.TestCase):
+    def test_next_stage_skips_roster_scan_and_refreshes_if_a_hidden_unit_disappeared(self):
+        guide = lineup()
+        sprites = guide.matching_sprites
+        families = set(sprites.values())
+        first = read_image(ASSETS / "mainline-formation.jpg")
+        second = np.roll(first, 142, axis=1)
+        io = Mock(native_frame=None)
+        io.read.return_value = first, replace(PREP, count=0, full=False)
+        portraits = Mock()
+        last = guide.units[-1].family
+        portraits.cards.side_effect = [families - {last}, {last}]
+        roster = RosterCache()
+        editor = Editor(io, portraits, roster)
+        editor.scroll = Mock(side_effect=[first, second])
+        self.assertEqual(editor.scan(sprites), families)
+
+        fresh = first.copy()
+        board_patch(fresh, 0)[:] = 0
+        io.read.return_value = fresh, replace(PREP, stage=(30, 16), count=0, full=False)
+        editor = Editor(io, portraits, roster)
+        editor.scroll = Mock(return_value=fresh)
+        portraits.cards.reset_mock(side_effect=True)
+        self.assertEqual(editor.scan(sprites), families)
+        portraits.cards.assert_not_called()
+        editor.scroll.assert_not_called()
+
+        portraits.cards.return_value = {}
+        with self.assertRaises(RosterChanged):
+            editor.apply(guide, sprites)
+        portraits.cards.return_value = families - {last}
+        self.assertEqual(editor.scan(sprites), families - {last})
+        self.assertFalse(editor.reused_roster)
+
+    def test_changed_start_of_roster_invalidates_previous_families(self):
+        first = read_image(ASSETS / "mainline-formation.jpg")
+        changed = np.roll(first, 71, axis=1)
+        roster = RosterCache(first, {"old"})
+        io = Mock(native_frame=None)
+        io.read.return_value = changed, replace(PREP, count=0, full=False)
+        portraits = Mock()
+        portraits.cards.return_value = {}
+        editor = Editor(io, portraits, roster)
+        editor.scroll = Mock(return_value=changed)
+        self.assertEqual(editor.scan({"old": "old"}), set())
+        portraits.cards.assert_called_once()
+        self.assertFalse(roster.families)
+
+    def test_changed_guide_stops_preflight_as_soon_as_its_new_unit_is_found(self):
+        frame = read_image(ASSETS / "mainline-formation.jpg")
+        roster = RosterCache(frame.copy(), {"known"})
+        io = Mock(native_frame=None)
+        io.read.return_value = frame, replace(PREP, count=0, full=False)
+        portraits = Mock()
+        portraits.cards.return_value = {"new": Card("new", (43, 705), False)}
+        editor = Editor(io, portraits, roster)
+        editor.scroll = Mock()
+        self.assertEqual(editor.scan({"one": "known", "two": "new"}), {"known", "new"})
+        self.assertTrue(editor.reused_roster)
+        portraits.cards.assert_called_once()
+        editor.scroll.assert_not_called()
+
+    def test_unchanged_roster_reuses_matches_and_only_rechecks_a_changed_native_portrait(self):
+        frame = read_image(ASSETS / "mainline-formation.jpg")
+        native = np.repeat(np.repeat(frame, 3, axis=0), 3, axis=1)
+        first = native[681 * 3:731 * 3, 16 * 3:72 * 3]
+        portraits = Portraits()
+        portraits.references["first"] = portraits.features(cv2.cvtColor(first, cv2.COLOR_BGR2GRAY))
+        sprites = {"first": "first"}
+        with patch.object(portraits, "score_sprites", wraps=portraits.score_sprites) as match:
+            cards = portraits.cards(frame, sprites, native)
+            self.assertEqual(cards["first"].point, (43, 705))
+            initial_calls = match.call_count
+            self.assertGreater(initial_calls, 1)
+
+            board_patch(frame, 0)[:] = 0
+            self.assertEqual(portraits.cards(frame, sprites, native.copy()), cards)
+            self.assertEqual(match.call_count, initial_calls)
+
+            first[:] = 0
+            self.assertEqual(portraits.cards(frame, sprites, native), {})
+            self.assertEqual(match.call_count, initial_calls + 1)
+
+    def test_same_portrait_checks_newly_loaded_sprites_and_ranks_only_the_requested_ones(self):
+        image = np.random.default_rng(21).integers(0, 256, (120, 120, 3), dtype=np.uint8)
+        portraits = Portraits()
+        reference = portraits.features(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
+        portraits.references["one"] = reference
+        with patch.object(portraits, "score_sprites", wraps=portraits.score_sprites) as match:
+            first, = portraits.matches(image, ("one", "two"))
+            self.assertEqual(first[1], "one")
+            portraits.references["two"] = reference
+            rival = (first[0], "two")
+            self.assertEqual(portraits.matches(image, ("one", "two")), [rival, first])
+            self.assertEqual(portraits.matches(image, ("two",)), [rival])
+            self.assertEqual([call.args[1] for call in match.call_args_list], [["one"], ["two"]])
+
     def test_dark_line_inside_card_uses_neighbor_to_confirm_borders(self):
         frame = read_image(ASSETS / "mainline-formation.jpg")
         frame[753:816, 101:103] = 0
