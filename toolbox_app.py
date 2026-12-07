@@ -15,6 +15,7 @@ from toolbox.android import saved_adb_path
 from toolbox.connections import ConnectionMonitor
 from toolbox.desktop_lock import SingleInstance
 from toolbox.local import DATA, DEFAULTS, load_settings, parse_exit_seconds, setting_values, write_json, write_png
+from toolbox.mainline_guides import family_by_sprite, sprite_tiers
 from toolbox.modes import Coordinator, MODES
 from toolbox.windows import enable_dpi_awareness
 
@@ -143,6 +144,18 @@ class App:
             self.guide_button = ttk.Button(tab, text="打开攻略", state="disabled",
                                            command=lambda: webbrowser.open(self.guide_url))
             self.guide_button.pack(anchor="w", pady=(6, 0))
+            self.missing_rows = ()
+            self.missing_images = []
+            self.missing_panel = ttk.Frame(tab)
+            self.missing_table = ttk.Treeview(self.missing_panel, columns=("entry", "cell"), height=3)
+            for column, heading, width in (("#0", "未识别塔塔（T2 参考图）", 198),
+                                           ("entry", "攻略条目", 85), ("cell", "站位", 95)):
+                self.missing_table.heading(column, text=heading, anchor="w")
+                self.missing_table.column(column, width=width, minwidth=60, anchor="w")
+            scroll = ttk.Scrollbar(self.missing_panel, command=self.missing_table.yview)
+            self.missing_table.configure(yscrollcommand=scroll.set)
+            scroll.pack(side="right", fill="y")
+            self.missing_table.pack(fill="x", expand=True)
             return
         values = self.settings[mode]
         self.inputs[mode] = inputs = {}
@@ -356,6 +369,36 @@ class App:
                 self.reason.set(str(exc))
         self.root.after(45, self.poll)
 
+    def show_unrecognized(self, rows):
+        if rows == self.missing_rows:
+            return
+        self.missing_rows = rows
+        self.missing_table.delete(*self.missing_table.get_children())
+        self.missing_images.clear()
+        if not rows:
+            self.missing_panel.pack_forget()
+            return
+        self.missing_panel.pack(fill="x", pady=(6, 0))
+        tiers = sprite_tiers()
+        t2 = {family: sprite for sprite, family in family_by_sprite().items()
+              if tiers[sprite] == 2 and not sprite.endswith("-glitter")}
+        for item in rows:
+            unit = item.unit
+            options = {}
+            if unit.family in t2:
+                path = self.data / "mainline-cache" / "sprites" / (t2[unit.family] + ".png")
+                try:
+                    with Image.open(path) as icon:
+                        icon.thumbnail((20, 20), Image.Resampling.LANCZOS)
+                        photo = ImageTk.PhotoImage(icon.convert("RGBA"))
+                    self.missing_images.append(photo)
+                    options["image"] = photo
+                except OSError:
+                    pass
+            row, column = divmod(item.cell, 5)
+            self.missing_table.insert("", "end", text=unit.name,
+                                      values=(item.entry, f"{row + 1} 行 {column + 1} 列"), **options)
+
     def draw(self, status):
         mode = ("仅观察" if self.observe.get() else "运行中" if status.running else "已暂停")
         self.phase.set(f"{mode} · {status.phase}")
@@ -373,6 +416,7 @@ class App:
                                   and self.mode not in {"rally", "mainline"} else "disabled")
         self.guide_url = status.guide_url if self.mode == "mainline" else ""
         self.guide_button.configure(state="normal" if self.guide_url else "disabled")
+        self.show_unrecognized(status.unrecognized if self.mode == "mainline" else ())
         if status.frame is not self.frame:
             self.frame = status.frame
             if self.frame is None:

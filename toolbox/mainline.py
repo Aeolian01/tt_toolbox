@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Run main-stage progression through the shared, foreground-checked ADB device."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import threading
 import time
 
@@ -8,8 +8,8 @@ import cv2
 
 from .android import AdbUnavailable, PACKAGE
 from .game import GameRecovery, WAIT_FOR_GAME
-from .mainline_formation import Editor, FormationError, Portraits
-from .mainline_guides import (LANE_GUIDE, LINEUP_SIZES, MAX_RETRIES, TATADEX, candidates, chapter_url,
+from .mainline_formation import Editor, FormationError, Portraits, UnrecognizedUnits
+from .mainline_guides import (LANE_GUIDE, LINEUP_SIZES, MAX_RETRIES, SITE, TATADEX, Unit, candidates, chapter_url,
                               family_by_sprite, fetch_chapter, sprite_tiers)
 from .mainline_lanes import enemy_lanes, recommend
 from .mainline_tatadex import boss_guides
@@ -27,6 +27,13 @@ UNLOCK_SECONDS = 16
 UNLOCK_ANIMATION_START = 2
 
 
+@dataclass(frozen=True)
+class MissingPlacement:
+    unit: Unit
+    entry: str
+    cell: int
+
+
 @dataclass
 class Session:
     stage: tuple[int, int] | None = None
@@ -34,9 +41,28 @@ class Session:
     tried: dict = field(default_factory=dict)
     guide_url: str = ""
     guide_cached: bool = False
+    shortened_boards: dict = field(default_factory=dict)
+    unrecognized: dict[str, MissingPlacement] = field(default_factory=dict)
 
     def attempt_keys(self):
         return self.tried.setdefault(self.stage, set())
+
+    def record_attempt(self, attempt):
+        if attempt is not None:
+            published, deployed = attempt
+            self.attempt_keys().add(published)
+            if published != deployed:
+                self.shortened_boards.setdefault(self.stage, set()).add(deployed)
+
+    def recognized(self, families):
+        for family in families:
+            self.unrecognized.pop(family, None)
+
+    def note_missing(self, guide, families):
+        entry = "通用推荐" if guide.source_url == LANE_GUIDE else f"{guide.chapter}-{guide.stages[0]}"
+        for cell, unit in enumerate(guide.board):
+            if unit and unit.family in families:
+                self.unrecognized.setdefault(unit.family, MissingPlacement(unit, entry, cell))
 
     def select_source(self, url, cached=False):
         self.guide_url = url
@@ -52,6 +78,7 @@ class Status:
     attempts: int = 0
     guide_url: str = ""
     guide_cached: bool = False
+    unrecognized: tuple[MissingPlacement, ...] = ()
 
 
 class Cancelled(Exception):
@@ -169,7 +196,8 @@ class Runtime:
         stage = scene.stage or self.session.stage
         same_stage = stage == self.session.stage
         self.status = Status(frame, scene, message, stage, len(self.session.tried.get(stage, ())),
-                             self.session.guide_url if same_stage else "", same_stage and self.session.guide_cached)
+                             self.session.guide_url if same_stage else "", same_stage and self.session.guide_cached,
+                             tuple(self.session.unrecognized.values()) if same_stage else ())
 
     def halt(self, epoch, frame, scene, message):
         if self.live(epoch):
@@ -215,8 +243,9 @@ class Runtime:
             self.session.stage = stage
             self.session.failed = None
             self.session.select_source("")
+            self.session.unrecognized.clear()
 
-    def start_fight(self, epoch, frame, scene, *, verify=None, guide_key=None, expected_count=None):
+    def start_fight(self, epoch, frame, scene, *, verify=None, attempt=None, expected_count=None):
         allowed = LINEUP_SIZES if expected_count is None else (expected_count,)
         if scene.count not in allowed:
             count = "14 或 15" if expected_count is None else str(expected_count)
@@ -225,26 +254,24 @@ class Runtime:
         self.set_stage(scene.stage)
         if scene.count == 14:
             if self.click(epoch, frame, scene, "confirm-short", verify=verify):
-                self.pending_guide = guide_key
+                self.pending_guide = attempt
                 self.publish(frame, scene, "已核对 14 只塔塔，等待游戏确认少一只上阵。")
             return
-        self.send_fight(epoch, frame, scene, guide_key, verify)
+        self.send_fight(epoch, frame, scene, attempt, verify)
 
-    def record_fight(self, guide_key):
-        if guide_key is not None:
-            self.session.attempt_keys().add(guide_key)
+    def record_fight(self, attempt):
+        self.session.record_attempt(attempt)
         self.session.failed = None
 
-    def send_fight(self, epoch, frame, scene, guide_key, verify=None):
+    def send_fight(self, epoch, frame, scene, attempt, verify=None):
         try:
             started = self.click(epoch, frame, scene, "fight", verify=verify)
         except OSError:
-            if guide_key is not None:
-                # ADB may report failure after Android received the start tap.
-                self.session.attempt_keys().add(guide_key)
+            # ADB may report failure after Android received the start tap.
+            self.session.record_attempt(attempt)
             raise
         if started:
-            self.record_fight(guide_key)
+            self.record_fight(attempt)
             self.publish(frame, scene, "已开始挑战，等待游戏确认战斗。")
 
     def lane_guide(self, epoch, editor, scene, lanes, *, cached_only=False):
@@ -261,6 +288,7 @@ class Runtime:
                 except (OSError, ValueError, cv2.error) as exc:
                     raise FormationError("通用推荐所需的塔塔图标无法读取，已暂停。") from exc
                 present = editor.scan(sprites)
+                self.session.recognized(present)
                 guide = recommend(*scene.stage, lanes, present)
                 if guide is not None:
                     self.lane_cache[cache_key] = guide
@@ -270,7 +298,7 @@ class Runtime:
     def guide_candidates(self, epoch, editor, frame, scene, guides, tried):
         chapter, stage = scene.stage
         ranked = list(candidates(guides, stage, tried))
-        yield from (guide for guide in ranked if stage in guide.stages)
+        yield from (guide for guide in ranked if not scene.boss or stage in guide.stages)
         if not self.live(epoch):
             raise Cancelled
         if scene.boss:
@@ -291,7 +319,6 @@ class Runtime:
             guide = self.lane_guide(epoch, editor, scene, lanes, cached_only=cached_only)
             if guide is not None:
                 yield guide
-        yield from (guide for guide in ranked if stage not in guide.stages)
 
     def fight_with_guide(self, epoch, frame, scene):
         self.set_stage(scene.stage)
@@ -317,8 +344,9 @@ class Runtime:
 
         editor = Editor(BoardInput(self, epoch, scene.stage), self.portraits)
         missing = None
-        seen = set(tried)
-        for guide in self.guide_candidates(epoch, editor, frame, scene, guides, tried):
+        played = tried.union(self.session.shortened_boards.get(scene.stage, ()))
+        seen = set(played)
+        for guide in self.guide_candidates(epoch, editor, frame, scene, guides, played):
             if not self.live(epoch):
                 return
             if guide.key in seen:
@@ -336,19 +364,35 @@ class Runtime:
                 self.halt(epoch, frame, scene, "攻略塔塔图标暂时无法读取，已暂停。")
                 return
             present = editor.scan(sprites)
-            if present != set(sprites.values()):
-                names = tuple(unit.name for unit in guide.units if unit.family not in present)
+            self.session.recognized(present)
+            absent = set(sprites.values()) - present
+            self.session.note_missing(guide, absent)
+            names = tuple(unit.name for unit in guide.units if unit.family in absent)
+            lineup = guide
+            message = "攻略阵容已核齐，正在逐格布阵。"
+            if len(names) == 1 and expected_count == 15 and guide.url.startswith(SITE + "/"):
+                lineup = replace(guide, board=tuple(unit if unit and unit.family in present else None
+                                                    for unit in guide.board))
+                if lineup.key in played:
+                    continue
+                message = f"未确认 {names[0]}，该格留空。其余 14 只按攻略原位布阵。"
+            elif names:
                 if missing is None or len(names) < len(missing[0]):
                     missing = names, guide
                 continue
             if guide.source_url == LANE_GUIDE and enemy_lanes(editor.io.read()[0]) != enemy_lanes(frame):
                 raise FormationError("敌方五路预览已变化，请核对后按 F8。")
-            self.publish(self.status.frame, scene, "攻略阵容已核齐，正在逐格布阵。")
-            verify = editor.apply(guide, sprites)
+            self.publish(self.status.frame, scene, message)
+            try:
+                verify = editor.apply(lineup, sprites)
+            except UnrecognizedUnits as exc:
+                self.session.note_missing(guide, exc.families)
+                raise
             fresh, current = editor.io.read()
             if not verify(fresh):
                 raise FormationError("开战前阵容复核失败，请检查站位。")
-            self.start_fight(epoch, fresh, current, verify=verify, guide_key=guide.key, expected_count=expected_count)
+            self.start_fight(epoch, fresh, current, verify=verify, attempt=(guide.key, lineup.key),
+                             expected_count=len(lineup.units))
             return
         if missing:
             names, guide = missing
@@ -401,14 +445,14 @@ class Runtime:
                 return
             transition, self.transition = self.transition, None
             if transition == "confirm-short":
-                guide_key, self.pending_guide = self.pending_guide, None
+                attempt, self.pending_guide = self.pending_guide, None
                 if scene.kind == "confirm-short":
-                    self.send_fight(epoch, frame, scene, guide_key)
+                    self.send_fight(epoch, frame, scene, attempt)
                     return
                 if scene.kind != "battle" or scene.stage not in (None, self.session.stage):
                     self.halt(epoch, frame, scene, "未确认少一只的开战提示，请核对游戏画面。")
                     return
-                self.record_fight(guide_key)
+                self.record_fight(attempt)
             if (self.resume_until is None and transition in {"map", "victory", "milestone"} and scene.kind == "formation"
                     and self.session.stage and scene.stage <= self.session.stage):
                 self.halt(epoch, frame, scene, "地图未确认进入后续关卡，请核对后按 F8。")

@@ -50,6 +50,7 @@ class Status:
     running: bool = False
     detail: str = ""
     guide_url: str = ""
+    unrecognized: tuple = ()
 
 
 def fishing_config(values, observe):
@@ -209,7 +210,7 @@ class ModeRuntime:
             if status.guide_cached:
                 source += "（本地缓存）"
             return Status(phase, status.message, f"已试攻略阵容 {status.attempts}/{MAX_RETRIES}", status.frame,
-                          runtime.enabled.is_set(), source, status.guide_url)
+                          runtime.enabled.is_set(), source, status.guide_url, status.unrecognized)
         scene = status.scene
         counts = f"已确认累计 {status.spent:,}" if status.spend_incomplete else f"累计 {status.spent:,}"
         if status.resumable:

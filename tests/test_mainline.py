@@ -355,7 +355,7 @@ class ReplayTests(unittest.TestCase):
         self.session.stage = self.session.failed = PREP.stage
         self.worker.portraits.load = Mock()
         edit = editor.return_value
-        edit.scan.return_value = {unit.sprite for unit in lineup().units[:-1]}
+        edit.scan.return_value = {unit.sprite for unit in lineup().units[:-2]}
         self.observe(PREP)
         self.assertFalse(self.worker.enabled.is_set())
         self.assertIn("塔塔 14", self.worker.status.message)

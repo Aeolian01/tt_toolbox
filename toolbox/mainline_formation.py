@@ -34,6 +34,12 @@ class FormationError(Exception):
     pass
 
 
+class UnrecognizedUnits(FormationError):
+    def __init__(self, families):
+        super().__init__("布阵时未能认出全部目标塔塔，请查看未识别列表。")
+        self.families = set(families)
+
+
 class Portraits:
     def __init__(self, cache_dir=None):
         self.sift = cv2.SIFT_create(contrastThreshold=.019)
@@ -289,7 +295,9 @@ class Editor:
             if same_rack(frame, fresh):
                 break
             frame = fresh
-        if remaining or not self.complete(empty, verified, frame, expected_count):
+        if remaining:
+            raise UnrecognizedUnits(remaining)
+        if not self.complete(empty, verified, frame, expected_count):
             raise FormationError("阵容未能全部复核，请检查站位。")
         return lambda fresh: self.complete(empty, verified, fresh, expected_count)
 

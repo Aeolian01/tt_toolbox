@@ -10,8 +10,8 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
-from toolbox.mainline import Runtime
-from toolbox.mainline_formation import FormationError, Portraits
+from toolbox.mainline import MissingPlacement, Runtime
+from toolbox.mainline_formation import FormationError, Portraits, UnrecognizedUnits
 from toolbox.mainline_guides import (Guide, LANE_GUIDE, TATADEX, fetch_chapter, reviewed_chapter,
                                    source_board, source_label)
 from toolbox.mainline_lanes import BEATS, enemy_lanes, family_roles, recommend
@@ -242,12 +242,95 @@ class GuideRoutingTests(unittest.TestCase):
         self.worker.lane_guide = Mock(return_value=generic)
         order = self.worker.guide_candidates(self.worker.epoch, Mock(), self.frame, scene, (near, exact), set())
         self.assertEqual(next(order), exact)
+        self.assertEqual(next(order), near)
         self.worker.lane_guide.assert_not_called()
-        self.assertEqual(list(order), [generic, near])
+        self.assertEqual(list(order), [generic])
         self.worker.lane_guide.return_value = None
         self.assertEqual(list(self.worker.guide_candidates(
             self.worker.epoch, Mock(), self.frame, scene, (near, exact), {exact.key})), [near])
         boss.assert_not_called()
+
+    @patch("toolbox.mainline.Editor")
+    def test_31_9_keeps_critter_positions_with_one_unconfirmed_and_skips_repeat(self, edit):
+        scene = replace(self.scene, stage=(31, 9), boss=False)
+        cells = grid()
+        cells[1], cells[22] = cells[22], cells[1]
+        exact = Guide(31, (7, 8, 9), "stage-31-7", "", source_board(cells))
+        gap = 6
+        short = replace(exact, board=exact.board[:gap] + (None,) + exact.board[gap + 1:])
+        same_board = replace(short, stages=(8,), anchor="stage-31-8")
+        near_cells = cells.copy()
+        near_cells[2], near_cells[3] = near_cells[3], near_cells[2]
+        near = Guide(31, (11,), "stage-31-11", "", source_board(near_cells))
+        self.worker.chapter_cache[31] = (same_board, near, exact)
+        self.worker.set_stage(scene.stage)
+        self.worker.session.failed = scene.stage
+        self.worker.lane_guide = Mock(side_effect=AssertionError("unexpected generic formation"))
+        editor = edit.return_value
+        editor.scan.side_effect = [{unit.family for unit in short.units}, {unit.family for unit in near.units}]
+        editor.io.read.return_value = self.frame, replace(scene, full=False, count=14)
+        editor.apply.return_value = lambda frame: True
+
+        self.observe(scene)
+        editor.apply.assert_called_once_with(short, exact.matching_sprites)
+        self.assertEqual(self.worker.status.guide_url, exact.url)
+        self.assertEqual(self.worker.status.unrecognized, (MissingPlacement(exact.board[gap], "31-7", gap),))
+        self.assertFalse(self.worker.session.attempt_keys())
+        self.assertEqual(self.worker.transition, "confirm-short")
+        self.observe(Scene("confirm-short", point=(318, 541)))
+        self.assertEqual(self.worker.session.attempt_keys(), {exact.key})
+
+        self.observe(Scene("battle", scene.stage))
+        self.observe(Scene("defeat", point=(173, 857)))
+        editor.io.read.return_value = self.frame, scene
+        self.observe(scene)
+        self.assertEqual(editor.apply.call_args.args[0], near)
+        self.assertEqual(self.worker.session.attempt_keys(), {exact.key, near.key})
+        self.assertEqual(editor.scan.call_count, 2)
+        self.assertEqual(self.worker.status.unrecognized, ())
+
+    @patch("toolbox.mainline.Editor")
+    def test_missing_units_remain_visible_with_fallback_and_clear_on_next_stage(self, edit):
+        exact = chapter_guide(9, grid())
+        near = replace(exact, anchor="stage-30-8", stages=(8,), board=source_board(list(family_roles())[15:30] + [None] * 10))
+        scene = replace(self.scene, stage=(30, 9), boss=False)
+        self.worker.chapter_cache[30] = (near, exact)
+        editor = edit.return_value
+        editor.scan.side_effect = [{u.family for u in exact.units[2:]}, {u.family for u in near.units}]
+        editor.io.read.return_value = self.frame, scene
+        editor.apply.return_value = lambda frame: True
+        self.worker.fight_with_guide(self.worker.epoch, self.frame, scene)
+        self.assertEqual(self.worker.status.guide_url, near.url)
+        self.assertEqual(self.worker.status.unrecognized,
+                         tuple(MissingPlacement(exact.board[i], "30-9", i) for i in (0, 1)))
+        self.worker.set_stage((30, 10))
+        self.worker.publish(self.frame, replace(scene, stage=(30, 10)), "")
+        self.assertFalse(self.worker.status.unrecognized)
+
+    @patch("toolbox.mainline.Editor")
+    def test_unit_lost_during_placement_is_reported(self, edit):
+        exact = chapter_guide(50, grid())
+        self.worker.chapter_cache[30] = (exact,)
+        editor = edit.return_value
+        editor.scan.return_value = {u.family for u in exact.units}
+        editor.apply.side_effect = UnrecognizedUnits({exact.board[3].family})
+        with self.assertRaises(UnrecognizedUnits):
+            self.worker.fight_with_guide(self.worker.epoch, self.frame, self.scene)
+        self.worker.halt(self.worker.epoch, self.frame, self.scene, "布阵暂停")
+        self.assertEqual(self.worker.status.unrecognized, (MissingPlacement(exact.board[3], "30-50", 3),))
+        self.worker.send.assert_not_called()
+
+    @patch("toolbox.mainline.Editor")
+    def test_published_fourteen_requires_all_fourteen(self, edit):
+        exact = chapter_guide(9, grid(14))
+        scene = replace(self.scene, stage=(30, 9), boss=False)
+        self.worker.chapter_cache[30] = (exact,)
+        self.worker.lane_guide = Mock(return_value=None)
+        edit.return_value.scan.return_value = {u.family for u in exact.units[:-1]}
+        self.worker.fight_with_guide(self.worker.epoch, self.frame, scene)
+        edit.return_value.apply.assert_not_called()
+        self.worker.send.assert_not_called()
+        self.assertIn(exact.units[-1].name, self.worker.status.message)
 
     @patch("toolbox.mainline.Editor")
     def test_changed_lane_after_preflight_preserves_board(self, edit):
