@@ -508,6 +508,35 @@ class ScreenTests(unittest.TestCase):
 
 
 class FormationTests(unittest.TestCase):
+    def test_dark_line_inside_card_uses_neighbor_to_confirm_borders(self):
+        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        frame[753:816, 101:103] = 0
+        portrait = frame[760:810, 87:143].copy()
+        portraits = Portraits()
+        portraits.matches = Mock(side_effect=lambda crop, sprites: [(24, "bubbit")]
+                                  if np.array_equal(crop, portrait) else [])
+        for neighbors in (True, False):
+            with self.subTest(neighbors=neighbors):
+                if not neighbors:
+                    frame[746:825, :83] = 255
+                    frame[746:825, 147:] = 255
+                card = portraits.cards(frame, {"bubbit": "droppit"}).get("droppit")
+                self.assertEqual(card.point if card else None, (114, 784) if neighbors else None)
+
+    def test_recovers_a_visible_card_with_its_left_border_faded(self):
+        frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
+        sprites = {"surgehoof": "zapuni"}
+        for shift, expected in ((0, (43, 705)), (-9, None)):
+            with self.subTest(shift=shift):
+                faded = np.roll(frame, shift, axis=1)
+                faded[674:737, :18] = 255
+                first_card = faded[681:731, 16 + shift:72 + shift]
+                portraits = Portraits()
+                portraits.matches = Mock(side_effect=lambda crop, sprites: [(24, "surgehoof")]
+                                         if np.array_equal(crop, first_card) else [])
+                card = portraits.cards(faded, sprites).get("zapuni")
+                self.assertEqual(card.point if card else None, expected)
+
     def test_scroll_waits_for_the_roster_to_stop(self):
         frame = cv2.imread(str(ASSETS / "mainline-formation.jpg"))
         moving = np.roll(frame, 33, axis=1)

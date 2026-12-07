@@ -2,6 +2,7 @@
 """Find roster cards and verify the board after each drag."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from itertools import combinations
 import time
 from urllib.error import HTTPError
 
@@ -155,10 +156,25 @@ class Portraits:
             edges = np.diff(np.r_[False, strip, False].astype(int))
             starts = np.flatnonzero(edges == 1) + 8
             ends = np.flatnonzero(edges == -1) + 8
-            lines = [(left, right) for left, right in zip(starts, ends, strict=True) if right - left <= 4]
-            for (x, _), (right, _) in zip(lines, lines[1:]):
-                if not 61 <= right - x <= 64 or right >= 398:
-                    continue
+            borders = [left for left, right in zip(starts, ends, strict=True) if right - left <= 4]
+            spans = [(left, right) for left, right in zip(borders, borders[1:])
+                     if 61 <= right - left <= 64 and right < 398]
+            if spans:
+                left, right = spans[0]
+                # The edge fade can hide the left border of the first visible card.
+                edge_right = borders[0]
+                edge_left = edge_right - (right - left)
+                if 8 <= edge_left < 18 and 8 <= left - edge_right <= 11:
+                    spans.insert(0, (edge_left, edge_right))
+                # Dimmed artwork can add a dark vertical line between the real borders.
+                # Recover a split card only when its gap to a confirmed neighbour also fits.
+                neighbors = tuple(spans)
+                for left, right in combinations(borders, 2):
+                    if (61 <= right - left <= 64 and right < 398 and (left, right) not in neighbors
+                            and any(8 <= left - end <= 11 or 8 <= start - right <= 11
+                                    for start, end in neighbors)):
+                        spans.append((left, right))
+            for x, right in spans:
                 # Use the original pixels for the covered artwork on dimmed, deployed cards.
                 crop = source[round((y + 14) * sy):round((y + 64) * sy),
                               round((x + 4) * sx):round((right - 2) * sx)]
