@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Exercise both release assets under a disposable Windows user-data path."""
 import argparse
-import filecmp
 import hashlib
 import os
 from pathlib import Path
@@ -10,8 +9,6 @@ from tempfile import TemporaryDirectory
 import time
 import _winapi
 from zipfile import ZipFile
-
-from build_portable import seven_zip
 
 
 def wait_for_probe_exit(pid):
@@ -113,20 +110,12 @@ def check_gui_launch(root, data, env, command):
         raise ValueError("Relaunch failed to preserve or refill the mainline cache")
 
 
-def verify_zip(archive, compact=None):
+def verify_zip(archive):
     with TemporaryDirectory(prefix="Tata ZIP 验证 ") as folder:
         stage = Path(folder)
         with ZipFile(archive) as bundle:
             bundle.extractall(stage)
         root = stage / "tt_toolbox"
-        if compact:
-            with TemporaryDirectory(prefix="Tata 7z ") as folder_7z:
-                output = Path(folder_7z)
-                subprocess.run([seven_zip(), "x", "-y", str(compact.resolve()), "-o" + str(output)], check=True)
-                expected = {p.relative_to(stage) for p in root.rglob("*") if p.is_file()}
-                actual = {p.relative_to(output) for p in output.rglob("*") if p.is_file()}
-                if actual != expected or not all(filecmp.cmp(stage / p, output / p, shallow=False) for p in expected):
-                    raise ValueError("The compact 7z files differ from the release ZIP")
         user = stage / "user"
         env = dict(os.environ, LOCALAPPDATA=str(user))
         check_gui_launch(root, user / "TataToolbox", env, ["cmd.exe", "/d", "/c", "start-toolbox.bat"])
@@ -170,11 +159,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path)
     parser.add_argument("--zip", type=Path, required=True)
-    parser.add_argument("--compact", type=Path)
     parser.add_argument("--version")
     args = parser.parse_args()
     if bool(args.exe) != bool(args.version):
         parser.error("--exe and --version must be supplied together")
-    verify_zip(args.zip, args.compact)
+    verify_zip(args.zip)
     if args.exe:
         verify(args.exe, args.zip, args.version)

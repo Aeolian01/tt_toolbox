@@ -2,10 +2,8 @@
 """Build tt_toolbox.zip from the committed tree and the Windows x64 runtime."""
 import argparse
 import hashlib
-import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import sysconfig
@@ -42,10 +40,6 @@ def include_package(relative):
     if relative.match("PIL/_avif.*.pyd"):
         return False
     return not (relative.parts[0] == "numpy" and "tests" in relative.parts)
-
-
-def seven_zip():
-    return shutil.which("7z") or str(Path(os.environ["ProgramFiles"]) / "7-Zip/7z.exe")
 
 
 def add_calibration(bundle, calibration):
@@ -89,15 +83,6 @@ def build(args):
                 if file.is_file() and include_package(relative):
                     bundle.write(file, runtime + "Lib/site-packages/" + relative.as_posix())
             add_calibration(bundle, args.calibration)
-        if args.compact:
-            unpacked = stage / "unpacked"
-            with ZipFile(archive) as bundle:
-                bundle.extractall(unpacked)
-            compact = stage / "tt_toolbox.7z"
-            subprocess.run([seven_zip(), "a", "-t7z", "-mx=9", "-md=64m", "-mmt=2", "-ms=on",
-                            str(compact.resolve()), PREFIX.rstrip("/")], cwd=unpacked, check=True)
-            args.compact.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(compact, args.compact)
         archive.replace(args.output)
 
 
@@ -106,6 +91,5 @@ if __name__ == "__main__":
     parser.add_argument("--runtime", required=True, type=Path, help="python-3.13.17-amd64.zip")
     parser.add_argument("--calibration", required=True, type=Path, help="1080x2400 r3 calibration ZIP")
     parser.add_argument("--output", required=True, type=Path, help="destination for the finished ZIP")
-    parser.add_argument("--compact", type=Path, help="also create a solid 7z of the same directory")
     parser.add_argument("--wheels", type=Path, help="optional local directory of Windows x64 wheels")
     build(parser.parse_args())
