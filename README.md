@@ -117,6 +117,8 @@ S 级宝物按玫红色品级标记识别，紫色为 B 级。当两个阈值会
 
 在 GitHub 打开 **Actions → Windows 便携版发布 → Run workflow**，填写未使用的版本标签，运行一次即可。工作流构建两个 ZIP，在独立的 Windows 运行器上更新 Defender 病毒库，扫描两个 ZIP 和包内 EXE，再测试两个版本的首次启动和重复启动。全部通过后，发布任务取回同一份构建附件，核对三项 SHA-256，并将两个 ZIP 和校验值发布到该版本的正式 Release。扫描或测试失败时，工作流停止发布。
 
+更新公告是可选的。需要公告时，将 Markdown 文件和本版改动一起提交并推送到待发布分支。文件名必须与运行工作流时填写的完整标签一致，例如标签 `v2026.12.07.2` 对应 `release-notes/v2026.12.07.2.md`。Release 会先显示公告，再显示下载说明和 SHA-256。对应文件缺失、为空或只有空白时，照常发布，页面只显示下载说明和校验值。[查看公告示例](release-notes/v2026.12.07.1.md)
+
 需要在本地复核时，下载该次运行的 `windows-portable-<运行尝试次数>` 附件并解压。在已更新 Defender 病毒库的隔离 Windows 环境中执行 `./tools/scan_portable.ps1 -Directory <候选文件目录> -OfflineOnly`。已有检出需要单独查明原因并记录复核结论。
 
 在 Windows x64 上用 Python 3.13 构建。将官方 `python-3.13.17-amd64.zip` 和围猎 r3 校准 ZIP 放在项目目录的上一级，执行下列命令。脚本校验这两个文件，从 Git 的当前提交读取项目文件和依赖版本。可加 `--wheels 目录` 使用本地 wheel 离线构建。[Python 运行包](https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip) · [围猎 r3](https://github.com/Aeolian01/tt_toolbox/releases/download/hunt-calibration-1080x2400/hunt-calibration-1080x2400-r3.zip)

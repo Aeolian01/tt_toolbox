@@ -138,9 +138,18 @@ jobs:
           ./tools/expand_launcher.ps1 -Directory $directory
           ./tools/check_reviewed_assets.ps1 -Directory $directory -ExeHash $env:EXE_HASH -ExeZipHash $env:EXE_ZIP_HASH -ZipHash $env:ZIP_HASH
           $notes = "$env:RUNNER_TEMP/release-notes.md"
-          @("Windows x64。两个版本均内置 Python、ADB 和 1080×2400 围猎 r3 校准。", "",
+          $announcementPath = Join-Path 'release-notes' "$env:RELEASE_TAG.md"
+          $announcement = if (Test-Path -LiteralPath $announcementPath -PathType Leaf) {
+            Get-Content -LiteralPath $announcementPath -Raw -Encoding utf8 -ErrorAction Stop
+          }
+          @(
+            if (-not [string]::IsNullOrWhiteSpace($announcement)) {
+              $announcement.TrimEnd()
+              ""
+            }
+            "Windows x64。两个版本均内置 Python、ADB 和 1080×2400 围猎 r3 校准。", "",
             "- 启动版：解压 tt_toolbox-exe.zip，双击 tt_toolbox.exe。",
             "- 目录版：完整解压 tt_toolbox.zip，双击 start-toolbox.bat。", "",
             "SHA-256", "", "- tt_toolbox-exe.zip — $env:EXE_ZIP_HASH", "- 包内 tt_toolbox.exe — $env:EXE_HASH",
             "- tt_toolbox.zip — $env:ZIP_HASH") | Set-Content -LiteralPath $notes -Encoding utf8
-          gh release create $env:RELEASE_TAG "$directory/tt_toolbox-exe.zip" "$directory/tt_toolbox.zip" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --generate-notes --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
+          gh release create $env:RELEASE_TAG "$directory/tt_toolbox-exe.zip" "$directory/tt_toolbox.zip" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
