@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from .local import write_bytes
-from .mainline_guides import fetch
+from .mainline_guides import family_by_sprite, fetch
 from .mainline_vision import BOARD_POINTS
 
 
@@ -26,6 +26,7 @@ PLANNER = "https://jeremycanlas.github.io"
 SPRITE_LIMIT = 300_000
 PORTRAIT_CACHE_SIZE = 512
 ROSTER_QUERY_LIMIT = 32
+RECOGNITION_ATTEMPTS = 3
 
 
 @dataclass(frozen=True)
@@ -50,15 +51,23 @@ class RosterChanged(UnrecognizedUnits):
 
 
 @dataclass
+class RosterPage:
+    strips: tuple[np.ndarray, ...]
+    cards: dict[str, tuple[Card, np.ndarray]]
+
+
+@dataclass
 class RosterCache:
     first: np.ndarray | None = None
     families: set[str] = field(default_factory=set)
     missing_by_query: dict = field(default_factory=dict)
+    pages: list[RosterPage] = field(default_factory=list)
 
     def reset(self):
         self.first = None
         self.families.clear()
         self.missing_by_query.clear()
+        self.pages.clear()
 
 
 class Portraits:
@@ -239,9 +248,13 @@ def card_selected(frame, point):
     return np.count_nonzero(mark) >= 55 and np.count_nonzero(hsv[:, :, 2] < 160) > hsv.size / 3 * .65
 
 
-def same_rack(first, second):
+def rack_strips(frame):
     # The game alternates between the level and favourite at the top of each card.
-    return all(np.mean(cv2.absdiff(first[row, 12:397], second[row, 12:397])) < 6 for row in PORTRAIT_ROWS)
+    return tuple(frame[row, 12:397] for row in PORTRAIT_ROWS)
+
+
+def same_rack(first, second):
+    return all(patch_delta(a, b) < 6 for a, b in zip(rack_strips(first), rack_strips(second), strict=True))
 
 
 def first_column_aligned(frame):
@@ -292,6 +305,15 @@ class Editor:
         self.cached_missing = set()
         self.verify_all = False
 
+    def read_confirmed(self, check, error):
+        for remaining in range(RECOGNITION_ATTEMPTS - 1, -1, -1):
+            frame, scene = self.io.read()
+            if check(frame, scene):
+                return frame, scene
+            if remaining:
+                self.io.retry_recognition(frame, scene)
+        raise FormationError(error)
+
     def scroll(self, direction):
         self.io.swipe(*direction, guard=self.io.all_selected)
         deadline = time.monotonic() + SCROLL_SETTLE_SECONDS
@@ -323,33 +345,51 @@ class Editor:
 
     def scan(self, sprites):
         families = set(sprites.values())
-        frame, scene = self.io.read()
-        if not self.io.all_selected(frame):
-            raise FormationError("请在上阵页选择「全部」塔塔后按 F8。")
-        if scene.count is None:
-            raise FormationError("读不出上阵塔塔数量。")
+        frame, scene = self.read_confirmed(
+            lambda image, current: current.count is not None and self.io.all_selected(image),
+            "多次识别仍未确认上阵人数或「全部」筛选，请检查上阵页。")
         if scene.count:
             self.io.clear(frame, scene.count)
-            frame, scene = self.io.read()
-            if scene.count != 0:
-                raise FormationError("一键下阵后未确认人数为 0/15，请检查上阵页。")
+            frame, scene = self.read_confirmed(lambda _, current: current.count == 0,
+                                               "一键下阵后多次识别仍未确认人数为 0/15，请检查上阵页。")
         frame = self.first_page(frame)
-        if self.roster.first is None or not same_rack(self.roster.first, frame):
+        index_all = self.roster.first is None or not same_rack(self.roster.first, frame)
+        if index_all:
             self.roster.reset()
-            self.roster.first = frame.copy()
+            first = frame
+            catalog = family_by_sprite() | sprites
+            self.portraits.load(catalog, cached_only=True)
         query = self.portraits.query_key(sprites)
         missing = self.roster.missing_by_query.get(query, frozenset()) if not self.verify_all else frozenset()
         needed = families if self.verify_all else families - self.roster.families - missing
         self.reused_roster = not needed
-        if self.reused_roster:
+        if self.reused_roster and not index_all:
             self.cached_missing.update(missing)
             self.io.report(frame, scene, "已从缓存读取本关攻略所需的塔塔。")
             return families - missing
-        self.io.report(frame, scene, f"正在识别列表中的 {len(needed)} 只待确认塔塔。")
+        message = ("首次扫描待上阵列表，正在记录所有塔塔的位置。" if index_all
+                   else f"正在识别列表中的 {len(needed)} 只待确认塔塔。")
+        self.io.report(frame, scene, message)
+        pages = []
         found = set()
         for _ in range(PAGES):
-            found.update(self.portraits.cards(frame, sprites, self.io.native_frame))
-            if needed <= found:
+            if index_all:
+                cards = self.portraits.cards(frame, catalog, self.io.native_frame)
+                found.update(cards)
+                if not families <= found and sprites != catalog:
+                    # Preserve guide-specific matches when a full-catalog match was inconclusive.
+                    points = {card.point for card in cards.values()}
+                    for family, card in self.portraits.cards(frame, sprites, self.io.native_frame).items():
+                        if family not in cards and card.point not in points:
+                            cards[family] = card
+                            points.add(card.point)
+                    found.update(cards)
+                pages.append(RosterPage(tuple(strip.copy() for strip in rack_strips(frame)),
+                                        {family: (card, card_patch(frame, card.point).copy())
+                                         for family, card in cards.items()}))
+            else:
+                found.update(self.portraits.cards(frame, sprites, self.io.native_frame))
+            if not index_all and needed <= found:
                 self.reused_roster = found != families
                 found.update(families - missing)
                 break
@@ -363,17 +403,19 @@ class Editor:
             frame = fresh
         else:
             raise FormationError("塔塔列表未能完整核对。")
+        if index_all:
+            self.roster.first = first.copy()
+            self.roster.pages = pages
         if found - self.roster.families:
             self.roster.missing_by_query = {key: absent for key, absent in self.roster.missing_by_query.items()
                                             if found.isdisjoint(absent)}
         self.roster.families.difference_update(families - found)
         self.roster.families.update(found)
-        return found
+        return families & found
 
     def apply(self, guide, sprites):
-        empty, scene = self.io.read()
-        if scene.count != 0:
-            raise FormationError("布阵前未确认人数为 0/15，请检查上阵页。")
+        empty, _ = self.read_confirmed(lambda _, scene: scene.count == 0,
+                                       "布阵前多次识别仍未确认人数为 0/15，请检查上阵页。")
         remaining = {unit.family: cell for cell, unit in enumerate(guide.board) if unit is not None}
         omitted = set(sprites.values()) - remaining.keys()
         expected_count = len(guide.units)
@@ -382,8 +424,8 @@ class Editor:
         if self.roster.first is not None and not same_rack(self.roster.first, frame):
             self.roster.reset()
             raise FormationError("布阵首屏与核对阵容时不同，请重新核对塔塔列表。")
-        for _ in range(PAGES):
-            frame = self.place_visible(frame, sprites, remaining, verified, omitted)
+        for page in range(PAGES):
+            frame = self.place_visible(frame, sprites, remaining, verified, omitted, page=page)
             if not remaining:
                 break
             fresh = self.scroll(RIGHT)
@@ -401,45 +443,80 @@ class Editor:
             raise UnrecognizedUnits(remaining)
         if not self.complete(empty, verified, frame, expected_count):
             self.recheck_board(empty, verified, guide, sprites)
-        return lambda fresh: Editor.complete(empty, verified, fresh, expected_count)
+        portraits = self.portraits
+
+        def verify(fresh, native=None):
+            return (Editor.complete(empty, verified, fresh, expected_count)
+                    or (native is not None and not Editor.unconfirmed_cells(
+                        empty, verified, guide, sprites, portraits, fresh, native)))
+
+        return verify
+
+    @staticmethod
+    def unconfirmed_cells(empty, verified, guide, sprites, portraits, frame, native):
+        changed = changed_cells(empty, frame)
+        source = frame if native is None else native
+        sy, sx = (n / s for n, s in zip(source.shape[:2], frame.shape[:2], strict=True))
+        unresolved = []
+        for cell, unit in enumerate(guide.board):
+            if unit is None:
+                continue
+            samples = verified.get(cell)
+            patch = board_patch(frame, cell)
+            if samples and cell in changed:
+                if any(same_placement(sample, patch) for sample in samples):
+                    continue
+                x, y = BOARD_POINTS[cell]
+                # Cover the whole sprite inside its own cell, above the drag target at its feet.
+                portrait = source[round((y - 40) * sy):round((y + 12) * sy),
+                                  round((x - 25) * sx):round((x + 25) * sx)]
+                match = portraits.identify(portrait, sprites)
+                if match is not None and match[0] == unit.family:
+                    # Keep both post-drag samples and the latest confirmed animation frame.
+                    samples[2:] = [patch.copy()]
+                    continue
+            unresolved.append(cell)
+        return unresolved
 
     def recheck_board(self, empty, verified, guide, sprites):
         count = len(guide.units)
-        for _ in range(3):
+        for remaining in range(RECOGNITION_ATTEMPTS - 1, -1, -1):
             frame, scene = self.io.read()
-            if scene.count != count:
-                continue
-            changed = changed_cells(empty, frame)
-            source = self.io.native_frame if self.io.native_frame is not None else frame
-            sy, sx = (n / s for n, s in zip(source.shape[:2], frame.shape[:2], strict=True))
-            unresolved = []
-            for cell, unit in enumerate(guide.board):
-                if unit is None:
-                    continue
-                samples = verified.get(cell)
-                patch = board_patch(frame, cell)
-                if samples and cell in changed:
-                    if any(same_placement(sample, patch) for sample in samples):
-                        continue
-                    x, y = BOARD_POINTS[cell]
-                    # Cover the whole sprite inside its own cell, above the drag target at its feet.
-                    portrait = source[round((y - 40) * sy):round((y + 12) * sy),
-                                      round((x - 25) * sx):round((x + 25) * sx)]
-                    match = self.portraits.identify(portrait, sprites)
-                    if match is not None and match[0] == unit.family:
-                        samples.append(patch.copy())
-                        continue
-                unresolved.append(cell)
-            if not unresolved:
-                return
+            if scene.count == count:
+                unresolved = self.unconfirmed_cells(empty, verified, guide, sprites, self.portraits,
+                                                   frame, self.io.native_frame)
+                if not unresolved:
+                    return
+            if remaining:
+                self.io.retry_recognition(frame, scene)
         if scene.count != count:
             raise FormationError(f"未能确认上阵人数为 {count}/15，请检查上阵页。")
         cells = "、".join(f"{cell // 5 + 1}行{cell % 5 + 1}列（{guide.board[cell].name}）" for cell in unresolved)
         raise FormationError(f"阵容复核未通过，请检查站位 · {cells}")
 
-    def place_visible(self, frame, sprites, remaining, verified, omitted):
+    def place_visible(self, frame, sprites, remaining, verified, omitted, *, page=None):
+        viewport = self.roster.pages[page] if page is not None and page < len(self.roster.pages) else None
+        # A fresh match can find a previously missing unit in a short lineup.
+        cached = None if self.reused_roster and omitted else viewport
+        same_page = cached is not None and all(
+            patch_delta(saved, fresh) < 6 for saved, fresh in zip(cached.strips, rack_strips(frame), strict=True))
         while remaining:
-            cards = self.portraits.cards(frame, sprites, self.io.native_frame)
+            cards = {}
+            if cached is not None:
+                targets = remaining.keys() & cached.cards.keys()
+                for family in targets:
+                    card, patch = cached.cards[family]
+                    if np.array_equal(patch, card_patch(frame, card.point)):
+                        cards[family] = Card(family, card.point, False)
+                if (not targets and same_page and remaining.keys() <=
+                        {family for viewport in self.roster.pages for family in viewport.cards}):
+                    break
+            if not cards:
+                cards = self.portraits.cards(frame, sprites, self.io.native_frame)
+                if viewport is not None:
+                    viewport.cards.update({family: (card, card_patch(frame, card.point).copy())
+                                           for family, card in cards.items() if not card.selected})
+                cached = None
             if self.reused_roster and (appeared := omitted.intersection(cards)):
                 self.roster.reset()
                 raise RosterChanged(appeared)
@@ -462,14 +539,15 @@ class Editor:
                     and patch_delta(portrait, card_patch(fresh, card.point)) < 11
                     and patch_delta(before, board_patch(fresh, cell)) < 12)
 
+        def deployed(fresh, scene):
+            return (scene.count == count + 1 and card_selected(fresh, card.point)
+                    and cell in changed_cells(frame, fresh))
+
         self.io.swipe(card.point, target, guard=guard)
         samples = []
         # Record another animation frame before any subsequent board input.
         for _ in range(2):
-            fresh, scene = self.io.read()
-            if (scene.count != count + 1 or not card_selected(fresh, card.point)
-                    or cell not in changed_cells(frame, fresh)):
-                raise FormationError("拖动后未能确认目标塔塔和站位。")
+            fresh, _ = self.read_confirmed(deployed, "拖动后多次识别仍未确认目标塔塔和站位。")
             samples.append(board_patch(fresh, cell).copy())
         return fresh, samples
 

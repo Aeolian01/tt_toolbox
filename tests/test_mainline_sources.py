@@ -211,7 +211,7 @@ class GuideRoutingTests(unittest.TestCase):
         editor = edit.return_value
         editor.scan.side_effect = lambda sprites: set(sprites.values())
         editor.io.read.return_value = self.frame, self.scene
-        editor.apply.return_value = lambda frame: True
+        editor.apply.return_value = lambda frame, native: True
 
         def retry():
             self.observe(Scene("battle", self.scene.stage))
@@ -270,7 +270,7 @@ class GuideRoutingTests(unittest.TestCase):
         editor = edit.return_value
         editor.scan.side_effect = [{unit.family for unit in short.units}, {unit.family for unit in near.units}]
         editor.io.read.return_value = self.frame, replace(scene, full=False, count=14)
-        editor.apply.return_value = lambda frame: True
+        editor.apply.return_value = lambda frame, native: True
 
         self.observe(scene)
         editor.apply.assert_called_once_with(short, exact.matching_sprites)
@@ -299,7 +299,7 @@ class GuideRoutingTests(unittest.TestCase):
         editor = edit.return_value
         editor.scan.side_effect = [{u.family for u in exact.units[2:]}, {u.family for u in near.units}]
         editor.io.read.return_value = self.frame, scene
-        editor.apply.return_value = lambda frame: True
+        editor.apply.return_value = lambda frame, native: True
         self.worker.fight_with_guide(self.worker.epoch, self.frame, scene)
         self.assertEqual(self.worker.status.guide_url, near.url)
         self.assertEqual(self.worker.status.unrecognized,
@@ -371,7 +371,7 @@ class GuideRoutingTests(unittest.TestCase):
             editor = edit.return_value
             editor.scan.return_value = {u.family for u in original.units}
             editor.io.read.return_value = self.frame, self.scene
-            editor.apply.return_value = lambda frame: True
+            editor.apply.return_value = lambda frame, native: True
             self.observe(self.scene)
         self.worker.portraits.load.assert_called_once_with(original.matching_sprites, cached_only=True)
         editor.apply.assert_called_once_with(replace(original, cached=True), original.matching_sprites)

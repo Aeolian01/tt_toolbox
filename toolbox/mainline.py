@@ -8,7 +8,8 @@ import cv2
 
 from .android import AdbUnavailable, PACKAGE
 from .game import GameRecovery, WAIT_FOR_GAME
-from .mainline_formation import Editor, FormationError, Portraits, RosterCache, RosterChanged, UnrecognizedUnits
+from .mainline_formation import (RECOGNITION_ATTEMPTS, Editor, FormationError, Portraits, RosterCache, RosterChanged,
+                                 UnrecognizedUnits)
 from .mainline_guides import (LANE_GUIDE, LINEUP_SIZES, MAX_RETRIES, SITE, TATADEX, Unit, candidates, chapter_url,
                               family_by_sprite, fetch_chapter, sprite_tiers)
 from .mainline_lanes import enemy_lanes, recommend
@@ -25,6 +26,7 @@ TRANSITION_SECONDS = 8
 RECOVERY_SECONDS = 60
 UNLOCK_SECONDS = 16
 UNLOCK_ANIMATION_START = 2
+RECOGNITION_RETRY_SECONDS = .2
 
 
 @dataclass(frozen=True)
@@ -94,13 +96,15 @@ class BoardInput:
 
     def read(self):
         runtime = self.runtime
-        if not runtime.live(self.epoch):
-            raise Cancelled
-        if not runtime.device.foreground():
-            raise FormationError("游戏已离开前台，换阵已暂停。")
-        frame, scene = runtime.capture()
-        if scene.kind != "formation" or scene.stage != self.stage:
-            raise FormationError("主线上阵画面或关卡已变化，换阵已暂停。")
+        confirmed = runtime.confirm_frame(self.epoch, lambda _, scene: scene.kind == "formation"
+                                          and scene.stage == self.stage)
+        if confirmed is None:
+            if not runtime.live(self.epoch):
+                raise Cancelled
+            if not runtime.device.foreground():
+                raise FormationError("游戏已离开前台，换阵已暂停。")
+            raise FormationError("多次识别仍未确认原关卡的上阵画面，换阵已暂停。")
+        frame, scene = confirmed
         self.native_frame = runtime.native_frame
         runtime.publish(frame, scene, runtime.message)
         return frame, scene
@@ -112,7 +116,7 @@ class BoardInput:
         if not self.runtime.send(self.epoch, point, recheck, end):
             if not self.runtime.live(self.epoch):
                 raise Cancelled
-            raise FormationError("操作前的画面复核未通过，换阵已暂停。")
+            raise FormationError("操作前多次识别仍未通过，换阵已暂停。")
         self.runtime.stop.wait(.65)
 
     def swipe(self, start, end, *, guard):
@@ -121,6 +125,9 @@ class BoardInput:
     def report(self, frame, scene, message):
         self.runtime.publish(frame, scene, message)
 
+    def retry_recognition(self, frame, scene):
+        self.runtime.retry_recognition(frame, scene)
+
     def clear(self, frame, count):
         def button(image):
             gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
@@ -128,7 +135,18 @@ class BoardInput:
 
         point = button(frame)
         if point is None:
-            raise FormationError("未确认右下角「一键下阵」按钮。")
+            runtime = self.runtime
+            runtime.retry_recognition(frame, runtime.status.scene)
+            confirmed = runtime.confirm_frame(
+                self.epoch, lambda fresh, scene: scene.kind == "formation" and scene.stage == self.stage
+                and scene.count == count and self.all_selected(fresh) and button(fresh) is not None,
+                attempts=RECOGNITION_ATTEMPTS - 1)
+            if confirmed is None:
+                if not runtime.live(self.epoch):
+                    raise Cancelled
+                raise FormationError("多次识别仍未确认右下角「一键下阵」按钮。")
+            frame, _ = confirmed
+            point = button(frame)
         self.send(point, lambda fresh, scene: scene.count == count and self.all_selected(fresh)
                   and button(fresh) == point)
 
@@ -212,12 +230,26 @@ class Runtime:
             self.publish(frame, scene, message)
             self.enabled.clear()
 
+    def retry_recognition(self, frame, scene):
+        self.status = replace(self.status, frame=frame, scene=scene, message="画面暂未确认，正在重新识别。")
+        self.stop.wait(RECOGNITION_RETRY_SECONDS)
+
+    def confirm_frame(self, epoch, check, *, attempts=RECOGNITION_ATTEMPTS):
+        for remaining in range(attempts - 1, -1, -1):
+            if not self.live(epoch) or not self.device.foreground():
+                return None
+            frame, scene = self.capture()
+            if not self.live(epoch):
+                return None
+            if check(frame, scene):
+                return frame, scene
+            if remaining and self.live(epoch):
+                self.retry_recognition(frame, scene)
+        return None
+
     def send(self, epoch, point, check, end=None):
         def guard():
-            if not self.live(epoch) or not self.device.foreground():
-                return False
-            frame, scene = self.capture()
-            return check(frame, scene) and self.live(epoch) and self.device.foreground()
+            return self.confirm_frame(epoch, check) is not None and self.live(epoch) and self.device.foreground()
 
         def native(point):
             return tuple(round(coord * scale / base) for coord, scale, base in zip(point, self.size, SIZE, strict=True))
@@ -230,8 +262,17 @@ class Runtime:
         return self.device.swipe(native(point), native(end), cancelled, guard)
 
     def click(self, epoch, frame, scene, transition, *, verify=None):
-        sent = self.send(epoch, scene.point, lambda fresh, current: current == scene and
-                         (verify is None or verify(fresh)))
+        board_unconfirmed = False
+
+        def check(fresh, current):
+            nonlocal board_unconfirmed
+            board_unconfirmed = False
+            if current != scene:
+                return False
+            board_unconfirmed = verify is not None and not verify(fresh, self.native_frame)
+            return not board_unconfirmed
+
+        sent = self.send(epoch, scene.point, check)
         # The map can disappear by itself as the next formation screen opens.
         if sent or (transition == "map" and self.live(epoch)):
             self.transition = transition
@@ -243,7 +284,9 @@ class Runtime:
                 self.game.connection_lost()
                 self.publish(frame, Scene(), WAIT_FOR_GAME)
             else:
-                self.halt(epoch, frame, scene, "点击前画面已变化，请核对后按 F8。")
+                message = ("开战前多次识别后仍未确认站位，请检查站位后按 F8。" if board_unconfirmed
+                           else "点击前多次识别仍未确认目标画面，请核对后按 F8。")
+                self.halt(epoch, frame, scene, message)
         return False
 
     def set_stage(self, stage):
@@ -256,9 +299,15 @@ class Runtime:
     def start_fight(self, epoch, frame, scene, *, verify=None, attempt=None, expected_count=None):
         allowed = LINEUP_SIZES if expected_count is None else (expected_count,)
         if scene.count not in allowed:
-            count = "14 或 15" if expected_count is None else str(expected_count)
-            self.halt(epoch, frame, scene, f"请核对上阵塔塔数量为 {count} 只，再按 F8。")
-            return
+            self.retry_recognition(frame, scene)
+            confirmed = self.confirm_frame(epoch, lambda _, fresh: fresh.kind == "formation"
+                                           and fresh.stage == scene.stage and fresh.count in allowed,
+                                           attempts=RECOGNITION_ATTEMPTS - 1)
+            if confirmed is None:
+                count = "14 或 15" if expected_count is None else str(expected_count)
+                self.halt(epoch, frame, scene, f"多次识别仍未确认上阵塔塔数量为 {count} 只，请核对后按 F8。")
+                return
+            frame, scene = confirmed
         self.set_stage(scene.stage)
         if scene.count == 14:
             if self.click(epoch, frame, scene, "confirm-short", verify=verify):
@@ -355,6 +404,7 @@ class Runtime:
             self.arrange_from_guides(epoch, editor, frame, scene, guides)
         except RosterChanged:
             frame, scene = editor.io.read()
+            self.roster.reset()
             self.lane_cache.pop((scene.stage, enemy_lanes(frame)), None)
             editor.verify_all = True
             self.publish(frame, scene, "正在用当前待上阵列表复核缓存结果。")
@@ -375,7 +425,7 @@ class Runtime:
             if self.verified_board is not None and self.verified_board[0] == guide.key:
                 verify = self.verified_board[1]
                 fresh, current = editor.io.read()
-                if current.count == expected_count and verify(fresh):
+                if current.count == expected_count and verify(fresh, editor.io.native_frame):
                     if guide.source_url == LANE_GUIDE and enemy_lanes(fresh) != enemy_lanes(frame):
                         raise FormationError("敌方五路预览已变化，请核对后按 F8。")
                     self.session.recognized(unit.family for unit in guide.units)
@@ -423,10 +473,7 @@ class Runtime:
                 self.session.note_missing(guide, exc.families)
                 raise
             fresh, current = editor.io.read()
-            if not verify(fresh):
-                raise FormationError("开战前阵容复核失败，请检查站位。")
-            if current.count == len(lineup.units):
-                self.verified_board = lineup.key, verify
+            self.verified_board = lineup.key, verify
             self.start_fight(epoch, fresh, current, verify=verify, attempt=(guide.key, lineup.key),
                              expected_count=len(lineup.units))
             return

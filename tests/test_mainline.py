@@ -12,7 +12,8 @@ import numpy as np
 from fisher.vision import read_image
 from toolbox.android import AdbUnavailable, InputGate, PACKAGE
 from toolbox.mainline import BoardInput, Cancelled, Runtime, Session, UNLOCK_SECONDS
-from toolbox.mainline_formation import Card, Editor, FormationError, LEFT, Portraits, RIGHT, RosterCache, RosterChanged, board_patch
+from toolbox.mainline_formation import (RECOGNITION_ATTEMPTS, Card, Editor, FormationError, LEFT, Portraits, RIGHT,
+                                       RosterCache, RosterChanged, board_patch, card_patch)
 from toolbox.mainline_guides import Guide, Unit, candidates, parse_chapter
 from toolbox.mainline_vision import BOARD_POINTS, Detector, Scene, SIZE
 
@@ -337,6 +338,65 @@ class ReplayTests(unittest.TestCase):
         self.worker.send.assert_not_called()
         self.assertFalse(self.worker.enabled.is_set())
 
+    def test_start_button_guard_rechecks_animation_on_the_latest_native_frame(self):
+        guide = lineup()
+        empty = self.frame
+        placed = empty.copy()
+        for cell in range(15):
+            board_patch(placed, cell)[:] = (50, 120, 210)
+        animated = placed.copy()
+        board_patch(animated, 8)[:] = (200, 100, 0)
+        native = np.repeat(np.repeat(animated, 2, axis=0), 2, axis=1)
+        io = Mock(native_frame=None)
+        io.read.return_value = empty, replace(PREP, count=0)
+        portraits = Mock()
+        editor = Editor(io, portraits)
+        editor.first_page = Mock(return_value=empty)
+
+        def place_visible(frame, sprites, remaining, verified, omitted, *, page):
+            for cell in remaining.values():
+                verified[cell] = [board_patch(placed, cell).copy() for _ in range(2)]
+            remaining.clear()
+            return placed
+
+        editor.place_visible = place_visible
+        verify = editor.apply(guide, guide.matching_sprites)
+        self.assertFalse(verify(animated))
+
+        def capture():
+            self.worker.native_frame = native
+            return animated, PREP
+
+        self.worker.capture = Mock(side_effect=capture)
+        self.worker.send = Runtime.send.__get__(self.worker)
+        taps = []
+
+        def tap(point, cancelled, guard):
+            if cancelled() or not guard():
+                return False
+            taps.append(point)
+            return True
+
+        self.device.tap.side_effect = tap
+        portraits.identify.return_value = (guide.board[0].family, 30)
+        self.worker.start_fight(self.worker.epoch, placed, PREP, verify=verify)
+        self.assertFalse(taps)
+        self.assertIn("仍未确认站位", self.worker.status.message)
+        self.assertEqual(self.worker.capture.call_count, RECOGNITION_ATTEMPTS)
+
+        self.worker.capture.reset_mock()
+        self.worker.capture.side_effect = ((animated, replace(PREP, count=None, full=False)),
+                                           (animated, PREP), (animated, PREP))
+        portraits.identify.side_effect = (None, (guide.board[8].family, 30))
+        self.worker.begin()
+        self.worker.start_fight(self.worker.epoch, placed, PREP, verify=verify)
+        self.assertEqual(len(taps), 1)
+        self.assertEqual(self.worker.transition, "fight")
+        self.assertEqual(self.worker.capture.call_count, RECOGNITION_ATTEMPTS)
+        x, y = BOARD_POINTS[8]
+        np.testing.assert_array_equal(portraits.identify.call_args.args[0],
+                                      native[(y - 40) * 2:(y + 12) * 2, (x - 25) * 2:(x + 25) * 2])
+
     @patch("toolbox.mainline.Editor")
     def test_unchanged_guide_board_skips_roster_and_drags_until_a_cell_changes(self, edit):
         guide = lineup(stages=(15, 16, 17))
@@ -349,7 +409,7 @@ class ReplayTests(unittest.TestCase):
         for cell in range(15):
             board_patch(self.frame, cell)[:] = 30 + cell * 12
             verified[cell] = (board_patch(self.frame, cell).copy(),)
-        editor.apply.return_value = lambda frame: Editor.complete(empty, verified, frame, 15)
+        editor.apply.return_value = lambda frame, native: Editor.complete(empty, verified, frame, 15)
         for stage in (15, 16):
             scene = replace(PREP, stage=(30, stage))
             editor.io.read.return_value = self.frame, scene
@@ -365,7 +425,7 @@ class ReplayTests(unittest.TestCase):
 
         scene = replace(PREP, stage=(30, 17))
         editor.io.read.return_value = self.frame, scene
-        editor.apply.return_value = lambda frame: True
+        editor.apply.return_value = lambda frame, native: True
         self.worker.fight_with_guide(self.worker.epoch, self.frame, scene)
         self.assertEqual(editor.scan.call_count, 2)
         self.assertEqual(editor.apply.call_count, 2)
@@ -383,7 +443,7 @@ class ReplayTests(unittest.TestCase):
         editor.verify_all = False
         editor.scan.side_effect = (families - missing, families)
         editor.io.read.return_value = self.frame, PREP
-        editor.apply.return_value = lambda frame: True
+        editor.apply.return_value = lambda frame, native: True
         self.worker.fight_with_guide(self.worker.epoch, self.frame, PREP)
         self.assertEqual(editor.scan.call_count, 2)
         self.assertTrue(editor.verify_all)
@@ -400,7 +460,7 @@ class ReplayTests(unittest.TestCase):
         self.worker.portraits.load = Mock()
         editor = edit.return_value
         editor.scan.side_effect = (families, families - lost)
-        editor.apply.side_effect = (RosterChanged(lost), lambda frame: True)
+        editor.apply.side_effect = (RosterChanged(lost), lambda frame, native: True)
         editor.io.read.side_effect = ((self.frame, replace(PREP, count=4, full=False)),
                                       (self.frame, replace(PREP, count=14, full=False)))
         self.worker.fight_with_guide(self.worker.epoch, self.frame, PREP)
@@ -480,6 +540,19 @@ class ReplayTests(unittest.TestCase):
         self.assertTrue(check(frame, PREP))
         self.assertFalse(check(frame, replace(PREP, full=False, count=14)))
         self.assertFalse(check(np.zeros_like(frame), PREP))
+
+    def test_board_read_retries_an_unknown_frame_but_f9_cancels_the_retry(self):
+        self.worker.capture = Mock(side_effect=((self.frame, Scene()), (self.frame, PREP)))
+        operator = BoardInput(self.worker, self.worker.epoch, PREP.stage)
+        self.assertEqual(operator.read()[1], PREP)
+        self.assertEqual(self.worker.capture.call_count, 2)
+
+        self.worker.capture = Mock(return_value=(self.frame, Scene()))
+        self.worker.retry_recognition = Mock(side_effect=lambda *_: self.worker.pause())
+        with self.assertRaises(Cancelled):
+            operator.read()
+        self.worker.capture.assert_called_once()
+        self.worker.send.assert_not_called()
 
     def test_missing_or_swapped_cell_cannot_pass_final_board_check(self):
         complete = self.frame.copy()
@@ -582,6 +655,44 @@ class ScreenTests(unittest.TestCase):
 
 
 class FormationTests(unittest.TestCase):
+    @patch("toolbox.mainline_formation.family_by_sprite", return_value={"one": "one", "two": "two"})
+    def test_first_scan_indexes_later_pages_for_a_different_guide(self, catalog):
+        first = read_image(ASSETS / "mainline-formation.jpg")
+        second = np.roll(first, -100, axis=1)
+        moved = second.copy()
+        one = Card("one", (114, 705), False)
+        two = Card("two", (185, 705), False)
+        io = Mock(native_frame=None)
+        io.read.return_value = first, replace(PREP, count=0)
+        portraits = Mock()
+        portraits.cards.side_effect = ({"one": one}, {"two": two})
+        editor = Editor(io, portraits)
+        editor.scroll = Mock(side_effect=[first, second, second])
+        self.assertEqual(editor.scan({"one": "one"}), {"one"})
+        portraits.load.assert_called_once_with(catalog.return_value, cached_only=True)
+        self.assertEqual(editor.roster.pages[1].cards["two"][0].point, two.point)
+
+        guide = replace(lineup(), board=(Unit("two", "第二只", "T3"),) + (None,) * 24)
+        next_stage = replace(PREP, stage=(30, 16), count=0)
+        io.read.return_value = first, next_stage
+        editor = Editor(io, portraits, editor.roster)
+        editor.scroll = Mock(side_effect=[first, first, second])
+        editor.place = Mock(return_value=(second, []))
+        editor.complete = Mock(return_value=True)
+        portraits.cards.reset_mock(side_effect=True)
+        self.assertEqual(editor.scan(guide.matching_sprites), {"two"})
+        editor.apply(guide, guide.matching_sprites)
+        self.assertEqual(editor.place.call_args.args[1], two)
+        portraits.cards.assert_not_called()
+
+        card_patch(moved, two.point)[:] = 255 - card_patch(moved, two.point)
+        latest = Card("two", (256, 705), False)
+        editor.scroll = Mock(side_effect=[first, first, moved])
+        portraits.cards.return_value = {"two": latest}
+        editor.apply(guide, guide.matching_sprites)
+        self.assertEqual(editor.place.call_args.args[1], latest)
+        self.assertEqual(portraits.cards.call_count, 1)
+
     def test_final_recheck_recognizes_only_the_uncertain_cell_in_a_fresh_native_frame(self):
         guide = lineup()
         empty = np.zeros((960, 432, 3), np.uint8)
@@ -635,19 +746,19 @@ class FormationTests(unittest.TestCase):
             editor.scroll = Mock(return_value=frame)
             self.assertEqual(editor.scan(sprites), {"one"})
             editor.scroll.assert_not_called()
-        portraits.cards.assert_called_once()
+        self.assertEqual(portraits.cards.call_count, 2)
         self.assertIn("缓存", io.report.call_args.args[-1])
 
         portraits.references["two"] = (None, object())
         self.assertEqual(editor.scan(sprites), {"one"})
-        self.assertEqual(portraits.cards.call_count, 2)
+        self.assertEqual(portraits.cards.call_count, 3)
         changed = np.roll(frame, 71, axis=1)
         changed[:, :83] = frame[:, :83]
         io.read.return_value = changed, replace(PREP, count=0)
         editor.scroll.return_value = changed
         portraits.cards.return_value = {**portraits.cards.return_value, "two": Card("two", (114, 705), False)}
         self.assertEqual(editor.scan(sprites), {"one", "two"})
-        self.assertEqual(portraits.cards.call_count, 3)
+        self.assertEqual(portraits.cards.call_count, 4)
 
     def test_cached_short_lineup_is_reconsidered_if_the_omitted_card_appears(self):
         guide = lineup()
@@ -677,10 +788,11 @@ class FormationTests(unittest.TestCase):
         io.read.return_value = first, replace(PREP, count=0, full=False)
         portraits = Mock()
         last = guide.units[-1].family
-        portraits.cards.side_effect = [families - {last}, {last}]
+        front = {family: Card(family, (43, 705), False) for family in families - {last}}
+        portraits.cards.side_effect = [front, front, {last: Card(last, (114, 705), False)}]
         roster = RosterCache()
         editor = Editor(io, portraits, roster)
-        editor.scroll = Mock(side_effect=[first, second])
+        editor.scroll = Mock(side_effect=[first, second, second])
         self.assertEqual(editor.scan(sprites), families)
 
         fresh = first.copy()
@@ -694,9 +806,11 @@ class FormationTests(unittest.TestCase):
         editor.scroll.assert_not_called()
 
         portraits.cards.return_value = {}
+        editor.place = Mock(return_value=(fresh, []))
         with self.assertRaises(RosterChanged):
             editor.apply(guide, sprites)
-        portraits.cards.return_value = families - {last}
+        self.assertEqual(editor.place.call_count, len(families) - 1)
+        portraits.cards.return_value = front
         self.assertEqual(editor.scan(sprites), families - {last})
         self.assertFalse(editor.reused_roster)
 
@@ -712,7 +826,7 @@ class FormationTests(unittest.TestCase):
         editor = Editor(io, portraits, roster)
         editor.scroll = Mock(return_value=changed)
         self.assertEqual(editor.scan({"old": "old"}), set())
-        portraits.cards.assert_called_once()
+        self.assertEqual(portraits.cards.call_count, 2)
         self.assertFalse(roster.families)
 
     def test_changed_guide_stops_preflight_as_soon_as_its_new_unit_is_found(self):
@@ -795,7 +909,7 @@ class FormationTests(unittest.TestCase):
         editor.first_page = Mock(return_value=faded)
         editor.scroll = Mock(return_value=shifted)
         self.assertEqual(editor.scan(sprites), {"zapuni"})
-        editor.scroll.assert_called_once_with(RIGHT)
+        self.assertEqual([call.args for call in editor.scroll.call_args_list], [(RIGHT,), (RIGHT,)])
         io.clear.assert_not_called()
 
     def test_placement_rewinds_even_with_cached_first_page_and_checks_alignment(self):
@@ -899,7 +1013,7 @@ class FormationTests(unittest.TestCase):
                 io = Mock()
                 portraits = Mock()
                 portraits.cards.side_effect = lambda image, sprites, native: {
-                    family: Card(family, (155, 705), False) for family in sprites.values()
+                    family: Card(family, (155, 705), False) for family in guide.matching_sprites.values()
                     if family not in placed}
                 placed = set()
 
@@ -949,13 +1063,30 @@ class FormationTests(unittest.TestCase):
     def test_scan_waits_for_zero_before_swiping_or_matching_cards(self):
         frame = np.zeros((960, 432, 3), np.uint8)
         io = Mock()
-        io.read.side_effect = [(frame, PREP), (frame, replace(PREP, full=False, count=1))]
+        io.read.side_effect = [(frame, PREP)] + [(frame, replace(PREP, full=False, count=1))] * RECOGNITION_ATTEMPTS
         portraits = Mock()
         with self.assertRaisesRegex(FormationError, "0/15"):
             Editor(io, portraits).scan(lineup().matching_sprites)
         io.clear.assert_called_once()
         io.swipe.assert_not_called()
         portraits.cards.assert_not_called()
+
+    @patch("toolbox.mainline_formation.card_selected", return_value=True)
+    def test_placed_unit_is_reread_without_resending_the_drag(self, selected):
+        empty = np.zeros((960, 432, 3), np.uint8)
+        placed = empty.copy()
+        board_patch(placed, 0)[:] = 180
+        before = replace(PREP, count=0, full=False)
+        after = replace(PREP, count=1, full=False)
+        io = Mock()
+        io.read.side_effect = ((empty, before), (placed, after), (placed, replace(after, count=None)),
+                               (placed, after))
+        editor = Editor(io, Mock())
+        frame, samples = editor.place(empty, Card("one", (43, 705), False), 0, 0)
+        self.assertIs(frame, placed)
+        self.assertEqual(len(samples), 2)
+        self.assertEqual(io.retry_recognition.call_count, 2)
+        io.swipe.assert_called_once()
 
     def test_scan_requires_all_filter_and_known_count_before_clearing(self):
         for all_selected, count in ((False, 15), (True, None)):
