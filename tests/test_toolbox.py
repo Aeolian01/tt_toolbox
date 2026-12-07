@@ -150,15 +150,20 @@ class Switching(unittest.TestCase):
         mode.mode = "hunt"
         for budget, expected in ((None, "无上限"), (60000, "60,000")):
             mode.runtime = Mock(status=HuntStatus("", spent=51000,
-                                                  budget=budget, resumable=True))
-            self.assertEqual(mode.status().counts, f"累计 51,000 / {expected} · 首次开锁后最多 8 秒退场")
+                                                  budget=budget, resumable=True, exit_seconds=12.5))
+            self.assertEqual(mode.status().counts, f"累计 51,000 / {expected} · 首次开锁后最多 12.5 秒退场")
 
-    def test_hunt_shows_previous_exit_under_current_status_in_the_next_room(self):
+    def test_hunt_start_and_new_round_pass_the_edited_timeout(self):
         mode = ModeRuntime.__new__(ModeRuntime)
-        mode.mode = "hunt"
-        mode.runtime = Mock(status=HuntStatus("等待确认萨满出现", last_exit_reason="总预算剩余达到退场预留"))
-        reason = mode.status().reason
-        self.assertEqual(reason.splitlines(), ["等待确认萨满出现", "上房退场 · 总预算剩余达到退场预留"])
+        mode.mode, mode.observe = "hunt", False
+        mode.gate = Mock()
+        mode.runtime = Mock(resetting=False, status=HuntStatus("已暂停"))
+        values = dict(budget=None, stock=5, exit_seconds=12.5)
+        mode.runtime.allowed.return_value = False
+        mode.start(values)
+        mode.runtime.begin.assert_called_once_with(None, 5, False, 12.5)
+        mode.new_round(values)
+        mode.runtime.reset_round.assert_called_once_with(None, 5, 12.5)
 
     def setUp(self):
         self.controller = Coordinator(Path("data"), FakeMode)
@@ -468,8 +473,9 @@ class Migration(unittest.TestCase):
             app.settings, _ = load_settings(data, data)
             app.tabs = Mock()
             app.tab_modes = {app.tabs.select.return_value: "hunt"}
-            fields = {key: Mock() for key in ("budget", "stock", "unlimited")}
+            fields = {key: Mock() for key in ("budget", "stock", "exit_seconds", "unlimited")}
             app.inputs = {"hunt": fields}
+            fields["exit_seconds"].get.return_value = "6.5"
             fields["budget"].get.return_value = "25000"
             fields["stock"].get.return_value = "5"
             fields["unlimited"].get.return_value = False
@@ -479,7 +485,12 @@ class Migration(unittest.TestCase):
             fields["budget"].get.return_value = ""
             app.save()
             saved, _ = load_settings(data, data)
-            self.assertEqual(saved["hunt"], {"budget": None, "stock": 5})
+            self.assertEqual(saved["hunt"], {"budget": None, "stock": 5, "exit_seconds": 6.5})
+            for invalid in ("0", "-1", "nan", "inf", "", "几秒"):
+                fields["exit_seconds"].get.return_value = invalid
+                with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "退场时间"):
+                    app.values()
+            fields["exit_seconds"].get.return_value = "6.5"
             fields["stock"].get.return_value = "0"
             with self.assertRaises(ValueError):
                 app.values()
@@ -516,7 +527,7 @@ class Migration(unittest.TestCase):
             self.assertEqual(settings["fish"]["max_casts"], 44)
             self.assertNotIn("token", settings["fish"])
             self.assertEqual(settings["ruins"], {"budget": None, "retreat_below": 35, "s_retreat_below": 60})
-            self.assertEqual(settings["hunt"], {"budget": 1200, "stock": 6})
+            self.assertEqual(settings["hunt"], {"budget": 1200, "stock": 6, "exit_seconds": 8})
             self.assertEqual(Ledger(target / "hunt/session.json").load(), ledger)
             self.assertEqual((target / "hunt/templates/button.png").read_bytes(), b"local template")
             self.assertEqual((target / "hunt/templates/floor.png").read_bytes(), b"local floor template")

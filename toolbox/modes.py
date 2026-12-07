@@ -7,7 +7,6 @@ import queue
 from fisher.android_runtime import AndroidRuntime, FishingProgress, android_config
 from fisher.ruins import Expedition, LABELS as RUINS_LABELS
 from fisher.ruins_runtime import RuinsRuntime
-from hunt.session import ROOM_LOCK_SECONDS
 from hunt.worker import Worker
 from rally.runtime import Runtime as RallyRuntime
 from rally.session import Session as RallySession
@@ -99,7 +98,7 @@ class ModeRuntime:
         elif self.mode == "rally":
             runtime.begin()
         else:
-            runtime.begin(values["budget"], values["stock"], False)
+            runtime.begin(values["budget"], values["stock"], False, values["exit_seconds"])
         return ""
 
     def pause(self):
@@ -127,7 +126,7 @@ class ModeRuntime:
             self.runtime.command("new", values["budget"])
         elif self.mode == "hunt":
             self.gate.set(False)
-            self.runtime.reset_round(values["budget"], values["stock"])
+            self.runtime.reset_round(values["budget"], values["stock"], values["exit_seconds"])
         return ""
 
     def status(self):
@@ -173,16 +172,13 @@ class ModeRuntime:
         counts = f"已确认累计 {status.spent:,}" if status.spend_incomplete else f"累计 {status.spent:,}"
         if status.resumable:
             counts += " / 无上限" if status.budget is None else f" / {status.budget:,}"
-        counts += f" · 首次开锁后最多 {ROOM_LOCK_SECONDS} 秒退场"
+            counts += f" · 首次开锁后最多 {status.exit_seconds} 秒退场"
         if status.reserved:
             counts += f" · 待确认 {status.reserved:,}"
         multiplier = f"{scene.multiplier} 倍" if scene.multiplier else "倍率待识别"
         stock = "—" if scene.locks is None else str(scene.locks)
         coins = (scene.coins_abbreviated or "—") if scene.coins is None else f"{scene.coins:,}"
-        reason = status.reason
-        if status.last_exit_reason is not None:
-            reason += f"\n上房退场 · {status.last_exit_reason}"
-        return Status(HUNT_LABELS.get(scene.screen, "围猎画面待识别"), reason, counts,
+        return Status(HUNT_LABELS.get(scene.screen, "围猎画面待识别"), status.reason, counts,
                       status.image, runtime.allowed(),
                       f"{multiplier} · 锁定库存 {stock} · 金猎币 {coins}")
 

@@ -55,12 +55,8 @@ class Controller:
                     return
                 if sampled_at > previous_at:
                     previous_balance = previous_value
-        returning = scene.screen == "lobby" and session.room == 200 and not session.lobby_seen
         unconfirmed = session.reconcile(scene, now, previous_balance=previous_balance)
         self.balance_review = (unconfirmed, sampled_at) if unconfirmed is not None else None
-        if returning and session.lobby_seen and self.diagnostics:
-            self.ledger.save(session)
-            self.diagnostics.record("已回围猎大厅", session, scene, 倍率=200, 原因=session.last_exit_reason)
 
     def step(self, refresh, tap, allowed, action_block=None, *, holding_aim=False, refresh_exit=None,
              portrait_prechecked=False, refresh_balance=None):

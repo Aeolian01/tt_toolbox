@@ -2,6 +2,7 @@
 """Settings and one-time migration. Player data stays outside the source tree."""
 from copy import deepcopy
 import json
+import math
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -14,13 +15,14 @@ from .android import supported_serial
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "TataToolbox"
 BUNDLED_HUNT = ROOT / "extras/hunt" if (ROOT / "runtime/python.exe").is_file() else None
+DEFAULT_HUNT_EXIT_SECONDS = 8
 DEFAULTS = {
     "device": {"adb": "", "serial": ""},
     "fish": {"continuous": False, "auto_bait": False, "bait_below": 8,
              "require_cast_luck": False, "min_cast_luck": 8,
              "max_casts": 20, "latency": 60, "video_delay": 60},
     "ruins": {"budget": 20, "retreat_below": 30, "s_retreat_below": 60},
-    "hunt": {"budget": 20000, "stock": 5},
+    "hunt": {"budget": 20000, "stock": 5, "exit_seconds": DEFAULT_HUNT_EXIT_SECONDS},
 }
 
 
@@ -61,6 +63,16 @@ def read_json(path):
     return data
 
 
+def parse_exit_seconds(value):
+    try:
+        seconds = float(value) if type(value) in (str, int, float) else 0
+    except (ValueError, OverflowError):
+        seconds = 0
+    if seconds <= 0 or not math.isfinite(seconds):
+        raise ValueError("退场时间须填写大于 0 的秒数，可填小数。")
+    return int(seconds) if seconds.is_integer() else seconds
+
+
 def setting_values(group, source):
     result = deepcopy(DEFAULTS[group])
     ranges = {
@@ -80,6 +92,11 @@ def setting_values(group, source):
                 result[key] = value
         elif key == "budget" and value is None:
             result[key] = None
+        elif key == "exit_seconds":
+            try:
+                result[key] = parse_exit_seconds(value)
+            except ValueError:
+                continue
         elif type(value) in {str, int}:
             try:
                 number = int(value)

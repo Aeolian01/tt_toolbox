@@ -12,6 +12,7 @@ import cv2
 
 from toolbox.android import AdbUnavailable, PACKAGE
 from toolbox.game import GameRecovery
+from toolbox.local import DEFAULT_HUNT_EXIT_SECONDS
 from toolbox.navigation import HomeNavigator
 from toolbox.ocr import WindowsOcr
 from toolbox.recognition import RecognitionWait, RecognitionWatch
@@ -38,8 +39,8 @@ class Status:
     spent: int = 0
     spend_incomplete: bool = False
     reserved: int = 0
-    last_exit_reason: str | None = None
     budget: int | None = None
+    exit_seconds: float = DEFAULT_HUNT_EXIT_SECONDS
 
 
 class ScoreMonitor:
@@ -378,20 +379,20 @@ class Worker:
         self.status = Status("正在连接模拟器")
         self.thread = threading.Thread(target=self.run, name="hunt-worker", daemon=True)
 
-    def begin(self, budget, stock, new):
+    def begin(self, budget, stock, new, exit_seconds=DEFAULT_HUNT_EXIT_SECONDS):
         if not self.resetting:
-            self.request_run(budget, stock, new, activate=True)
+            self.request_run(budget, stock, new, exit_seconds, activate=True)
 
-    def reset_round(self, budget, stock):
+    def reset_round(self, budget, stock, exit_seconds=DEFAULT_HUNT_EXIT_SECONDS):
         if not self.resetting:
             self.resetting = True
-            self.request_run(budget, stock, True, activate=False)
+            self.request_run(budget, stock, True, exit_seconds, activate=False)
 
-    def request_run(self, budget, stock, new, *, activate):
+    def request_run(self, budget, stock, new, exit_seconds, *, activate):
         token = object()
         self.request = token
         self.touch.release()
-        self.command.put((token, budget, stock, new, activate))
+        self.command.put((token, budget, stock, new, exit_seconds, activate))
 
     def pause(self):
         self.request = None
@@ -447,10 +448,10 @@ class Worker:
             return "仅观察 · 等待核验当前国服围猎画面和控件"
         return None
 
-    def begin_session(self, token, budget, stock, new, device_key, *, activate=True):
+    def begin_session(self, token, budget, stock, new, device_key, *, exit_seconds=DEFAULT_HUNT_EXIT_SECONDS, activate=True):
         previous = self.controller.session
         if new or previous is None:
-            updated = Session(device_key, budget, stock)
+            updated = Session(device_key, budget, stock, exit_seconds=exit_seconds)
         else:
             if previous.device != device_key:
                 return "此记录属于另一台模拟器，请连接原模拟器继续"
@@ -459,7 +460,7 @@ class Worker:
             reserved = previous.pending.reserved if previous.pending else 0
             if budget is not None and budget < previous.spent + reserved:
                 return "总预算不能低于已扣费和已预留金额"
-            updated = replace(previous, budget=budget, stock_goal=stock)
+            updated = replace(previous, budget=budget, stock_goal=stock, exit_seconds=exit_seconds)
         self.controller.ledger.save(updated)
         self.controller.session = updated
         self.active = token if activate else None
@@ -688,8 +689,8 @@ class Worker:
             session.spent if session else 0,
             session.spend_incomplete if session else False,
             session.pending.reserved if session and session.pending else 0,
-            session.last_exit_reason if session else None,
             session.budget if session else None,
+            session.exit_seconds if session else DEFAULT_HUNT_EXIT_SECONDS,
         )
 
     def run(self):
@@ -721,12 +722,13 @@ class Worker:
                                 start_error = None
                                 self.controller.disconnected()
                     if start_request and start_request[3]:
-                        token, budget, stock, new, activate = start_request
+                        token, budget, stock, new, exit_seconds, activate = start_request
                         if token is self.request:
                             if device_key is None:
                                 instance = self.device.instance or self.device.instance_name()
                                 device_key = f"{self.device.serial}/{instance}"
-                            self.begin_session(token, budget, stock, new, device_key, activate=activate)
+                            self.begin_session(token, budget, stock, new, device_key,
+                                               exit_seconds=exit_seconds, activate=activate)
                             ledger_hold = None
                             hold = profile_hold
                             self.resetting = False
@@ -770,13 +772,13 @@ class Worker:
                         self.controller.reconcile(stable)
                         self.controller.ledger.save(session)
                     if start_request is not None:
-                        token, budget, stock, new, activate = start_request
+                        token, budget, stock, new, exit_seconds, activate = start_request
                         if token is not self.request:
                             start_request = None
                         elif stable.scene.screen != "unknown":
                             start_request = None
                             start_error = self.begin_session(token, budget, stock, new, device_key,
-                                                             activate=activate)
+                                                             exit_seconds=exit_seconds, activate=activate)
                     session = self.controller.session
                     if foreground and not hold and not start_error and session and session.device == device_key:
                         self.update_sweep_video(device, stable)

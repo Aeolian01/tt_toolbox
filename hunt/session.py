@@ -6,12 +6,11 @@ import math
 from pathlib import Path
 from time import time
 
-from toolbox.local import write_json
+from toolbox.local import DEFAULT_HUNT_EXIT_SECONDS, parse_exit_seconds, write_json
 from toolbox.recognition import RecognitionWait
 from .coins import BALANCE_STEP
 
 
-ROOM_LOCK_SECONDS = 8
 LARGE_DEBIT = 5000
 DEFAULT_BUDGET = 20000
 DEFAULT_STOCK = 5
@@ -97,9 +96,9 @@ class Session:
     shaman_reticle: tuple[int, int] | None = None
     reticle_candidate: tuple[int, int, float] | None = None
     room_exit_reason: str | None = None
-    last_exit_reason: str | None = None
     lock_end_balance: int | None = None
     spend_incomplete: bool = False
+    exit_seconds: float = DEFAULT_HUNT_EXIT_SECONDS
 
     @property
     def remaining_budget(self):
@@ -110,7 +109,7 @@ class Session:
         return self.auto_balance is not None and self.lock_end_balance is None
 
     def lock_time_elapsed(self, now):
-        return self.auto_started_at is not None and now - self.auto_started_at >= ROOM_LOCK_SECONDS
+        return self.auto_started_at is not None and now - self.auto_started_at >= self.exit_seconds
 
     def final_debit_confirmed(self, scene):
         return (self.lock_end_balance is not None and self.auto_balance < self.lock_end_balance
@@ -290,9 +289,9 @@ class Session:
                 self.lock_end_balance = self.auto_balance
             return unconfirmed_balance
         if scene.screen == "lobby":
-            if self.room == 200 and not self.lobby_seen:
-                self.last_exit_reason = self.room_exit_reason or "回到大厅，退场原因未记录"
-                self.room_exit_reason = None
+            self.room_exit_reason = None
+            self.auto_started_at = None
+            self.auto_start_spent = 0
             self.lobby_seen = True
         elif scene.screen == "arena" and scene.multiplier in {1, 200}:
             if self.lobby_seen or self.room is None:
@@ -323,7 +322,7 @@ class Session:
         if ((scene.screen, scene.multiplier, self.room) == ("arena", 200, 200) and not self.lobby_seen
                 and self.lock_time_elapsed(now)
                 and (self.pending is None or self.pending.action == "lock")):
-            return "exit", f"首次开锁已满 {ROOM_LOCK_SECONDS} 秒，退出 200 倍场"
+            return "exit", f"首次开锁已满 {self.exit_seconds} 秒，退出 200 倍场"
         if self.auto_firing:
             if (scene.screen == "arena" and scene.multiplier == self.room == 200
                     and (self.pending is None or self.pending.action == "lock")):
@@ -504,7 +503,7 @@ class Ledger:
         data = json.loads(self.path.read_text(encoding="utf-8"))
         data.pop("shaman_lock_verified", None)
         data.pop("rage_used", None)
-        old_fields = ("room_cap", "room_spent", "last_room_debit")
+        old_fields = ("room_cap", "room_spent", "last_room_debit", "last_exit_reason")
         migrate = any(key in data for key in old_fields)
         for obsolete in old_fields:
             data.pop(obsolete, None)
@@ -519,6 +518,7 @@ class Ledger:
             data["pending"].pop("opening_rage", None)
             data["pending"] = Pending(**data["pending"])
         session = Session(**data)
+        session.exit_seconds = parse_exit_seconds(session.exit_seconds)
         if (not isinstance(session.device, str) or not session.device
                 or session.budget is not None and (type(session.budget) is not int or session.budget < 0)
                 or any(type(value) is not int or value < 0 for value in
@@ -539,8 +539,7 @@ class Ledger:
                 or (session.player_score is not None and
                     (type(session.player_score) is not int or session.player_score < 0))
                 or session.shaman_kill_by not in (None, "self", "other", "reticle")
-                or any(not isinstance(reason, str) for reason in
-                       (session.room_exit_reason, session.last_exit_reason) if reason is not None)):
+                or session.room_exit_reason is not None and not isinstance(session.room_exit_reason, str)):
             raise ValueError("预算或房间记录无效")
         pending = session.pending
         if pending and (pending.action not in

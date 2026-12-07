@@ -599,6 +599,19 @@ class Replay(unittest.TestCase):
                     self.assertEqual(self.session.decision(scene, 108), ("exit", "首次开锁已满 8 秒，退出 200 倍场"))
         self.assertEqual(self.session.spent, 0)
 
+    def test_edited_timeout_on_resume_uses_the_original_lock_time(self):
+        self.in_200(auto_balance=90000, auto_started_at=100)
+        worker = Worker(Mock(), self.path.parent)
+        worker.controller = self.controller
+        for seconds in (13, 4.5):
+            with self.subTest(seconds=seconds):
+                worker.begin_session(object(), None, 5, False, self.session.device, exit_seconds=seconds)
+                saved = Ledger(self.path).load()
+                self.assertEqual(saved.auto_started_at, 100)
+                self.assertIsNone(saved.decision(ROOM_200, 100 + seconds - 0.01)[0])
+                self.assertEqual(saved.decision(ROOM_200, 100 + seconds),
+                                 ("exit", f"首次开锁已满 {seconds} 秒，退出 200 倍场"))
+
     def test_timer_starts_when_the_first_lock_tap_is_sent(self):
         self.in_200()
         with patch("hunt.runtime.time", return_value=100) as clock:
@@ -893,7 +906,8 @@ class Replay(unittest.TestCase):
                     auto_started_at=100, pending=Pending("exit", sent_at=105))
         self.controller.ledger.save(self.session)
         data = json.loads(self.path.read_text(encoding="utf-8"))
-        data.update(room_spent=0, room_cap=5700, last_room_debit=2800)
+        data.pop("exit_seconds")
+        data.update(room_spent=0, room_cap=5700, last_room_debit=2800, last_exit_reason="扣费无法确认")
         self.path.write_text(json.dumps(data), encoding="utf-8")
         self.reload()
         lobby = replace(LOBBY, multiplier=200, coins_quantized=464700)
@@ -904,7 +918,8 @@ class Replay(unittest.TestCase):
         self.assertTrue(self.session.spend_incomplete)
         self.assertEqual(self.session.spent, 19600)
         saved = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertFalse({"room_spent", "room_cap", "last_room_debit"} & saved.keys())
+        self.assertEqual(saved["exit_seconds"], 8)
+        self.assertFalse({"room_spent", "room_cap", "last_room_debit", "last_exit_reason"} & saved.keys())
         worker = Worker(Mock(), self.path.parent)
         worker.controller = self.controller
         self.assertIn("新一轮", worker.begin_session(object(), 20000, 5, False, self.session.device))
@@ -1326,7 +1341,7 @@ class Replay(unittest.TestCase):
         def wait(_):
             statuses.append(worker.status)
             if len(statuses) == 2:
-                worker.begin(20000, 5, False)
+                worker.begin(20000, 5, False, 6.5)
             elif len(statuses) == 4:
                 worker.stop.set()
 
@@ -1337,6 +1352,7 @@ class Replay(unittest.TestCase):
         device.tap.assert_not_called()
         self.assertEqual(Ledger(self.path).load().pending, pending)
         self.assertEqual(statuses[3].spent, 1000)
+        self.assertEqual(statuses[3].exit_seconds, 6.5)
 
     def test_paused_worker_reconciles_game_auto_fire_without_input(self):
         initial = Session("emulator-5554/Pixel", room=200, target=200, auto_balance=90000)
@@ -1388,7 +1404,7 @@ class Replay(unittest.TestCase):
 
     def test_new_round_clears_all_records_before_recognition_and_remains_paused(self):
         initial = Session("emulator-5554/Pixel", budget=40000, spent=23000,
-                          room=200, target=200, last_exit_reason="测试退场原因",
+                          room=200, target=200,
                           pending=Pending("exit", sent_at=100), auto_balance=90000)
         Ledger(self.path).save(initial)
         device = Mock(serial="emulator-5554", instance="Pixel")
@@ -1399,11 +1415,11 @@ class Replay(unittest.TestCase):
         worker.profile = Mock(verified=True)
 
         def read(device):
-            self.assertEqual(Ledger(self.path).load(), Session(initial.device, None, 10))
+            self.assertEqual(Ledger(self.path).load(), Session(initial.device, None, 10, exit_seconds=12))
             return Reading(Scene(), {}), True
 
         worker.reading = read
-        worker.reset_round(None, 10)
+        worker.reset_round(None, 10, 12)
         reset_request = worker.request
         worker.begin(40000, 10, False)
         self.assertIs(worker.request, reset_request)
@@ -1415,7 +1431,7 @@ class Replay(unittest.TestCase):
         with patch.object(worker.stop, "wait", side_effect=wait):
             worker.run()
         session = Ledger(self.path).load()
-        self.assertEqual(session, Session(initial.device, None, 10))
+        self.assertEqual(session, Session(initial.device, None, 10, exit_seconds=12))
         self.assertFalse(worker.status.running)
         self.assertIn("已清零", worker.status.reason)
         device.tap.assert_not_called()
@@ -1436,7 +1452,7 @@ class Replay(unittest.TestCase):
         self.assertEqual(Ledger(self.path).load(), Session("emulator-5554/Pixel", 10000, 7))
         device.tap.assert_not_called()
 
-    def test_exit_reason_survives_restart_and_settlement_is_logged_once(self):
+    def test_lobby_keeps_round_total_and_discards_previous_room_charge_details(self):
         self.in_200(budget=20000, spent=19200, auto_balance=90000)
         log_path = self.path.parent / "hunt.jsonl"
         diagnostics = HuntLog(log_path)
@@ -1451,11 +1467,14 @@ class Replay(unittest.TestCase):
         lobby = replace(LOBBY, multiplier=200, coins=89200)
         self.feed(lobby)
         self.feed(lobby)
-        self.assertEqual(self.session.last_exit_reason, "总预算剩余达到退场预留")
+        saved = Ledger(self.path).load()
+        self.assertIsNone(saved.room_exit_reason)
+        self.assertIsNone(saved.auto_started_at)
+        self.assertEqual(saved.auto_start_spent, 0)
+        self.assertEqual(saved.spent, 20000)
         entries = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual([entry["事件"] for entry in entries], ["退场指令已发送", "已回围猎大厅"])
+        self.assertEqual([entry["事件"] for entry in entries], ["退场指令已发送"])
         self.assertEqual((entries[0]["总预算剩余"], entries[0]["总预算退场预留"]), (800, 2600))
-        self.assertEqual(entries[1]["累计已扣"], 20000)
         for entry in entries:
             self.assertFalse({"本房已扣", "本房实扣", "单房额度"} & entry.keys())
 

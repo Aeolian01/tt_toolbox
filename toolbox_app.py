@@ -13,7 +13,7 @@ from PIL import Image, ImageTk
 from toolbox.android import saved_adb_path
 from toolbox.connections import ConnectionMonitor
 from toolbox.desktop_lock import SingleInstance
-from toolbox.local import DATA, DEFAULTS, load_settings, setting_values, write_json, write_png
+from toolbox.local import DATA, DEFAULTS, load_settings, parse_exit_seconds, setting_values, write_json, write_png
 from toolbox.modes import Coordinator, MODES
 from toolbox.windows import enable_dpi_awareness
 
@@ -25,7 +25,8 @@ FIELDS = {
              ("min_cast_luck", "抛竿最低幸运等级（1～99）")),
     "ruins": (("budget", "火把预算"), ("retreat_below", "无 S 宝物撤退胜率（%）"),
               ("s_retreat_below", "有 S 宝物撤退胜率（%）")),
-    "hunt": (("budget", "200 倍总预算（金猎币）"), ("stock", "目标锁定库存")),
+    "hunt": (("budget", "200 倍总预算（金猎币）"), ("stock", "目标锁定库存"),
+             ("exit_seconds", "首次开锁后退场时间（秒）")),
 }
 
 
@@ -180,6 +181,9 @@ class App:
             if key == "budget" and widgets["unlimited"].get():
                 values[key] = None
                 continue
+            if key == "exit_seconds":
+                values[key] = parse_exit_seconds(widgets[key].get())
+                continue
             try:
                 values[key] = int(widgets[key].get())
             except ValueError:
@@ -272,7 +276,7 @@ class App:
         current = self.coordinator.current
         if not current or current.status().running or self.mode == "rally":
             return
-        prompt = ("清空围猎本轮全部记录，包括累计消耗、待确认扣费和上房记录？清空后保持暂停。"
+        prompt = ("清空围猎本轮全部记录，包括累计消耗和待确认扣费？清空后保持暂停。"
                   if self.mode == "hunt" else "开始新一轮并重置本功能的本轮计数？")
         if not messagebox.askyesno(TITLE, prompt, parent=self.root):
             return
