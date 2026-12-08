@@ -12,8 +12,10 @@ Windows 10/11 x64 用户可任选一种便携包。两种包都内置 Python 和
 
 | 下载文件 | 启动方法 |
 | --- | --- |
-| `tt_toolbox-exe.zip` | 完整解压后双击 `tt_toolbox.exe`。首次启动会校验内置 ZIP，并解压到 `%LOCALAPPDATA%\TataToolbox\app\<版本号>\`。 |
-| `tt_toolbox.zip` | 完整解压，打开其中的 `tt_toolbox` 文件夹，双击 `start-toolbox.bat`。 |
+| `tt_toolbox-exe-<版本号>.zip` | 完整解压后双击 `tt_toolbox.exe`。首次启动会校验内置 ZIP，并解压到 `%LOCALAPPDATA%\TataToolbox\app\<版本号>\`。 |
+| `tt_toolbox-<版本号>.zip` | 完整解压，打开其中的 `tt_toolbox` 文件夹，双击 `start-toolbox.bat`。 |
+
+较早的 Release 使用 `tt_toolbox-exe.zip` 和 `tt_toolbox.zip`，启动方法相同。
 
 遗迹、夺金、围猎、主线和钓鱼打窝会用到 Windows 的英语和简体中文 OCR 组件。Windows N 版还需安装媒体功能包。
 
@@ -131,11 +133,15 @@ py -3.13 -m venv .venv
 <details>
 <summary>维护者：构建 Windows 便携包</summary>
 
-在 GitHub 打开 **Actions → Windows 便携版发布 → Run workflow**，填写未使用的版本标签，运行一次即可。工作流构建两个 ZIP，在独立的 Windows 运行器上更新 Defender 病毒库，扫描两个 ZIP 和包内 EXE，再测试两个版本的首次启动和重复启动。全部通过后，发布任务取回同一份构建附件，核对三项 SHA-256，并将两个 ZIP 和校验值发布到该版本的正式 Release。扫描或测试失败时，工作流停止发布。
+在 GitHub 打开 **Actions → Windows 便携版发布 → Run workflow**，填写未使用的版本标签。工作流用该标签命名两个 ZIP，在独立的 Windows 运行器上更新 Defender 病毒库，扫描两个 ZIP 和包内 EXE，再测试两个版本的首次启动和重复启动。全部通过后，发布任务取回同一份构建附件，核对三项 SHA-256，并将两个 ZIP 和校验值发布到该版本的正式 Release。扫描或测试失败时，工作流停止发布。
 
 更新公告是可选的。需要公告时，将 Markdown 文件和本版改动一起提交并推送到待发布分支。文件名必须与运行工作流时填写的完整标签一致，例如标签 `v2026.12.07.2` 对应 `release-notes/v2026.12.07.2.md`。Release 会先显示公告，再显示下载说明和 SHA-256。对应文件缺失、为空或只有空白时，照常发布，页面只显示下载说明和校验值。[查看公告示例](release-notes/v2026.12.07.1.md)
 
-需要在本地复核时，下载该次运行的 `windows-portable-<运行尝试次数>` 附件并解压。在已更新 Defender 病毒库的隔离 Windows 环境中执行 `./tools/scan_portable.ps1 -Directory <候选文件目录> -OfflineOnly`。已有检出需要单独查明原因并记录复核结论。
+需要在本地复核时，下载该次运行的 `windows-portable-<运行尝试次数>` 附件并解压。在已更新 Defender 病毒库的隔离 Windows 环境中执行以下命令，将 ZIP 文件名换成附件里的实际名称。此前未带版本号的 ZIP 可省略两个文件名参数。已有检出需要单独查明原因并记录复核结论。
+
+```powershell
+./tools/scan_portable.ps1 -Directory <候选文件目录> -OfflineOnly -ExeZipName tt_toolbox-exe-v1.0.zip -ZipName tt_toolbox-v1.0.zip
+```
 
 在 Windows x64 上用 Python 3.13 构建。将官方 `python-3.13.17-amd64.zip` 和围猎 r3 校准 ZIP 放在项目目录的上一级，执行下列命令。脚本校验这两个文件，从 Git 的当前提交读取项目文件和依赖版本。可加 `--wheels 目录` 使用本地 wheel 离线构建。[Python 运行包](https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip) · [围猎 r3](https://github.com/Aeolian01/tt_toolbox/releases/download/hunt-calibration-1080x2400/hunt-calibration-1080x2400-r3.zip)
 

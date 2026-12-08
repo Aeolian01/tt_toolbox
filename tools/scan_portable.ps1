@@ -1,5 +1,10 @@
 ﻿# SPDX-License-Identifier: GPL-3.0-only
-param([Parameter(Mandatory)][string]$Directory, [switch]$OfflineOnly)
+param(
+    [Parameter(Mandatory)][string]$Directory,
+    [switch]$OfflineOnly,
+    [string]$ExeZipName = 'tt_toolbox-exe.zip',
+    [string]$ZipName = 'tt_toolbox.zip'
+)
 $ErrorActionPreference = 'Stop'
 if ($OfflineOnly -and (Get-NetAdapter -IncludeHidden | Where-Object { $_.Status -eq 'Up' -and $_.ifType -ne 24 })) {
     throw '本地离线复核需要隔离网络。请在没有活动网卡的扫描环境中运行。'
@@ -11,15 +16,15 @@ if (-not $status.AntivirusEnabled -or -not $status.AMServiceEnabled -or
 }
 $scanner = Join-Path $env:ProgramFiles 'Windows Defender/MpCmdRun.exe'
 $hashes = [ordered]@{}
-foreach ($name in 'tt_toolbox-exe.zip', 'tt_toolbox.zip', 'tt_toolbox.exe') {
-    if ($name -eq 'tt_toolbox.exe') { & "$PSScriptRoot/expand_launcher.ps1" -Directory $Directory }
+foreach ($name in $ExeZipName, $ZipName, 'tt_toolbox.exe') {
+    if ($name -eq 'tt_toolbox.exe') { & "$PSScriptRoot/expand_launcher.ps1" -Directory $Directory -ExeZipName $ExeZipName }
     $path = (Get-Item -LiteralPath (Join-Path $Directory $name)).FullName
     $hashes[$name] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
     # In a custom scan this reports detections without modifying the reviewed file.
     & $scanner -Scan -ScanType 3 -File $path -DisableRemediation | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Defender 检出威胁或未完成扫描：$name，退出码 $LASTEXITCODE。" }
 }
-& "$PSScriptRoot/check_reviewed_assets.ps1" -Directory $Directory -ExeHash $hashes['tt_toolbox.exe'] -ExeZipHash $hashes['tt_toolbox-exe.zip'] -ZipHash $hashes['tt_toolbox.zip']
+& "$PSScriptRoot/check_reviewed_assets.ps1" -Directory $Directory -ExeZipName $ExeZipName -ZipName $ZipName -ExeHash $hashes['tt_toolbox.exe'] -ExeZipHash $hashes[$ExeZipName] -ZipHash $hashes[$ZipName]
 [pscustomobject]@{
     scanner = 'Microsoft Defender Antivirus'
     signatures = $status.AntivirusSignatureVersion

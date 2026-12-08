@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
-param([Parameter(Mandatory)][string]$Directory)
+param(
+    [Parameter(Mandatory)][string]$Directory,
+    [string]$ExeZipName = 'tt_toolbox-exe.zip'
+)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$archive = [IO.Compression.ZipFile]::OpenRead((Get-Item -LiteralPath (Join-Path $Directory 'tt_toolbox-exe.zip')).FullName)
+$archive = [IO.Compression.ZipFile]::OpenRead((Get-Item -LiteralPath (Join-Path $Directory $ExeZipName)).FullName)
 try {
     if ($archive.Entries.Count -ne 1 -or $archive.Entries[0].FullName -cne 'tt_toolbox.exe' -or $archive.Entries[0].Length -eq 0) {
         throw 'Expected a ZIP containing only tt_toolbox.exe at its root.'
