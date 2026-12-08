@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -11,6 +11,7 @@ from rally.runtime import Runtime as RallyRuntime
 from rally.session import Action as RallyAction
 from rally.vision import Scene as RallyScene
 from rally.wave import Trip
+from toolbox.android import PACKAGE
 from toolbox.navigation import SIZE
 from toolbox.wave import BEIJING, HOURS, Run, Scene, current_slot, next_slot, slot_at
 from toolbox.wave_runtime import Runtime
@@ -247,12 +248,13 @@ class WaveRunTests(unittest.TestCase):
         trip = Trip(self.device, self.ledger, Mock(), clock=lambda: self.now)
         trip.run, trip.detector = self.run, self.detector
         frame = self.device.screenshot.return_value
+        popup = Mock(return_value=None)
 
         def visit(kind, wave, tick, *, safe=False, rally_priority=False):
             self.detector.read.return_value = wave
             read_rally = lambda _: RallyScene(kind)
             return trip.step(frame, SIZE, tick, kind, read_rally, self.runtime.allowed,
-                             safe=safe, rally_priority=rally_priority)
+                             safe=safe, rally_priority=rally_priority, handle_popup=popup)
 
         chat = Scene("rally-chat", back=(216, 932))
         self.assertIsNone(visit("chat", chat, 0, safe=True))
@@ -264,20 +266,68 @@ class WaveRunTests(unittest.TestCase):
         visit("map", Scene("rally-map", back=(216, 932)), 4)
         visit("map", Scene("rally-map", back=(216, 932)), 5)
         self.assertEqual(self.device.tap.call_count, 2)
-        visit("grouped_rewards", self.ready(), 6, rally_priority=True)
-        visit("grouped_rewards", self.ready(), 7, rally_priority=True)
+        popup.return_value = "正在核对弹窗关闭键 ×。"
+        camp = Scene("camp", (38, 126))
+        self.assertEqual(visit("home", camp, 6, safe=True), popup.return_value)
+        self.assertEqual(popup.call_args.kwargs, {"in_activity": False, "allow_close_mark": True})
+        self.assertEqual(self.device.tap.call_count, 2)
+        popup.return_value = None
+        visit("home", camp, 7, safe=True)
+        visit("home", camp, 8, safe=True)
+        self.assertEqual(self.device.tap.call_args.args[0], camp.point)
+        visit("grouped_rewards", self.ready(), 9, rally_priority=True)
+        visit("grouped_rewards", self.ready(), 10, rally_priority=True)
         self.assertFalse(self.restore_run().can_submit(self.start))
         trip.configure(False)
         result = Scene("result", (246, 905))
         visit("unknown", result, 60)
         visit("unknown", result, 61)
-        camp = Scene("camp", (38, 126))
         visit("home", camp, 62, safe=True)
         self.assertIn("继续监听总攻", visit("home", camp, 63, safe=True))
         self.assertFalse(trip.active)
         self.assertEqual(self.restore_run().entry["state"], "complete")
         trip.configure(True)
         self.assertIsNone(visit("chat", chat, 64, safe=True))
+
+    def test_rally_closes_a_popup_appearing_after_wave_has_returned_to_camp(self):
+        rally = RallyRuntime(self.device, wave_path=self.ledger)
+        rally.begin(after_restart=True)
+        rally.game.reset(check_popups=False)
+        rally.wave.run, rally.wave.detector = self.run, self.detector
+        rally.wave.active = True
+        self.run.store({"slot": self.start.isoformat(), "state": "returning"})
+        self.detector.read.return_value = Scene("camp", (38, 126))
+        self.device.focused_app.return_value = PACKAGE
+        clear = self.device.screenshot.return_value
+        covered = np.full_like(clear, 90)
+        self.device.screenshot.return_value = covered
+        close_point = (389, 157)
+        home = RallyScene("home", action_point=(239, 859))
+        unknown = RallyScene("unknown")
+        frames = [clear, clear, covered, covered, clear, clear]
+        detector = Mock()
+        detector.read.side_effect = [home, home, unknown, unknown, home, home]
+
+        def find_target(image, size, *, allow_close_mark, **kwargs):
+            if allow_close_mark and image is covered:
+                self.assertFalse(rally.wave.active)
+                return "弹窗关闭键 ×", close_point
+            return None
+
+        def send(action, *args):
+            self.device.tap.assert_called_once()
+            self.assertEqual(self.device.tap.call_args.args[0], close_point)
+            self.assertEqual((action.kind, action.point), ("open_gold", home.action_point))
+            return True
+
+        with (patch.object(rally, "capture", side_effect=frames) as capture,
+              patch.object(rally, "send", side_effect=send) as navigate,
+              patch.object(rally.stop, "wait", side_effect=lambda _: capture.call_count == len(frames)
+                           and rally.stop.set()),
+              patch("toolbox.game.find_popup_target", side_effect=find_target)):
+            rally.monitor(detector, SIZE)
+        navigate.assert_called_once()
+        self.assertEqual(self.run.entry["state"], "complete")
 
     def test_rally_prioritizes_an_unconfirmed_application_and_settlement(self):
         rally = RallyRuntime(self.device)
@@ -296,6 +346,49 @@ class WaveRunTests(unittest.TestCase):
         rally.wave_step(Mock(), frame, SIZE, chat, True, 2, self.runtime.allowed)
         self.assertTrue(rally.wave.step.call_args.kwargs["safe"])
         self.assertIsNone(rally.session.pending)
+
+    def test_rally_wave_uses_shared_popup_handling_when_return_is_obscured(self):
+        trip = Trip(self.device, self.ledger, Mock(), clock=lambda: self.now)
+        trip.run, trip.detector = self.run, self.detector
+        trip.configure(True)
+        self.run.store({"slot": self.start.isoformat(), "state": "submitted"})
+        frame = self.device.screenshot.return_value
+        popup = Mock(return_value="正在核对弹窗关闭键 ×。")
+        unknown = RallyScene("unknown")
+        self.detector.read.return_value = Scene()
+        self.assertEqual(trip.step(frame, SIZE, 50, "unknown", lambda _: unknown, self.runtime.allowed,
+                                   safe=False, handle_popup=popup), popup.return_value)
+        self.assertEqual(popup.call_args.kwargs, {"in_activity": False, "allow_close_mark": True})
+        self.assertTrue(self.run.pending)
+        popup.reset_mock()
+        popup.return_value = None
+        self.detector.read.return_value = Scene("battle")
+        trip.step(frame, SIZE, 51, "unknown", lambda _: unknown, self.runtime.allowed,
+                  safe=False, handle_popup=popup)
+        self.assertEqual(popup.call_args.kwargs, {"in_activity": True, "allow_close_mark": True})
+
+    def test_standalone_wave_uses_shared_popup_handling_after_the_match_window(self):
+        self.now += timedelta(minutes=30)
+        self.run.store({"slot": self.start.isoformat(), "state": "submitted"})
+        self.device.dimensions.return_value = SIZE
+        self.device.focused_app.return_value = PACKAGE
+        self.detector.read.return_value = Scene()
+        with (patch.object(self.runtime.stop, "wait", side_effect=lambda _: self.runtime.stop.set()),
+              patch.object(self.runtime.game, "startup_popup", return_value="正在核对弹窗关闭键 ×。") as popup):
+            self.runtime.monitor(self.detector, self.run)
+        self.assertEqual(popup.call_args.kwargs, {"in_activity": False, "allow_close_mark": True})
+        self.assertTrue(self.run.pending)
+
+    def test_standalone_wave_checks_startup_popups_while_waiting_for_the_next_slot(self):
+        self.now += timedelta(minutes=30)
+        self.device.dimensions.return_value = SIZE
+        self.device.focused_app.return_value = PACKAGE
+        self.detector.read.return_value = Scene()
+        with (patch.object(self.runtime.stop, "wait", side_effect=lambda _: self.runtime.stop.set()),
+              patch("toolbox.game.find_popup_target", return_value=("弹窗关闭键 ×", (389, 157))) as find):
+            self.runtime.monitor(self.detector, self.run)
+        self.assertTrue(find.call_args.kwargs["allow_close_mark"])
+        self.assertIn("正在核对弹窗", self.runtime.status.message)
 
     def test_rally_immediate_works_outside_grace_without_enabling_the_schedule(self):
         self.now += timedelta(hours=2)

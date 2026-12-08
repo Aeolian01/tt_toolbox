@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
+from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
@@ -7,10 +9,13 @@ import cv2
 import numpy as np
 
 from fisher.android_runtime import AndroidRuntime, android_config
+from rally.vision import Scene as RallyScene
+from rally.wave import Trip
 from toolbox.android import PACKAGE
 from toolbox.game import GameRecovery
 from toolbox.popup import OKAY_BUTTON, WAVE_RANKING, WAVE_REWARDS, find_close_mark, find_popup_target
 from toolbox.video import VideoFrame
+from toolbox.wave import BEIJING, Run, Scene as WaveScene
 
 
 SIZE = (432, 960)
@@ -197,25 +202,25 @@ class StartupPopupTests(unittest.TestCase):
         self.step(frame, 8.3, active_page=True)
         self.assertEqual(len(self.clicks), 2)
 
-    def test_known_ranking_after_start_and_the_following_rewards(self):
+    def test_common_handler_closes_wave_ranking_and_rewards_on_activity_screens(self):
         rank, reward = wave_ranking(), wave_rewards()
-        self.step(rank, 1, active_page=True)
-        self.assertIsNone(self.step(reward, 2))
+        self.assertIsNone(self.step(reward, 2, active_page=True))
         self.device.screenshot.return_value = reward
-        self.step(rank, 4)
-        self.step(rank, 4.3)
+        self.assertIn(WAVE_RANKING, self.step(rank, 4, active_page=True))
+        self.step(rank, 4.3, active_page=True)
         self.assertEqual(self.clicks, [])
         self.device.screenshot.return_value = rank
-        self.step(rank, 6)
-        self.step(rank, 6.3)
+        self.step(rank, 6, active_page=True)
+        self.step(rank, 6.3, active_page=True)
         self.assertEqual(self.clicks, [(540, 492)])
+        self.assertIsNone(self.step(dialog(), 7, active_page=True))
         self.device.screenshot.return_value = reward
-        self.step(reward, 8)
-        self.assertIn(WAVE_REWARDS, self.step(reward, 8.3))
+        self.assertIn(WAVE_REWARDS, self.step(reward, 8, active_page=True))
+        self.assertIn(WAVE_REWARDS, self.step(reward, 8.3, active_page=True))
         self.assertEqual(self.clicks, [(540, 492), (540, 2192)])
         changed = reward.copy()
         changed[340:535] = 30
-        self.assertIsNone(self.step(changed, 9))
+        self.assertIsNone(self.step(changed, 9, active_page=True))
         self.step(reward, 10)
         self.step(reward, 10.4)
         self.assertEqual(self.clicks[-2:], [(540, 2192), (540, 2192)])
@@ -228,13 +233,53 @@ class StartupPopupTests(unittest.TestCase):
         self.device.screenshot.return_value = cv2.resize(reward, NATIVE)
         self.assertIsNone(find_popup_target(wave_rewards(), SIZE, allow_close_mark=False))
         self.assertIn(WAVE_REWARDS, self.game.startup_popup(
-            reward, NATIVE, 1, self.allowed, in_activity=False, allow_close_mark=False,
+            reward, NATIVE, 1, self.allowed, in_activity=True, allow_close_mark=False,
         ))
         self.assertEqual(self.clicks, [])
         self.assertIn(WAVE_REWARDS, self.game.startup_popup(
-            reward, NATIVE, 2, self.allowed, in_activity=False, allow_close_mark=False,
+            reward, NATIVE, 2, self.allowed, in_activity=True, allow_close_mark=False,
         ))
         self.assertEqual(self.clicks, [(540, 2192)])
+
+    def test_rally_to_wave_closes_old_rewards_before_opening_the_wave_entrance(self):
+        slot = datetime(2026, 12, 8, 9, tzinfo=BEIJING)
+        with TemporaryDirectory() as directory:
+            log = Mock()
+            ledger = Path(directory) / "wave-slots.json"
+            trip = Trip(self.device, ledger, log, clock=lambda: slot)
+            trip.run = Run(ledger, "test-device", log)
+            trip.detector = Mock()
+            trip.detector.read.return_value = WaveScene("camp", (38, 126))
+            trip.configure(True)
+            home = RallyScene("home")
+
+            def switch(frame, tick):
+                self.device.screenshot.return_value = cv2.resize(frame, NATIVE)
+                return trip.step(frame, NATIVE, tick, home.kind, lambda _: home, self.allowed,
+                                 safe=True, handle_popup=self.game.startup_popup)
+
+            ranking, reward = wave_ranking(), wave_rewards()
+            camp = np.zeros_like(reward)
+            self.step(camp, 0, active_page=True)
+            for frame, label, tick in ((ranking, WAVE_RANKING, 1), (reward, WAVE_REWARDS, 3)):
+                self.assertIn(label, switch(frame, tick))
+                self.assertIn(label, switch(frame, tick + .3))
+                self.assertFalse(trip.active)
+            self.assertEqual(self.clicks, [(540, 492), (540, 2192)])
+
+            switch(camp, 5)
+            self.assertEqual(len(self.clicks), 2)
+            switch(camp, 5.3)
+            self.assertEqual(self.clicks, [(540, 492), (540, 2192), (95, 315)])
+
+    def test_close_mark_can_be_reenabled_during_return_to_camp(self):
+        reward = dialog()
+        self.step(reward, 1, active_page=True)
+        self.assertIsNone(self.step(reward, 2))
+        self.device.screenshot.return_value = cv2.resize(reward, NATIVE)
+        for tick in (3, 4):
+            self.game.startup_popup(reward, NATIVE, tick, self.allowed, in_activity=False, allow_close_mark=True)
+        self.assertEqual(self.clicks, [find_close_mark(reward, NATIVE)])
 
     def test_fishing_can_start_from_a_popup_before_the_home_screen(self):
         runtime = AndroidRuntime(self.device, android_config(dry_run=False))

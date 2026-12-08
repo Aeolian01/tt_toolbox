@@ -120,8 +120,6 @@ def find_popup_target(image, size, *, allow_close_mark=True, after_wave_ranking=
     point = _okay_button(canvas, size)
     if point is not None:
         return OKAY_BUTTON, point
-    if in_activity:
-        return None
     gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
     height = canvas.shape[0]
     title_area = (65, 0, 367, height // 3)
@@ -145,7 +143,7 @@ def find_popup_target(image, size, *, allow_close_mark=True, after_wave_ranking=
         if (np.mean(green[:, :65] > 0) >= .85 and np.mean(green[:, -65:] > 0) >= .85
                 and np.mean(gap < 95) >= .9 and np.mean(glow > 0) >= .025):
             return WAVE_REWARDS, (round(x * size[0] / 432), round(y * size[1] / height))
-    if allow_close_mark:
+    if allow_close_mark and not in_activity:
         point = _close_mark(canvas, gray, size)
         if point is not None:
             return "弹窗关闭键 ×", point

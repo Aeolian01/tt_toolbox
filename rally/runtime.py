@@ -105,7 +105,7 @@ class Runtime:
                    and scene.kind in NAVIGATION_DESTINATIONS.get(pending.kind, ()))
         safe = stable and not priority and scene.kind in {"home", "chat"} and (pending is None or arrived)
         message = self.wave.step(frame, size, now, scene.kind, lambda image: self.read_scene(detector, image),
-                                 allowed, safe=safe, rally_priority=priority)
+                                 allowed, safe=safe, rally_priority=priority, handle_popup=self.game.startup_popup)
         if message and safe and arrived:
             self.session.step(scene, now, self.log)
         return message
@@ -248,6 +248,9 @@ class Runtime:
                 if not in_game:
                     previous = None
                     message = recovery
+                elif wave := self.wave_step(detector, frame, size, scene, stable, now, can_navigate):
+                    self.watch.reset()
+                    state, message = "wave", wave
                 elif popup := self.game.startup_popup(
                     frame, size, now, can_navigate, in_activity=scene.kind not in {"unknown", "home"},
                     handled_by_activity=scene.kind in {"grouped_rewards", "daily_report", "day_card"},
@@ -256,9 +259,6 @@ class Runtime:
                     previous = None
                     self.watch.reset()
                     message = popup
-                elif wave := self.wave_step(detector, frame, size, scene, stable, now, can_navigate):
-                    self.watch.reset()
-                    state, message = "wave", wave
                 else:
                     log = no_log if self.observe else self.log
                     if not stable:

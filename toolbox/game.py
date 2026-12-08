@@ -84,17 +84,18 @@ class GameRecovery:
         return "游戏已退出，正在重新打开。" if launched else "正在重新核对安卓桌面。"
 
     def startup_popup(self, image, size, now, allowed, *, in_activity, handled_by_activity=False, quick=False,
-                      allow_close_mark=True):
+                      allow_close_mark=None):
         if in_activity:
             self.check_popups = False
-            self.wave_rewards_until = 0.
         if handled_by_activity or not allowed():
             self.previous_target = None
             self.wave_rewards_until = 0.
             return None
 
+        close_marks = self.check_popups if allow_close_mark is None else allow_close_mark
+
         def find_target(frame):
-            return find_popup_target(frame, size, allow_close_mark=allow_close_mark and self.check_popups,
+            return find_popup_target(frame, size, allow_close_mark=close_marks,
                                      after_wave_ranking=now < self.wave_rewards_until, in_activity=in_activity)
 
         target = find_target(image)

@@ -24,7 +24,8 @@ class Trip:
         else:
             self.enabled.clear()
 
-    def step(self, frame, size, now, rally_kind, read_rally, allowed, *, safe, rally_priority=False):
+    def step(self, frame, size, now, rally_kind, read_rally, allowed, *, safe, rally_priority=False,
+             handle_popup=None):
         enabled = self.enabled.is_set()
         if not enabled and not self.active and self.immediate.request is None:
             return None
@@ -56,6 +57,12 @@ class Trip:
         if rally_priority and scene.kind in {"unknown", "rally-chat", "rally-map"}:
             self.previous = None
             return None
+        if handle_popup is not None and rally_kind != "grouped_rewards":
+            popup = handle_popup(frame, size, now, allowed,
+                                 in_activity=scene.kind not in {"unknown", "camp", "candy"}, allow_close_mark=True)
+            if popup:
+                self.previous = None
+                return popup
         on_rally = scene.kind in {"rally-chat", "rally-map"}
         if not self.active:
             if run.pending:
