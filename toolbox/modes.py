@@ -15,12 +15,13 @@ from .android import AdbDevice, InputGate
 from .connections import DeviceChoice
 from .mainline import LABELS as MAINLINE_LABELS, Runtime as MainlineRuntime, Session as MainlineSession
 from .mainline_guides import MAX_RETRIES, source_label
+from .mvp_runtime import Runtime as MvpRuntime
 from .wave import LABELS as WAVE_LABELS, current_slot
 from .wave_runtime import Runtime as WaveRuntime
 
 
 MODES = {"fish": "自动钓鱼", "ruins": "遗迹探险", "rally": "夺金总攻", "hunt": "围猎臭臭",
-         "mainline": "自动推主线", "wave": "臭潮挂机"}
+         "mainline": "自动推主线", "wave": "臭潮挂机", "mvp": "夺金 MVP 红包"}
 RALLY_LABELS = {
     "home": "营地", "map": "夺金地图", "chat": "势力聊天", "list": "总攻列表",
     "chat_channels": "左侧频道列表",
@@ -88,6 +89,8 @@ class ModeRuntime:
                                       cache_dir=data / "mainline-cache")
         elif mode == "wave":
             runtime = WaveRuntime(device, data, observe=observe)
+        elif mode == "mvp":
+            runtime = MvpRuntime(device, data, observe=observe)
         else:
             runtime = Worker(device, data / "hunt", log_path=data / "logs" / "hunt.jsonl")
         runtime.watch.sample_dir = data / "logs" / "recognition" / mode
@@ -110,7 +113,7 @@ class ModeRuntime:
             return self.runtime.recovery_allowed() or self.runtime.connection_interrupted
         if self.mode == "ruins":
             return self.runtime.recovery_allowed()
-        if self.mode in {"rally", "wave"}:
+        if self.mode in {"rally", "wave", "mvp"}:
             return self.runtime.enabled.is_set()
         return self.runtime.allowed() or (self.runtime.request is not None and not self.runtime.resetting
                                           and self.runtime.game.last_focus is not None)
@@ -123,6 +126,11 @@ class ModeRuntime:
             return "取消勾选「仅观察」后，可从主线地图或上阵页按 F8 开始。"
         if self.mode == "wave" and self.observe:
             return "取消勾选「仅观察」后，可按 F8 开始臭潮挂机。"
+        if self.mode == "mvp":
+            if self.observe:
+                return "取消勾选「仅观察」后，可按 F8 等待夺金结算。"
+            if not values["uids"]:
+                return "请先填写要拜访的玩家 UID。"
         if self.mode == "hunt" and runtime.resetting:
             return "正在清零本轮累计，请稍候。"
         if self.status().running:
@@ -139,13 +147,15 @@ class ModeRuntime:
             runtime.begin(after_restart=after_restart)
         elif self.mode in {"mainline", "wave"}:
             runtime.begin()
+        elif self.mode == "mvp":
+            runtime.begin(values["uids"])
         else:
             runtime.begin(values["budget"], values["stock"], False, values["exit_seconds"])
         return ""
 
     def pause(self):
         self.gate.set(False)
-        if self.mode in {"hunt", "mainline", "rally", "wave"}:
+        if self.mode in {"hunt", "mainline", "rally", "wave", "mvp"}:
             self.runtime.pause()
         else:
             self.runtime.command("pause")
@@ -179,7 +189,7 @@ class ModeRuntime:
         self.pause()
         if self.mode == "hunt":
             self.runtime.stop.set()
-        elif self.mode in {"rally", "mainline", "wave"}:
+        elif self.mode in {"rally", "mainline", "wave", "mvp"}:
             self.runtime.disconnect()
         else:
             self.runtime.command("disconnect")
@@ -247,6 +257,9 @@ class ModeRuntime:
         if self.mode == "wave":
             return Status(WAVE_LABELS[status.scene.kind], status.message, frame=status.frame,
                           running=runtime.allowed(), detail=runtime.immediate.notice)
+        if self.mode == "mvp":
+            counts = f"已确认领取 {status.count} 份 · 名单 {status.total} 人"
+            return Status(status.phase, status.message, counts, status.frame, runtime.enabled.is_set())
         scene = status.scene
         counts = f"已确认累计 {status.spent:,}" if status.spend_incomplete else f"累计 {status.spent:,}"
         if status.resumable:

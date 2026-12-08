@@ -6,6 +6,8 @@ Copyright (C) 2026 zz11-m and contributors.
 
 项目源码和原创文档使用 GPL-3.0-only。NumPy、OpenCV、Pillow、PyAV 及 FFmpeg 等依赖遵循各自的许可证。识别模板和测试中的游戏界面局部属于各自权利人。 [许可证](LICENSE)
 
+夺金 MVP 红包的礼盒标记和领取控件模板取自国服游戏实况中的界面局部。[鲁莽的火车王 · 哔哩哔哩](https://www.bilibili.com/video/BV17jhx6jEbF/)
+
 ## 随附的 Windows ADB
 
 `vendor/adb/` 中的 `adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 和 `NOTICE.txt` 均从 Google 发布的 Windows SDK Platform-Tools 37.0.3 原样提取。ADB 报告的构建版本为 `37.0.3-16887417`。官方 ZIP 的 SHA-256 为 `89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d`。[官方 ZIP](https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip) · [版本说明](https://developer.android.com/tools/releases/platform-tools)

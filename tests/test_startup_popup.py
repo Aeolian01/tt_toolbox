@@ -158,6 +158,14 @@ class StartupPopupTests(unittest.TestCase):
         self.assertIsNone(self.step(second, 10))
         self.assertEqual(len(self.clicks), 2)
 
+    def test_fast_settlement_handles_two_dialogs_without_the_normal_delay(self):
+        first, second = dialog(), dialog((216, 824))
+        for frame, now in ((first, 0), (first, .08), (second, .17), (second, .46)):
+            self.device.screenshot.return_value = cv2.resize(frame, NATIVE)
+            self.game.startup_popup(frame, NATIVE, now, self.allowed, in_activity=False, quick=True)
+        self.assertEqual(self.clicks, [find_close_mark(frame, NATIVE) for frame in (first, second)])
+        self.device.screenshot.assert_called_with(NATIVE, fast=True)
+
     def test_changed_fresh_frame_or_focus_cancels_the_click(self):
         frame, moved = dialog(), dialog((216, 824))
         self.step(frame, 1)

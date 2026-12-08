@@ -9,6 +9,7 @@ from .popup import WAVE_RANKING, WAVE_REWARDS, find_popup_target
 EXIT_GRACE = 1.5
 RECENT_GAME_FOCUS = 8
 RELAUNCH_INTERVAL = 15
+FAST_POPUP_RETRY = .35
 WAIT_FOR_GAME = "等待游戏回到前台。"
 
 
@@ -82,7 +83,7 @@ class GameRecovery:
         launched = self.device.launch_game(lambda: not allowed())
         return "游戏已退出，正在重新打开。" if launched else "正在重新核对安卓桌面。"
 
-    def startup_popup(self, image, size, now, allowed, *, in_activity, handled_by_activity=False):
+    def startup_popup(self, image, size, now, allowed, *, in_activity, handled_by_activity=False, quick=False):
         if in_activity:
             self.check_popups = False
             self.wave_rewards_until = 0.
@@ -113,11 +114,11 @@ class GameRecovery:
         def guard():
             if not allowed() or not self.device.foreground():
                 return False
-            fresh = find_target(self.device.screenshot(size))
+            fresh = find_target(self.device.screenshot(size, fast=True) if quick else self.device.screenshot(size))
             return matches(fresh) and allowed() and self.device.foreground()
 
         self.previous_target = None
-        self.next_close = now + 1.5
+        self.next_close = now + (FAST_POPUP_RETRY if quick else 1.5)
         try:
             if self.device.tap(point, lambda: not allowed(), guard):
                 if label == WAVE_RANKING:

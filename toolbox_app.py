@@ -14,10 +14,11 @@ from PIL import Image, ImageTk
 from toolbox.android import saved_adb_path
 from toolbox.connections import ConnectionMonitor
 from toolbox.desktop_lock import SingleInstance
-from toolbox.local import (DATA, DEFAULTS, install_mainline_cache, load_settings, parse_exit_seconds,
+from toolbox.local import (DATA, DEFAULTS, install_mainline_cache, load_settings, parse_exit_seconds, parse_mvp_uids,
                            setting_values, write_json, write_png)
 from toolbox.mainline_guides import family_by_sprite, sprite_tiers
 from toolbox.modes import Coordinator, MODES
+from toolbox.mvp import SETTLEMENT_TEXT
 from toolbox.wave import SCHEDULE_TEXT
 from toolbox.windows import enable_dpi_awareness
 
@@ -68,7 +69,6 @@ class App:
         self.note = tk.StringVar(value=self.import_note)
 
         root.title(TITLE)
-        root.minsize(790, 730)
         root.protocol("WM_DELETE_WINDOW", self.close)
         style = ttk.Style(root)
         style.theme_use("clam")
@@ -137,9 +137,21 @@ class App:
             ttk.Label(panel, textvariable=var, style=label_style, wraplength=435,
                       justify="left").pack(fill="x", anchor="w", pady=(9, 0))
         self.connect()
+        root.update_idletasks()
+        root.minsize(max(790, root.winfo_reqwidth()), 730)
         root.after(45, self.poll)
 
     def add_options(self, tab, mode):
+        if mode == "mvp":
+            ttk.Label(tab, text="玩家 UID（换行、空格或逗号分隔）").pack(anchor="w")
+            uids = tk.Text(tab, height=4, width=32, wrap="word", insertofftime=0,
+                           font=("Microsoft YaHei UI", 10))
+            uids.insert("1.0", "\n".join(self.settings["mvp"]["uids"]))
+            uids.pack(fill="x", pady=(4, 6))
+            self.inputs[mode] = uids
+            ttk.Label(tab, text=f"按 F8 等待结算（{SETTLEMENT_TEXT}）。",
+                      wraplength=440, justify="left").pack(anchor="w")
+            return
         if mode == "wave":
             ttk.Label(tab, text=f"北京时间 {SCHEDULE_TEXT}。\n"
                                 "按 F8 等待开场。每场以难度 1 自动匹配一次，最晚延迟 5 分钟。",
@@ -221,6 +233,8 @@ class App:
 
     def values(self):
         mode = self.mode
+        if mode == "mvp":
+            return {"uids": parse_mvp_uids(self.inputs[mode].get("1.0", "end-1c"))}
         if mode == "rally":
             return {"wave": self.inputs["rally"]["wave"].get()}
         if mode in {"mainline", "wave"}:
@@ -340,7 +354,7 @@ class App:
 
     def new_round(self):
         current = self.coordinator.current
-        if not current or current.status().running or self.mode in {"rally", "mainline", "wave"}:
+        if not current or current.status().running or self.mode in {"rally", "mainline", "wave", "mvp"}:
             return
         prompt = ("清空围猎本轮全部记录，包括累计消耗和待确认扣费？清空后保持暂停。"
                   if self.mode == "hunt" else "开始新一轮并重置本功能的本轮计数？")
@@ -453,11 +467,15 @@ class App:
         ready = current is not None and not current.gate.disconnected and current.thread.is_alive()
         if ready and self.mode == "hunt" and current.runtime.resetting:
             ready = False
-        if ready and self.mode == "mainline" and not status.running:
+        if ready and self.mode in {"mainline", "mvp"} and not status.running:
             self.monitor.reopen_gate.set(False)
         self.start_button.configure(state="normal" if ready and not status.running else "disabled")
         self.new_button.configure(state="normal" if ready and not status.running
-                                  and self.mode not in {"rally", "mainline", "wave"} else "disabled")
+                                  and self.mode not in {"rally", "mainline", "wave", "mvp"} else "disabled")
+        uids = self.inputs["mvp"]
+        uid_state = "disabled" if self.mode == "mvp" and status.running else "normal"
+        if uids.cget("state") != uid_state:
+            uids.configure(state=uid_state)
         if self.mode in {"wave", "rally"}:
             button = self.wave_now_button if self.mode == "wave" else self.rally_wave_now_button
             ready_now = ready and current.mode == self.mode and current.can_start_wave_now()
