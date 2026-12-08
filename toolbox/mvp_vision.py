@@ -96,7 +96,7 @@ class Detector:
             if scene is not None:
                 return scene
         if home_gold(gray, self.templates["play"], self.templates["gold"]):
-            friends = self.find(gray, "friend-icon", (365, 744, 432, 829), .84, lit=True)
+            friends = self.find(gray, "friend-icon", (365, 744, 432, 870), .84, lit=True)
             return Scene("home", friends)
         if close and self.find(gray, "visitor-like", (353, 790, 432, 913), .84, lit=True):
             marker = self.find_hall_marker(frame, gray) if looking_for_gift else None

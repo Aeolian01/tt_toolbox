@@ -44,7 +44,7 @@ def home_gold(gray, play, gold):
 class HomeNavigator:
     def __init__(self, device, mode):
         self.device, self.mode = device, mode
-        paths = {name: ASSETS / "home" / f"{name}.png" for name in ("camp", "candy", "ended", "ruins", "ruins-torch", "hunt")}
+        paths = {name: ASSETS / "home" / f"{name}.png" for name in ("camp", "candy", "ended", "fish", "ruins", "ruins-torch", "hunt")}
         paths.update({name: ASSETS / "rally" / f"home-{name}.png" for name in ("play", "gold")})
         self.templates = {name: cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_GRAYSCALE)
                           for name, path in paths.items()}
@@ -74,6 +74,15 @@ class HomeNavigator:
             return "candy", candy
         if locate(gray, templates["camp"], tab, lit=True) is None:
             return None
+
+        if self.mode == "fish":
+            # The rank and rod counter overlap the card, leaving the fish head visible.
+            head = locate(gray, templates["fish"], (350, 94, 432, 448), .91, lit=True)
+            if head:
+                footer = (350, head[1] + 24, 432, head[1] + 68)
+                if locate(gray, templates["ended"], footer, .84) is None:
+                    return "event", head
+            return "wait", None
 
         # The card moves within the right column as events appear and end.
         left, top = 328, 94
@@ -107,7 +116,7 @@ class HomeNavigator:
                 return "event", point
             if event is None:
                 active.append(point)
-        if self.mode != "ruins" and len(active) == 1 and not own_card_seen:
+        if self.mode == "hunt" and len(active) == 1 and not own_card_seen:
             return "event", active[0]
         return "wait", None
 

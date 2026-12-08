@@ -311,6 +311,17 @@ class ScheduleTests(unittest.TestCase):
 
 
 class ReplayTests(unittest.TestCase):
+    def test_home_friends_button_at_camp_and_candy_machine_heights(self):
+        detector = Detector(Mock())
+        for friend_y in (784, 840):
+            gray = np.zeros((960, 432), np.uint8)
+            for name, x, y in (("play", 125, 936), ("gold", 212, 936), ("friend-icon", 402, friend_y)):
+                template = detector.templates[name]
+                h, w = template.shape
+                left, top = x - w // 2, y - h // 2
+                gray[top:top + h, left:left + w] = template
+            self.assertEqual(detector.read(cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)), Scene("home", (402, friend_y)))
+
     def test_visit_button_on_a_short_player_card(self):
         ocr = Mock()
         detector = Detector(ocr)

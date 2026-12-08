@@ -103,7 +103,7 @@ class HomeNavigationTests(unittest.TestCase):
         hunt_frame = self.render(fish, "camp", "hunt")
         self.assertEqual(fish.find(hunt_frame), ("wait", None))
         self.assertIsNone(fish.find(hunt_frame // 2))
-        self.assertEqual(fish.find(self.render(fish, "camp", "generic")), ("event", (389, 259)))
+        self.assertEqual(fish.find(self.render(fish, "camp", "generic")), ("wait", None))
         ruins = HomeNavigator(device, "ruins")
         ended = self.render(ruins, "camp", "ruins", ended=True)
         self.assertEqual(ruins.find(ended), ("wait", None))
@@ -111,6 +111,31 @@ class HomeNavigationTests(unittest.TestCase):
         fish.step(home, (432, 960), 1., lambda: False)
         fish.step(home, (432, 960), 2., lambda: False)
         device.tap.assert_not_called()
+
+    def test_fishing_requires_its_live_icon_at_the_time_of_the_tap(self):
+        device = Mock()
+        navigator = HomeNavigator(device, "fish")
+        other = self.render(navigator, "camp", "generic")
+        path = Path(__file__).parent / "assets/home-fishing-card.png"
+        card = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        for top in (156, 244):
+            frame = other.copy()
+            frame[top:top + card.shape[0], 350:] = card
+            self.assertEqual(navigator.find(frame), ("event", (380, top + 42)))
+            ended = frame.copy()
+            label = navigator.templates["ended"]
+            h, w = label.shape
+            ended[top + 79:top + 79 + h, 365:365 + w] = label[:, :, None]
+            self.assertEqual(navigator.find(ended), ("wait", None))
+
+        for now in (1, 2):
+            navigator.step(other, (432, 960), now, lambda: True)
+        device.tap.assert_not_called()
+        device.screenshot.return_value = other
+        device.tap.side_effect = lambda point, cancelled, guard: self.assertFalse(guard())
+        for now in (3, 4):
+            navigator.step(frame, (432, 960), now, lambda: True)
+        device.tap.assert_called_once()
 
     def test_ruins_badges_and_neighboring_team_card(self):
         device = Mock()

@@ -8,6 +8,8 @@ Copyright (C) 2026 zz11-m and contributors.
 
 夺金 MVP 红包的礼盒标记和领取控件模板取自国服游戏实况中的界面局部。[鲁莽的火车王 · 哔哩哔哩](https://www.bilibili.com/video/BV17jhx6jEbF/)
 
+钓鱼大赛入口的鱼头模板和回归测试图片分别截自两段游戏实况。[傑佬哥的钓鱼大赛实况](https://www.bilibili.com/video/BV176Yn6GE9F/) · [一瓶矿泉水oO 的钓鱼活动实况](https://www.bilibili.com/video/BV1BvyfzbErZ/)
+
 ## 随附的 Windows ADB
 
 `vendor/adb/` 中的 `adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 和 `NOTICE.txt` 均从 Google 发布的 Windows SDK Platform-Tools 37.0.3 原样提取。ADB 报告的构建版本为 `37.0.3-16887417`。官方 ZIP 的 SHA-256 为 `89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d`。[官方 ZIP](https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip) · [版本说明](https://developer.android.com/tools/releases/platform-tools)
