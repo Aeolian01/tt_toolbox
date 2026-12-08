@@ -427,30 +427,31 @@ class VisionTests(unittest.TestCase):
         self.frame[130:200] //= 3
         self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
 
-    def test_score_boost_requires_the_lit_card_day_heading_and_unobstructed_gap(self):
-        self.place("score-boost-title", 175, 416)
-        self.ocr.read.return_value = ["第 5 天"]
-        shown = self.detector.read(self.frame)
-        self.assertEqual(shown, Scene("score_boost", close=(216, 380)))
+    def test_day_card_uses_only_the_large_gold_day_heading_and_clear_space_below(self):
+        gold = (40, 210, 255)
+        for left, right in ((153, 196), (203, 228), (235, 279)):
+            self.frame[301:348, left:right] = gold
+        for text, normalized in (("第 6 天", "第6天"), ("第１２天", "第12天"), ("第十天", "第十天")):
+            with self.subTest(text=text):
+                self.ocr.read.return_value = [text]
+                shown = self.detector.read(self.frame)
+                self.assertEqual(shown, Scene("day_card", close=(216, 380), day_heading=normalized))
         action, _ = Session().step(shown, 1)
         self.assertTrue(action.valid_for(shown))
-
         self.frame[377:384, 209:223] = 235
         covered = self.detector.read(self.frame)
-        self.assertEqual(covered, Scene("score_boost"))
+        self.assertEqual(covered, Scene("day_card", day_heading="第十天"))
         self.assertFalse(action.valid_for(covered))
         self.assertIsNone(Session().step(covered, 2)[0])
         self.frame[377:384, 209:223] = 0
-        for text in ("", "第5天购买"):
+        for text in ("", "第6天购买", "剩余6天", "第六关"):
             self.ocr.read.return_value = [text]
             self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
-        self.ocr.read.return_value = ["第 6 天"]
-        self.frame[416:447] = 0
-        self.place("score-boost-title", 168, 425)
-        moved = self.detector.read(self.frame)
+        self.ocr.read.return_value = ["第十天"]
+        moved = self.detector.read(np.roll(self.frame, (9, -7), axis=(0, 1)))
         self.assertEqual(moved.close, (209, 389))
         self.assertFalse(action.valid_for(moved))
-        self.frame[425:456] //= 3
+        self.frame[301:348] //= 3
         self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
 
     def test_grouped_rewards_take_priority_and_require_both_button_labels(self):
@@ -804,19 +805,26 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.run.step(result, 4)[0].kind, "dismiss_result")
         self.assertEqual(self.run.count, 0)
 
-    def test_daily_report_then_score_boost_dismiss_separately_and_resume_on_map(self):
+    def test_daily_report_and_successive_day_cards_dismiss_separately_and_resume_on_map(self):
         enter = Action("open_gold", "home", HOME.action_point)
         self.run.record(enter, 1)
         report = Scene("daily_report", close=(148, 916))
-        boost = Scene("score_boost", close=(216, 380))
+        day5 = Scene("day_card", close=(216, 380), day_heading="第5天")
         close_report, _ = self.run.step(report, 2)
         self.run.record(close_report, 2)
-        self.assertFalse(close_report.valid_for(boost))
+        self.assertFalse(close_report.valid_for(day5))
         self.run.step(Scene("unknown"), 2.5)
-        close_boost, _ = self.run.step(boost, 3)
-        self.assertEqual(close_boost, Action("dismiss_result", "score_boost", (216, 380)))
-        self.run.record(close_boost, 3)
-        self.assertIsNone(self.run.step(boost, 4)[0])
+        close_day5, _ = self.run.step(day5, 3)
+        self.assertEqual(close_day5, Action("dismiss_result", "day_card", (216, 380), day_heading="第5天"))
+        self.run.record(close_day5, 3)
+        self.assertIsNone(self.run.step(day5, 4)[0])
+        day6 = Scene("day_card", close=(216, 380), day_heading="第6天")
+        self.assertFalse(day6.stable_after(day5))
+        self.assertFalse(close_day5.valid_for(day6))
+        close_day6, _ = self.run.step(day6, 4)
+        self.assertEqual(close_day6, Action("dismiss_result", "day_card", (216, 380), day_heading="第6天"))
+        self.run.record(close_day6, 4)
+        self.assertIsNone(self.run.step(day6, 4.5)[0])
         self.assertIs(self.run.pending, enter)
         self.assertEqual(self.run.step(MAP, 5)[0].kind, "open_chat")
         self.assertEqual(self.run.count, 0)

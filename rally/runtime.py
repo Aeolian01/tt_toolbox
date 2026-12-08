@@ -180,8 +180,8 @@ class Runtime:
                     self.log("总攻失败弹窗", 标题="总攻未完成", 状态="已点确定，等待关闭")
                 elif action.source == "daily_report":
                     self.log("昨日战报", 状态="已点空白处，等待关闭")
-                elif action.source == "score_boost":
-                    self.log("夺金积分获取提升", 状态="已点卡片上方空白处，等待关闭")
+                elif action.source == "day_card":
+                    self.log("夺金天数提示", 标题=action.day_heading, 状态="已点标题下方空白处，等待关闭")
                 else:
                     self.log("结算弹窗", 状态="已点确定，等待关闭")
         elif target is not None:
@@ -227,7 +227,7 @@ class Runtime:
                     message = recovery
                 elif popup := self.game.startup_popup(
                     frame, size, now, can_navigate, in_activity=scene.kind not in {"unknown", "home"},
-                    handled_by_activity=scene.kind in {"grouped_rewards", "daily_report", "score_boost"},
+                    handled_by_activity=scene.kind in {"grouped_rewards", "daily_report", "day_card"},
                 ):
                     previous = None
                     self.watch.reset()

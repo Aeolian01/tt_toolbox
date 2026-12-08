@@ -41,11 +41,12 @@ RESULT_ANCHORS = {
 }
 RESULT_SCALES = ((.88, .88), (.94, .94), (1, 1), (1.06, 1.06), (1.12, 1.12),
                  (1, .94), (1, 1.06))
+DAY_HEADING = re.compile(r"第(?:[0-9]+|[零〇一二三四五六七八九十百千万两]+)天")
 RESULT_TARGETS = {
     "battle_result": "总攻结算的确定按钮",
     "rally_failure": "总攻未完成提示的确定按钮",
     "daily_report": "昨日战报下方的空白处",
-    "score_boost": "积分获取提升卡片上方的空白处",
+    "day_card": "夺金天数标题下方的空白处",
 }
 ANCHORS = {
     "map-battle": (12, 716, 262, 950),
@@ -100,6 +101,7 @@ class Scene:
     detail_key: DetailKey | None = field(default=None, compare=False)
     action_point: tuple[int, int] | None = None
     participate_box: tuple[int, int, int, int] | None = field(default=None, compare=False)
+    day_heading: str = ""
 
     def allows_detail(self, key, *, retry=False):
         current = self.detail_key
@@ -116,7 +118,7 @@ class Scene:
                 and point_in_box(point, self.participate_box))
 
     def stable_after(self, previous):
-        if previous is None:
+        if previous is None or self.day_heading != previous.day_heading:
             return False
         if self.kind == previous.kind == "eligible":
             return self.allows_detail(previous.detail_key) and self.confirms_participate_at(previous.action_point)
@@ -213,7 +215,7 @@ class Detector:
     def __init__(self, ocr):
         self.ocr = ocr
         names = (*ANCHORS, *LIST_ANCHORS, *RESULT_ANCHORS, "chat-rally", "home-play", "home-gold",
-                 "daily-report-title", "daily-report-continue", "score-boost-title")
+                 "daily-report-title", "daily-report-continue")
         self.templates = {
             name: cv2.imdecode(np.frombuffer((ASSETS / f"{name}.png").read_bytes(), np.uint8),
                                cv2.IMREAD_GRAYSCALE)
@@ -249,8 +251,8 @@ class Detector:
 
     def read(self, frame, *, pending_list_key=None):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        if boost := self.score_boost(frame, gray):
-            return boost
+        if card := self.day_card(frame, gray):
+            return card
         if report := self.daily_report(gray):
             return report
         if rewards := self.grouped_rewards(frame):
@@ -279,21 +281,24 @@ class Detector:
             return Scene("home", action_point=gold)
         return Scene("unknown")
 
-    def score_boost(self, frame, gray):
-        title = locate(gray, self.templates["score-boost-title"], (120, 365, 370, 515), .89, lit=True)
-        if title is None:
-            return None
-        x, y = title
-        heading = frame[y-150:y-68, x-132:x+76]
+    def day_card(self, frame, gray):
+        left, top = 48, 235
+        heading = frame[top:415, left:384]
         gold = cv2.inRange(cv2.cvtColor(heading, cv2.COLOR_BGR2HSV), (10, 55, 140), (44, 255, 255))
-        days = button_labels(read_texts(self.ocr, [("zh-Hans-CN", 255 - gold)]))
-        if not any(re.fullmatch(r"第[1-9][0-9]*天", day) for day in days):
-            return None
-        # Tap the gap between the day heading and the card once the confetti clears it.
-        x, y = x - 29, y - 51
-        if gray[y-5:y+6, x-6:x+7].max() < 95:
-            return Scene("score_boost", close=(x, y))
-        return Scene("score_boost")
+        # Join neighboring glyphs to find the title line without including falling confetti in OCR.
+        joined = cv2.morphologyEx(gold, cv2.MORPH_CLOSE, np.ones((1, 15), np.uint8))
+        for x, y, w, h, _ in cv2.connectedComponentsWithStats(joined)[2][1:].tolist():
+            cx = left + x + w // 2
+            if not (85 <= w <= 275 and 32 <= h <= 60 and abs(cx - SCREEN_SIZE[0] // 2) <= 32):
+                continue
+            line = gold[max(0, y-3):y+h+3, max(0, x-5):x+w+5]
+            readings = button_labels(read_texts(self.ocr, [("zh-Hans-CN", 255 - line)]))
+            for day in readings:
+                if DAY_HEADING.fullmatch(day):
+                    cy = top + y + h + 32
+                    clear = gray[cy-5:cy+6, cx-6:cx+7].max() < 95
+                    return Scene("day_card", close=(cx, cy) if clear else None, day_heading=day)
+        return None
 
     def daily_report(self, gray):
         title = locate(gray, self.templates["daily-report-title"], (65, 70, 367, 275), .87, lit=True)

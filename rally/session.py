@@ -30,6 +30,7 @@ class Action:
     detail_key: DetailKey | None = None
     retry: bool = False
     invite_key: str | None = None
+    day_heading: str = ""
 
     @property
     def submits(self):
@@ -46,7 +47,8 @@ class Action:
                 and (self.kind != "switch_faction" or self.point == scene.faction_channel)
                 and (self.kind != "scroll_channels" or scene.faction_channel is None)
                 and (self.kind not in {"back", "close_list", "uncover_result"} or self.point == scene.close)
-                and (self.kind != "dismiss_result" or scene.confirms_result_at(self.point)))
+                and (self.kind != "dismiss_result" or self.day_heading == scene.day_heading
+                     and scene.confirms_result_at(self.point)))
 
 
 class Session:
@@ -102,7 +104,7 @@ class Session:
             self.rewards_opened = True
             return
         if action.kind == "dismiss_result":
-            self.result_source = action.source
+            self.result_source = (action.source, action.day_heading)
             self.result_sent_at = now
             return
         if action.kind == "uncover_result":
@@ -186,10 +188,11 @@ class Session:
                 if scene.close is None:
                     return None, RecognitionWait(f"正在核对{target}。")
                 self.rewards_opened = False
-                retry = self.result_source == state
+                retry = self.result_source == (state, scene.day_heading)
                 if retry and now - self.result_sent_at < RESULT_RETRY_DELAY:
                     return None, f"等待弹窗关闭，已点{target}。"
-                return Action("dismiss_result", state, scene.close, retry=retry), f"点击{target}。"
+                return Action("dismiss_result", state, scene.close, retry=retry,
+                              day_heading=scene.day_heading), f"点击{target}。"
             if self.result_sent_at is not None:
                 return None, "已点确定，等待总攻结果关闭。"
             return None, RecognitionWait("正在复核总攻结果和确定按钮。")

@@ -26,7 +26,7 @@ RALLY_LABELS = {
     "battle_result": "总攻完成", "result_wait": "复核总攻结果",
     "grouped_rewards": "夺金扭蛋奖励",
     "daily_report": "昨日战报",
-    "score_boost": "积分获取提升",
+    "day_card": "夺金天数提示",
     "result_covered": "总攻详情遮挡结算",
     "rally_failure": "总攻未完成", "rally_failure_wait": "复核总攻失败提示",
 }
