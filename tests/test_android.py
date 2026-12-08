@@ -121,6 +121,14 @@ class AndroidTransportTests(unittest.TestCase):
         self.assertNotEqual(focused_package("mCurrentFocus=Window{abc u0 com.android.permissioncontroller/.Grant}"), PACKAGE)
         self.assertIsNone(focused_package("mCurrentFocus=null"))
 
+    def test_mumu_input_focus_uses_the_window_on_the_main_display(self):
+        applications = f"  FocusedApplications:\n    displayId=0, name='ActivityRecord{{abc u0 {PACKAGE}/.Main}}'\n"
+        self.assertIsNone(focused_package(applications + "  FocusedWindows:\n  FocusRequests:\n"))
+        windows = "  FocusedWindows:\n    displayId=1, name='a1 com.example/.Remote'\n"
+        self.assertEqual(focused_package(applications + windows + f"    displayId=0, name='b2 {PACKAGE}/.Main'\n"),
+                         PACKAGE)
+        self.assertIsNone(focused_package(applications + windows + "    displayId=0, name='NotificationShade'\n"))
+
     def test_avd_replaced_during_screen_recheck_does_not_receive_input(self):
         device = AdbDevice(sys.executable, "emulator-5554", instance="Pixel_A")
         with patch.object(device, "avd_name", return_value="Pixel_A") as name, patch.object(device, "run") as run:

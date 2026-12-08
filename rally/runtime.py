@@ -12,8 +12,9 @@ from toolbox.game import GameRecovery
 from toolbox.ocr import WindowsOcr
 from toolbox.recognition import RecognitionWait, RecognitionWatch
 from .diagnostics import RallyLog, no_log
-from .session import RESULT_RETRY_DELAY, Session
-from .vision import Detector, SCREEN_SIZE, Scene, button_ink, crop
+from .session import NAVIGATION_DESTINATIONS, RESULT_RETRY_DELAY, Session
+from .vision import RESULT_TARGETS, Detector, SCREEN_SIZE, Scene, button_ink, crop
+from .wave import Trip
 
 
 @dataclass(frozen=True)
@@ -25,7 +26,7 @@ class Status:
 
 
 class Runtime:
-    def __init__(self, device, observe=False, session=None, log_path=None):
+    def __init__(self, device, observe=False, session=None, log_path=None, wave_path=None):
         self.device = device
         self.observe = observe
         self.enabled = threading.Event()
@@ -39,6 +40,7 @@ class Runtime:
         self.native_frame = None
         self.diagnostics = RallyLog(log_path) if log_path is not None else None
         self.log = self.diagnostics.write if self.diagnostics else no_log
+        self.wave = Trip(device, wave_path, self.log) if wave_path is not None else None
         self.screen_size = None
         self.last_error = None
         self.connected = False
@@ -49,8 +51,13 @@ class Runtime:
         self.chat_buttons = ()
         self.next_chat_read = 0.0
 
-    def disconnect(self):
+    def pause(self):
         self.enabled.clear()
+        if self.wave is not None:
+            self.wave.immediate.cancel()
+
+    def disconnect(self):
+        self.pause()
         self.stop.set()
 
     def begin(self, *, after_restart=False):
@@ -87,6 +94,21 @@ class Runtime:
         pending = self.session.pending
         key = self.session.target if pending and pending.kind in {"select", "apply"} else None
         return detector.read(frame, pending_list_key=key)
+
+    def wave_step(self, detector, frame, size, scene, stable, now, allowed):
+        if (self.wave is None or self.observe or scene.kind in RESULT_TARGETS
+                or scene.kind in {"result_wait", "result_covered", "rally_failure_wait"}):
+            return None
+        priority = scene.kind == "grouped_rewards" or self.session.result_since is not None
+        pending = self.session.pending
+        arrived = (pending is not None and not pending.submits
+                   and scene.kind in NAVIGATION_DESTINATIONS.get(pending.kind, ()))
+        safe = stable and not priority and scene.kind in {"home", "chat"} and (pending is None or arrived)
+        message = self.wave.step(frame, size, now, scene.kind, lambda image: self.read_scene(detector, image),
+                                 allowed, safe=safe, rally_priority=priority)
+        if message and safe and arrived:
+            self.session.step(scene, now, self.log)
+        return message
 
     def note_scene(self, detector, frame, scene, now):
         if not self.diagnostics:
@@ -211,6 +233,7 @@ class Runtime:
                 self.connected = True
             stable = scene.stable_after(previous)
             previous = scene
+            state = scene.kind
             message = "已连接，按 F8 开始。"
             issue = None
             if self.live():
@@ -225,6 +248,9 @@ class Runtime:
                 if not in_game:
                     previous = None
                     message = recovery
+                elif wave := self.wave_step(detector, frame, size, scene, stable, now, can_navigate):
+                    self.watch.reset()
+                    state, message = "wave", wave
                 elif popup := self.game.startup_popup(
                     frame, size, now, can_navigate, in_activity=scene.kind not in {"unknown", "home"},
                     handled_by_activity=scene.kind in {"grouped_rewards", "daily_report", "day_card"},
@@ -267,8 +293,8 @@ class Runtime:
                 self.game_focused = None
             if not self.live() or not self.game_focused:
                 self.watch.reset()
-            self.status = Status(frame, scene.kind, message, self.session.count)
-            if stable:
+            self.status = Status(frame, state, message, self.session.count)
+            if stable and state != "wave":
                 self.note_scene(detector, frame, scene, time.monotonic())
             self.stop.wait(.3)
 

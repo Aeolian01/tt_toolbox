@@ -22,6 +22,7 @@ DEFAULTS = {
              "require_cast_luck": False, "min_cast_luck": 8,
              "max_casts": 20, "latency": 60, "video_delay": 60},
     "ruins": {"budget": 20, "retreat_below": 30, "s_retreat_below": 60},
+    "rally": {"wave": False},
     "hunt": {"budget": 20000, "stock": 5, "exit_seconds": DEFAULT_HUNT_EXIT_SECONDS},
 }
 
@@ -97,7 +98,7 @@ def setting_values(group, source):
         if group == "device":
             if isinstance(value, str):
                 result[key] = value.strip()
-        elif key in ("continuous", "auto_bait", "require_cast_luck"):
+        elif type(default) is bool:
             if type(value) is bool:
                 result[key] = value
         elif key == "budget" and value is None:
@@ -211,7 +212,7 @@ def _load_settings(data, siblings):
     hunt_dir = siblings / "tt_hunt/data"
     hunt = first_json([hunt_dir / "settings.json"], notices)
     settings = {group: setting_values(group, source)
-                for group, source in (("fish", fish), ("ruins", ruins), ("hunt", hunt))}
+                for group, source in (("fish", fish), ("ruins", ruins), ("rally", rally), ("hunt", hunt))}
     settings["device"] = deepcopy(DEFAULTS["device"])
     for source in (fish, ruins, rally, hunt):
         device = setting_values("device", source)

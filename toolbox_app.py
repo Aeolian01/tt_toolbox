@@ -18,6 +18,7 @@ from toolbox.local import (DATA, DEFAULTS, install_mainline_cache, load_settings
                            setting_values, write_json, write_png)
 from toolbox.mainline_guides import family_by_sprite, sprite_tiers
 from toolbox.modes import Coordinator, MODES
+from toolbox.wave import SCHEDULE_TEXT
 from toolbox.windows import enable_dpi_awareness
 
 
@@ -139,8 +140,23 @@ class App:
         root.after(45, self.poll)
 
     def add_options(self, tab, mode):
+        if mode == "wave":
+            ttk.Label(tab, text=f"北京时间 {SCHEDULE_TEXT}。\n"
+                                "按 F8 等待开场。每场以难度 1 自动匹配一次，最晚延迟 5 分钟。",
+                      wraplength=440, justify="left").pack(anchor="w")
+            self.wave_now_button = ttk.Button(tab, text="马上挂机一把", command=self.start_wave_now,
+                                              state="disabled")
+            self.wave_now_button.pack(anchor="w", pady=(6, 0))
+            return
         if mode == "rally":
             ttk.Label(tab, text="按 F8 可从游戏主页进入夺金并切到势力频道。").pack(anchor="w")
+            flag = tk.BooleanVar(value=self.settings["rally"]["wave"])
+            self.inputs["rally"] = {"wave": flag}
+            ttk.Checkbutton(tab, text="总攻时也去臭潮挂机", variable=flag,
+                            command=self.update_rally_wave).pack(anchor="w", pady=(4, 0))
+            self.rally_wave_now_button = ttk.Button(tab, text="马上挂机一把", command=self.start_wave_now,
+                                                    state="disabled")
+            self.rally_wave_now_button.pack(anchor="w", pady=(6, 0))
             return
         if mode == "mainline":
             ttk.Label(tab, text="开始前请先卸下物品。塔塔建议使用 T1 或 T2 外观，方便识别。\n"
@@ -205,7 +221,9 @@ class App:
 
     def values(self):
         mode = self.mode
-        if mode in {"rally", "mainline"}:
+        if mode == "rally":
+            return {"wave": self.inputs["rally"]["wave"].get()}
+        if mode in {"mainline", "wave"}:
             return {}
         widgets = self.inputs[mode]
         values = {}
@@ -238,6 +256,18 @@ class App:
         if self.mode in self.inputs:
             self.settings[self.mode] = self.values()
         write_json(self.data / "settings.json", self.settings)
+
+    def update_rally_wave(self):
+        previous = self.settings["rally"]["wave"]
+        try:
+            self.save()
+            current = self.coordinator.current
+            if current and current.mode == "rally":
+                current.runtime.wave.configure(self.settings["rally"]["wave"])
+        except OSError as exc:
+            self.settings["rally"]["wave"] = previous
+            self.inputs["rally"]["wave"].set(previous)
+            self.note.set(str(exc))
 
     def save_frame(self):
         if self.frame is None:
@@ -304,9 +334,13 @@ class App:
         self.coordinator.pause()
         self.note.set("")
 
+    def start_wave_now(self):
+        if not self.closing:
+            self.note.set(self.coordinator.start_wave_now())
+
     def new_round(self):
         current = self.coordinator.current
-        if not current or current.status().running or self.mode in {"rally", "mainline"}:
+        if not current or current.status().running or self.mode in {"rally", "mainline", "wave"}:
             return
         prompt = ("清空围猎本轮全部记录，包括累计消耗和待确认扣费？清空后保持暂停。"
                   if self.mode == "hunt" else "开始新一轮并重置本功能的本轮计数？")
@@ -423,7 +457,11 @@ class App:
             self.monitor.reopen_gate.set(False)
         self.start_button.configure(state="normal" if ready and not status.running else "disabled")
         self.new_button.configure(state="normal" if ready and not status.running
-                                  and self.mode not in {"rally", "mainline"} else "disabled")
+                                  and self.mode not in {"rally", "mainline", "wave"} else "disabled")
+        if self.mode in {"wave", "rally"}:
+            button = self.wave_now_button if self.mode == "wave" else self.rally_wave_now_button
+            ready_now = ready and current.mode == self.mode and current.can_start_wave_now()
+            button.configure(state="normal" if ready_now else "disabled")
         self.guide_url = status.guide_url if self.mode == "mainline" else ""
         self.guide_button.configure(state="normal" if self.guide_url else "disabled")
         self.show_unrecognized(status.unrecognized if self.mode == "mainline" else ())

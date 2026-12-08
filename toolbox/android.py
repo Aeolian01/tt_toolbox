@@ -62,6 +62,10 @@ def find_adb():
 def focused_package(text):
     # The focused window, not the resumed activity: system dialogs must block input.
     match = re.search(r"mCurrentFocus=Window\{[^\n]*?\bu\d+\s+([\w.]+)/", text)
+    if match is None:
+        focused = re.search(r"(?m)^\s*FocusedWindows:[ \t]*\r?\n((?:[ \t]+displayId=[^\n]*\n?)*)", text)
+        if focused:
+            match = re.search(r"(?m)^\s*displayId=0, name='(?:[0-9a-f]+ )?([\w.]+)/", focused[1])
     return match.group(1) if match else None
 
 
@@ -190,7 +194,9 @@ class AdbDevice:
         return None
 
     def focused_app(self):
-        text = self.run("shell", "dumpsys", "window").decode(errors="replace")
+        # Dumping MuMu's window hierarchy can crash system_server while its tasks change.
+        service = "input" if self.tcp else "window"
+        text = self.run("shell", "dumpsys", service).decode(errors="replace")
         return focused_package(text)
 
     def resolve_activity(self, category, package=None):
