@@ -7,6 +7,7 @@ from .navigation import ASSETS, locate
 
 _WAVE_TITLE = cv2.imdecode(np.frombuffer((ASSETS / "home/wave-ranking-title.png").read_bytes(), np.uint8),
                            cv2.IMREAD_GRAYSCALE)
+_WAVE_REWARD_BACKDROP = cv2.GaussianBlur(_WAVE_TITLE, (13, 13), 0)
 _WAVE_CONFIRM = cv2.imdecode(np.frombuffer((ASSETS / "home/wave-reward-confirm.png").read_bytes(), np.uint8),
                              cv2.IMREAD_GRAYSCALE)
 _OKAY_TEXT = cv2.imdecode(np.frombuffer((ASSETS / "home/popup-okay.png").read_bytes(), np.uint8),
@@ -123,7 +124,8 @@ def find_popup_target(image, size, *, allow_close_mark=True, after_wave_ranking=
         return None
     gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
     height = canvas.shape[0]
-    title = locate(gray, _WAVE_TITLE, (65, 0, 367, height // 3), .9, lit=True)
+    title_area = (65, 0, 367, height // 3)
+    title = locate(gray, _WAVE_TITLE, title_area, .9, lit=True)
     if title is not None:
         x, y = title
         # The gold band extends on both sides of the rank; the number and rewards vary.
@@ -132,17 +134,17 @@ def find_popup_target(image, size, *, allow_close_mark=True, after_wave_ranking=
         if (np.mean(band[:, :70] > 0) >= .82 and np.mean(band[:, -70:] > 0) >= .82
                 and gray[blank_y-7:blank_y+8, x-12:x+13].max() < 105):
             return WAVE_RANKING, (round(x * size[0] / 432), round(blank_y * size[1] / height))
-    if after_wave_ranking:
-        confirm = locate(gray, _WAVE_CONFIRM, (145, height-165, 287, height-30), .91, lit=True)
-        if confirm is not None:
-            x, y = confirm
-            green = cv2.inRange(canvas[y-8:y+9, x-150:x+150], (15, 155, 75), (100, 255, 180))
-            gap = gray[y-160:y-100, 70:362]
-            rewards = cv2.cvtColor(canvas[height*35//100:height*55//100, 35:397], cv2.COLOR_BGR2HSV)
-            glow = cv2.inRange(rewards, (106, 80, 115), (162, 255, 255))
-            if (np.mean(green[:, :65] > 0) >= .85 and np.mean(green[:, -65:] > 0) >= .85
-                    and np.mean(gap < 95) >= .9 and np.mean(glow > 0) >= .025):
-                return WAVE_REWARDS, (round(x * size[0] / 432), round(y * size[1] / height))
+    confirm = locate(gray, _WAVE_CONFIRM, (145, height-165, 287, height-30), .91, lit=True)
+    # The blurred ranking title also identifies rewards when the previous click was missed.
+    if confirm and (after_wave_ranking or locate(gray, _WAVE_REWARD_BACKDROP, title_area, .94)):
+        x, y = confirm
+        green = cv2.inRange(canvas[y-8:y+9, x-150:x+150], (15, 155, 75), (100, 255, 180))
+        gap = gray[y-160:y-100, 70:362]
+        rewards = cv2.cvtColor(canvas[height*35//100:height*55//100, 35:397], cv2.COLOR_BGR2HSV)
+        glow = cv2.inRange(rewards, (106, 80, 115), (162, 255, 255))
+        if (np.mean(green[:, :65] > 0) >= .85 and np.mean(green[:, -65:] > 0) >= .85
+                and np.mean(gap < 95) >= .9 and np.mean(glow > 0) >= .025):
+            return WAVE_REWARDS, (round(x * size[0] / 432), round(y * size[1] / height))
     if allow_close_mark:
         point = _close_mark(canvas, gray, size)
         if point is not None:

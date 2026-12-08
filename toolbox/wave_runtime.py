@@ -225,9 +225,10 @@ class Runtime:
                     previous = None
                     self.watch.reset()
                     message = recovery
-                elif not run.pending and run.can_submit(due) and (popup := self.game.startup_popup(
-                    frame, size, tick, self.allowed, in_activity=scene.kind not in {"unknown", "camp", "candy"}
-                )):
+                elif popup := self.game.startup_popup(
+                    frame, size, tick, self.allowed, in_activity=scene.kind not in {"unknown", "camp", "candy"},
+                    allow_close_mark=not run.pending and run.can_submit(due),
+                ):
                     previous = None
                     self.watch.reset()
                     message = popup

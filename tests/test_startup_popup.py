@@ -221,6 +221,21 @@ class StartupPopupTests(unittest.TestCase):
         self.assertEqual(self.clicks[-2:], [(540, 2192), (540, 2192)])
         self.assertIsNone(self.step(reward, 12))
 
+    def test_wave_reward_popup_can_be_closed_without_seeing_the_ranking_first(self):
+        reward = wave_rewards()
+        backdrop = cv2.GaussianBlur(wave_ranking()[:320], (13, 13), 0)
+        reward[:320] = cv2.convertScaleAbs(backdrop, alpha=.25)
+        self.device.screenshot.return_value = cv2.resize(reward, NATIVE)
+        self.assertIsNone(find_popup_target(wave_rewards(), SIZE, allow_close_mark=False))
+        self.assertIn(WAVE_REWARDS, self.game.startup_popup(
+            reward, NATIVE, 1, self.allowed, in_activity=False, allow_close_mark=False,
+        ))
+        self.assertEqual(self.clicks, [])
+        self.assertIn(WAVE_REWARDS, self.game.startup_popup(
+            reward, NATIVE, 2, self.allowed, in_activity=False, allow_close_mark=False,
+        ))
+        self.assertEqual(self.clicks, [(540, 2192)])
+
     def test_fishing_can_start_from_a_popup_before_the_home_screen(self):
         runtime = AndroidRuntime(self.device, android_config(dry_run=False))
         runtime.focus = (True, 12)

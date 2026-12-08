@@ -248,16 +248,17 @@ class Runtime:
                 if not in_game:
                     previous = None
                     message = recovery
-                elif wave := self.wave_step(detector, frame, size, scene, stable, now, can_navigate):
-                    self.watch.reset()
-                    state, message = "wave", wave
                 elif popup := self.game.startup_popup(
                     frame, size, now, can_navigate, in_activity=scene.kind not in {"unknown", "home"},
                     handled_by_activity=scene.kind in {"grouped_rewards", "daily_report", "day_card"},
+                    allow_close_mark=self.wave is None or not self.wave.active,
                 ):
                     previous = None
                     self.watch.reset()
                     message = popup
+                elif wave := self.wave_step(detector, frame, size, scene, stable, now, can_navigate):
+                    self.watch.reset()
+                    state, message = "wave", wave
                 else:
                     log = no_log if self.observe else self.log
                     if not stable:
