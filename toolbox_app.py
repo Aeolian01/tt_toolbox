@@ -143,8 +143,9 @@ class App:
             ttk.Label(tab, text="按 F8 可从游戏主页进入夺金并切到势力频道。").pack(anchor="w")
             return
         if mode == "mainline":
-            ttk.Label(tab, text="在主线地图或上阵页按 F8。首领战前按攻略布阵，普通关先用现有阵容。",
-                      wraplength=440).pack(anchor="w")
+            ttk.Label(tab, text="开始前请先卸下物品。塔塔建议使用 T1 或 T2 外观，方便识别。\n"
+                                "在主线地图或上阵页按 F8。首领战前按攻略布阵，普通关先用现有阵容。",
+                      wraplength=440, justify="left").pack(anchor="w")
             self.guide_url = ""
             actions = ttk.Frame(tab)
             actions.pack(anchor="w", pady=(6, 0))

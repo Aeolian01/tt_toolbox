@@ -76,6 +76,8 @@ Windows 10/11 x64 用户可任选一种便携包。两种包都内置 Python 和
 
 ### 自动推主线
 
+**开始前请先卸下物品。** 塔塔建议使用 **T1 或 T2 外观**，方便工具箱识别。
+
 从**主线地图或 5×5 上阵页**按 **F8**。普通关先用现有阵容，战败后再找攻略。首领关在首战前就查本关攻略。每关最多尝试 **两套**攻略阵容，之后可点「打开攻略」手动调整。
 
 - **选择阵容。** 优先使用 Critter Formations 的本关阵容。普通关还可查同章前后 5 关的普通关阵容，再按五路敌人元素和已有塔塔生成通用推荐。首领关的备选是 Tatadex 的同关站位。[Critter Formations](https://critterformations.com/zh-hant/) · [五路配阵原则](https://clashcritters.com/guides/best-chapter-tatari-formations/) · [Tatadex 首领关示例](https://tatadex.site/en/campaign/30-50)
