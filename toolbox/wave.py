@@ -109,6 +109,8 @@ class Detector:
                 return Scene("lobby", find("lobby-battle", (143, 748, 284, 866), .84), back)
 
         if home_gold(gray, self.templates["play"], self.templates["gold"]):
+            if banner := find("camp-banner", (8, 25, 228, 110), .91):
+                return Scene("camp", banner)
             entrance_area = (2, 89, 76, 155)
             if entrance := (find("camp-entrance", entrance_area, .83)
                             or find("camp-entrance-glow", entrance_area, .83)):

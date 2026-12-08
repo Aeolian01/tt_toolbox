@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
+import cv2
 import numpy as np
 
 from rally.runtime import Runtime as RallyRuntime
@@ -13,8 +14,22 @@ from rally.vision import Scene as RallyScene
 from rally.wave import Trip
 from toolbox.android import PACKAGE
 from toolbox.navigation import SIZE
-from toolbox.wave import BEIJING, HOURS, Run, Scene, current_slot, next_slot, slot_at
+from toolbox.wave import BEIJING, HOURS, Detector, Run, Scene, current_slot, next_slot, slot_at
 from toolbox.wave_runtime import Runtime
+
+
+class WaveEntranceTests(unittest.TestCase):
+    def test_recognizes_the_top_banner_on_camp_with_bottom_navigation_visible(self):
+        path = Path(__file__).parent / "assets/wave-camp-banner.png"
+        frame = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        detector = Detector()
+        scene = detector.read(frame)
+        self.assertEqual(scene.kind, "camp")
+        self.assertIsNotNone(scene.point)
+        x, y = scene.point
+        self.assertTrue(20 <= x <= 190 and 35 <= y <= 105)
+        frame[850:] = 0
+        self.assertEqual(detector.read(frame), Scene())
 
 
 class WaveScheduleTests(unittest.TestCase):
