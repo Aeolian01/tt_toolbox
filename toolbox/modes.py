@@ -13,8 +13,10 @@ from rally.session import Session as RallySession
 
 from .android import AdbDevice, InputGate
 from .connections import DeviceChoice
+from .local import DEFAULTS
 from .mainline import LABELS as MAINLINE_LABELS, Runtime as MainlineRuntime, Session as MainlineSession
-from .mainline_guides import MAX_BACKUPS, MAX_RETRIES, source_label
+from .mainline_catalog import backup_limit
+from .mainline_guides import MAX_RETRIES, source_label
 from .mvp_runtime import Runtime as MvpRuntime
 from .wave import LABELS as WAVE_LABELS, current_slot
 from .wave_runtime import Runtime as WaveRuntime
@@ -86,7 +88,7 @@ class ModeRuntime:
             runtime.wave.configure(values.get("wave", False))
         elif mode == "mainline":
             runtime = MainlineRuntime(device, observe=observe, session=saved.mainline,
-                                      cache_dir=data / "mainline-cache")
+                                      cache_dir=data / "mainline-cache", backup_options=values)
         elif mode == "wave":
             runtime = WaveRuntime(device, data, observe=observe)
         elif mode == "mvp":
@@ -145,7 +147,9 @@ class ModeRuntime:
         elif self.mode == "rally":
             runtime.wave.configure(values.get("wave", False))
             runtime.begin(after_restart=after_restart)
-        elif self.mode in {"mainline", "wave"}:
+        elif self.mode == "mainline":
+            runtime.begin(**(DEFAULTS["mainline"] | values))
+        elif self.mode == "wave":
             runtime.begin()
         elif self.mode == "mvp":
             runtime.begin(values["uids"])
@@ -254,7 +258,8 @@ class ModeRuntime:
                 source = "通用备用站位 · 候选塔塔 " + "、".join(status.backup_names)
             elif status.guide_cached:
                 source += "（本地缓存）"
-            counts = f"攻略阵容 {status.attempts}/{MAX_RETRIES}    通用备用 {status.backup_attempts}/{MAX_BACKUPS}"
+            counts = (f"攻略阵容 {status.attempts}/{MAX_RETRIES}    "
+                      f"通用备用 {status.backup_attempts}/{backup_limit(runtime.backup_candidates)}")
             return Status(phase, status.message, counts, status.frame,
                           runtime.enabled.is_set(), source, status.guide_url, status.unrecognized)
         if self.mode == "wave":

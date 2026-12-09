@@ -13,10 +13,11 @@ import numpy as np
 
 from fisher.vision import read_image
 from toolbox.mainline import BoardInput, Cancelled, MissingPlacement, Runtime
+from toolbox.mainline_catalog import BACKUP_CORE, BACKUP_POOL, CORE_CELLS, DEFAULT_BACKUP_CORE, backup_catalog, backup_limit
 from toolbox.mainline_formation import FormationError, Portraits, UnrecognizedUnits
-from toolbox.mainline_guides import (Guide, LANE_GUIDE, TATADEX, fetch_chapter, reviewed_chapter,
+from toolbox.mainline_guides import (Guide, LANE_GUIDE, TATADEX, family_by_sprite, fetch_chapter, reviewed_chapter,
                                    source_board, source_label)
-from toolbox.mainline_lanes import (BACKUP_CORE, BACKUP_POOL, BACKUP_TEMPLATE, BEATS, best_backup,
+from toolbox.mainline_lanes import (BACKUP_TEMPLATE, BEATS, best_backup,
                                     enemy_lanes, family_roles, net_advantage, recommend)
 from toolbox.mainline_tatadex import TeamParser, boss_guides
 from toolbox.mainline_vision import Scene
@@ -191,6 +192,16 @@ class SourceTests(unittest.TestCase):
 
 
 class BackupTests(unittest.TestCase):
+    def test_custom_candidate_catalog_matches_roles_and_bundled_portraits(self):
+        catalog = backup_catalog()
+        sprites = family_by_sprite()
+        self.assertEqual(catalog.keys(), family_roles().keys())
+        self.assertLessEqual(catalog.keys(), set(sprites.values()))
+        icon_dir = ASSETS.parent.parent / "extras" / "mainline-cache" / "sprites"
+        for sprite, family in sprites.items():
+            if family in catalog:
+                self.assertTrue((icon_dir / f"{sprite}.png").is_file(), sprite)
+
     def test_every_candidate_pair_keeps_fixed_rows_and_families(self):
         for available in combinations(BACKUP_POOL, 2):
             roster = BACKUP_CORE.keys() | set(available)
@@ -259,6 +270,26 @@ class BackupTests(unittest.TestCase):
         guide = best_backup(36, 17, LANES, roster, set())
         self.assertEqual(guide.backup_names, ("岩暴龙", "艳尾狐"))
 
+    def test_candidate_rows_filter_before_considering_counters(self):
+        roster = BACKUP_CORE.keys() | {"frostnip", "sparkit"}
+        config = {"candidates": ("frostnip", "sparkit"), "rows": {"frostnip": 3, "sparkit": 2}}
+        guide = best_backup(36, 17, LANES_36_17, roster, set(), **config)
+        self.assertIn(guide.key.index("sparkit"), (5, 9))
+        self.assertIn(guide.key.index("frostnip"), (10, 14))
+        config["rows"]["frostnip"] = 2
+        self.assertIsNone(best_backup(36, 17, LANES_36_17, roster, set(), **config))
+
+    def test_larger_candidate_pool_can_produce_its_full_retry_limit(self):
+        candidates = tuple(family for family in backup_catalog() if family not in BACKUP_CORE)
+        self.assertEqual([backup_limit(candidates[:n]) for n in (2, 4, 9)], [1, 2, 4])
+        played = set()
+        previous = None
+        for _ in range(backup_limit(candidates)):
+            guide = best_backup(36, 17, LANES_36_17, family_roles(), played, previous, candidates=candidates)
+            self.assertNotIn(guide.key, played)
+            played.add(guide.key)
+            previous = guide.key
+
 
 class GuideRoutingTests(unittest.TestCase):
     def setUp(self):
@@ -287,18 +318,18 @@ class GuideRoutingTests(unittest.TestCase):
 
         self.observe(scene)
         editor.scan.assert_not_called()
-        for _ in range(5):
+        for _ in range(7):
             self.observe(Scene("battle", scene.stage))
             self.observe(Scene("defeat", point=(173, 857)))
             self.observe(scene)
         deployed = [call.args[0] for call in editor.apply.call_args_list]
-        self.assertEqual(len(deployed), 4)
+        self.assertEqual(len(deployed), 6)
         self.assertEqual(deployed[0], direct)
-        self.assertTrue(deployed[1].backup_names and deployed[2].backup_names)
-        self.assertEqual(deployed[3], nearby)
-        self.assertEqual(len({guide.key for guide in deployed}), 4)
+        self.assertTrue(all(guide.backup_names for guide in deployed[1:5]))
+        self.assertEqual(deployed[5], nearby)
+        self.assertEqual(len({guide.key for guide in deployed}), 6)
         self.assertEqual(self.worker.status.attempts, 2)
-        self.assertEqual(self.worker.status.backup_attempts, 2)
+        self.assertEqual(self.worker.status.backup_attempts, 4)
         self.assertFalse(self.worker.enabled.is_set())
         self.worker.begin()
         self.observe(replace(scene, stage=(30, 54)))
@@ -323,13 +354,43 @@ class GuideRoutingTests(unittest.TestCase):
         self.assertEqual(len(set(sprites.values())), 15)
         ui = ModeRuntime.status(Mock(mode="mainline", runtime=self.worker))
         self.assertIn("攻略阵容 0/2", ui.counts)
-        self.assertIn("通用备用 1/2", ui.counts)
+        self.assertIn("通用备用 1/4", ui.counts)
         self.assertIn("、".join(guide.backup_names), ui.detail)
         self.assertFalse(ui.guide_url)
         guard = self.worker.send.call_args.args[2]
         self.assertFalse(guard(self.frame, replace(self.scene, count=14, full=False)))
         with self.assertRaisesRegex(FormationError, "五路预览已变化"):
             guard(np.zeros_like(self.frame), self.scene)
+
+    @patch("toolbox.mainline.fetch_chapter", side_effect=OSError("offline"))
+    @patch("toolbox.mainline.Editor")
+    def test_custom_selection_reaches_offline_scan_and_deployed_board(self, edit, chapter):
+        scene = replace(self.scene, stage=(36, 17), boss=False)
+        self.worker.session.stage = self.worker.session.failed = scene.stage
+        self.worker.pause()
+        mode = Mock(mode="mainline", observe=False, runtime=self.worker)
+        mode.status.return_value.running = False
+        selected = ["snowcub", "sparkit"]
+        custom_core = list(DEFAULT_BACKUP_CORE)
+        for cell, family in ((2, "gibber"), (5, "budboo"), (6, "cavyzap")):
+            custom_core[CORE_CELLS.index(cell)] = family
+        options = {"backup_candidates": selected, "backup_core": custom_core,
+                   "backup_rows": {"snowcub": 2, "sparkit": 3}}
+        self.assertEqual(ModeRuntime.start(mode, options), "")
+        editor = edit.return_value
+        editor.scan.side_effect = lambda sprites: set(sprites.values())
+        editor.io.read.return_value = self.frame, scene
+        editor.apply.return_value = lambda *_: True
+        self.observe(scene)
+        self.assertEqual(set(editor.scan.call_args.args[0].values()), set(custom_core) | set(selected))
+        deployed = editor.apply.call_args.args[0]
+        self.assertEqual(set(deployed.backup_names), {"艳尾狐", "盖世英熊"})
+        self.assertEqual(deployed.key[2], "gibber")
+        self.assertIn(deployed.key.index("budboo"), (5, 9))
+        self.assertIn(deployed.key.index("cavyzap"), (6, 8))
+        self.assertIn(deployed.key.index("snowcub"), (5, 9))
+        self.assertIn(deployed.key.index("sparkit"), (10, 14))
+        self.assertIn("通用备用 1/1", ModeRuntime.status(mode).counts)
 
     @patch("toolbox.mainline.fetch_chapter", side_effect=OSError("offline"))
     @patch("toolbox.mainline.Editor")
@@ -398,6 +459,7 @@ class GuideRoutingTests(unittest.TestCase):
     @patch("toolbox.mainline.boss_guides")
     @patch("toolbox.mainline.Editor")
     def test_boss_uses_guide_before_first_fight_then_tries_distinct_secondary_and_stops(self, edit, fetch_boss):
+        self.worker.begin(backup_candidates=tuple(BACKUP_POOL)[:4])
         primary = chapter_guide(50, grid())
         duplicate = replace(primary, source_url=TATADEX + "/en/campaign/30-50")
         swapped = list(duplicate.board)
@@ -429,7 +491,7 @@ class GuideRoutingTests(unittest.TestCase):
         retry()
         second = editor.apply.call_args.args[0]
         self.assertTrue(second.backup_names)
-        self.assertEqual(self.worker.session.backups[self.scene.stage], {first.key, second.key})
+        self.assertEqual(list(self.worker.session.backups[self.scene.stage]), [first.key, second.key])
         self.assertNotEqual(first.key, second.key)
         fetch_boss.assert_not_called()
         retry()

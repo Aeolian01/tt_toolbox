@@ -19,6 +19,7 @@ from hunt.session import Ledger, Pending, Session
 from hunt.worker import Status as HuntStatus
 from toolbox.android import AdbDevice, BUNDLED_ADB, find_adb, InputGate, PACKAGE, saved_adb_path
 from toolbox.local import DEFAULTS, load_settings, read_json, write_json
+from toolbox.mainline_catalog import DEFAULT_BACKUP_CORE, validate_backup_core, validate_backup_rows
 from toolbox.connections import ConnectionMonitor, DeviceChoice, snapshots
 from toolbox.modes import Coordinator, ModeRuntime, SavedRuns, Status
 from toolbox.mumu import MuMuInstance
@@ -599,6 +600,36 @@ class InputSafety(unittest.TestCase):
 
 
 class Migration(unittest.TestCase):
+    def test_mainline_candidates_defaults_and_valid_settings_round_trip(self):
+        with TemporaryDirectory() as folder:
+            data = Path(folder)
+            path = data / "settings.json"
+            default = DEFAULTS["mainline"]
+            write_json(path, {})
+            self.assertEqual(load_settings(data, data)[0]["mainline"], default)
+            for bad in (["snowcub"], ["snowcub", "zappur"], ["snowcub", "unknown"], "snowcub", [None]):
+                with self.subTest(bad=bad):
+                    write_json(path, {"mainline": {"backup_candidates": bad}})
+                    self.assertEqual(load_settings(data, data)[0]["mainline"], default)
+            core = ["gibber", *DEFAULT_BACKUP_CORE[1:]]
+            custom = {"backup_candidates": ["gibber", "rubblet", "snowcub", "rubblet"],
+                      "backup_rows": {"snowcub": 3}, "backup_core": core}
+            write_json(path, {"mainline": custom})
+            settings, _ = load_settings(data, data)
+            self.assertEqual(settings["mainline"]["backup_candidates"], ["rubblet", "snowcub"])
+            self.assertEqual(settings["mainline"]["backup_rows"], {"snowcub": 3})
+            self.assertEqual(settings["mainline"]["backup_core"], core)
+            write_json(path, settings)
+            self.assertEqual(load_settings(data, data)[0], settings)
+
+    def test_mainline_rejects_duplicate_fixed_units_and_impossible_rows(self):
+        with self.assertRaisesRegex(ValueError, "只能上阵一次"):
+            validate_backup_core([DEFAULT_BACKUP_CORE[1], *DEFAULT_BACKUP_CORE[1:]])
+        with self.assertRaisesRegex(ValueError, "第 2 行"):
+            validate_backup_core(["rubblet", *DEFAULT_BACKUP_CORE[1:]])
+        with self.assertRaisesRegex(ValueError, "各放一只"):
+            validate_backup_rows(["rubblet", "snowcub"], {"snowcub": 2})
+
     def test_ruins_s_threshold_defaults_in_existing_settings_and_round_trips(self):
         with TemporaryDirectory() as folder:
             data = Path(folder)

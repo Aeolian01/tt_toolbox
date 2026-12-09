@@ -12,11 +12,11 @@ import webbrowser
 from PIL import Image, ImageTk
 
 from toolbox.android import saved_adb_path
+from toolbox.backup_dialog import BackupDialog, t2_icon
 from toolbox.connections import ConnectionMonitor
 from toolbox.desktop_lock import SingleInstance
 from toolbox.local import (DATA, DEFAULTS, install_mainline_cache, load_settings, parse_exit_seconds, parse_mvp_uids,
                            setting_values, write_json, write_png)
-from toolbox.mainline_guides import family_by_sprite, sprite_tiers
 from toolbox.modes import Coordinator, MODES
 from toolbox.mvp import SETTLEMENT_TEXT
 from toolbox.wave import SCHEDULE_TEXT
@@ -43,6 +43,7 @@ class App:
         self.connection_results = queue.SimpleQueue()
         self.monitor = None
         self.closing = False
+        self.backup_dialog = None
         self.frame = self.photo = None
         self.key_state = key_state or ctypes.windll.user32.GetAsyncKeyState
         self.keys = {code: bool(self.key_state(code) & 0x8000) for code in (0x77, 0x78)}
@@ -182,6 +183,8 @@ class App:
             self.guide_button.pack(side="left")
             ttk.Button(actions, text="打开主线缓存文件夹", command=lambda: self.open_directory("mainline-cache")).pack(
                 side="left", padx=(5, 0))
+            self.backup_button = ttk.Button(actions, text="备用塔塔设置", command=self.edit_backup_candidates)
+            self.backup_button.pack(side="left", padx=(5, 0))
             self.missing_rows = ()
             self.missing_images = []
             self.missing_panel = ttk.Frame(tab)
@@ -237,7 +240,9 @@ class App:
             return {"uids": parse_mvp_uids(self.inputs[mode].get("1.0", "end-1c"))}
         if mode == "rally":
             return {"wave": self.inputs["rally"]["wave"].get()}
-        if mode in {"mainline", "wave"}:
+        if mode == "mainline":
+            return self.settings[mode]
+        if mode == "wave":
             return {}
         widgets = self.inputs[mode]
         values = {}
@@ -282,6 +287,17 @@ class App:
             self.settings["rally"]["wave"] = previous
             self.inputs["rally"]["wave"].set(previous)
             self.note.set(str(exc))
+
+    def edit_backup_candidates(self):
+        if self.backup_dialog is not None:
+            self.backup_dialog.lift()
+            return
+        current = self.coordinator.current
+        if self.coordinator.resume_from or (current and current.mode == "mainline" and current.status().running):
+            self.note.set("请按 F9 暂停主线后修改备用名单。")
+            return
+        self.backup_dialog = BackupDialog(self)
+        self.backup_dialog.show()
 
     def save_frame(self):
         if self.frame is None:
@@ -329,7 +345,7 @@ class App:
         self.note.set(self.import_note)
 
     def start(self):
-        if self.closing:
+        if self.closing or (self.mode == "mainline" and self.backup_dialog is not None):
             return
         if not self.device or self.device.gate.disconnected:
             self.note.set("等待模拟器上线，连接后请重新按 F8。")
@@ -437,22 +453,13 @@ class App:
             self.missing_panel.pack_forget()
             return
         self.missing_panel.pack(fill="x", pady=(6, 0))
-        tiers = sprite_tiers()
-        t2 = {family: sprite for sprite, family in family_by_sprite().items()
-              if tiers[sprite] == 2 and not sprite.endswith("-glitter")}
         for item in rows:
             unit = item.unit
             options = {}
-            if unit.family in t2:
-                path = self.data / "mainline-cache" / "sprites" / (t2[unit.family] + ".png")
-                try:
-                    with Image.open(path) as icon:
-                        icon.thumbnail((20, 20), Image.Resampling.LANCZOS)
-                        photo = ImageTk.PhotoImage(icon.convert("RGBA"))
-                    self.missing_images.append(photo)
-                    options["image"] = photo
-                except OSError:
-                    pass
+            photo = t2_icon(self.root, self.data, unit.family, 20)
+            if photo is not None:
+                self.missing_images.append(photo)
+                options["image"] = photo
             row, column = divmod(item.cell, 5)
             self.missing_table.insert("", "end", text=unit.name,
                                       values=(item.entry, f"{row + 1} 行 {column + 1} 列"), **options)
@@ -482,6 +489,8 @@ class App:
             button.configure(state="normal" if ready_now else "disabled")
         self.guide_url = status.guide_url if self.mode == "mainline" else ""
         self.guide_button.configure(state="normal" if self.guide_url else "disabled")
+        busy = self.mode == "mainline" and (status.running or self.coordinator.resume_from)
+        self.backup_button.configure(state="disabled" if busy else "normal")
         self.show_unrecognized(status.unrecognized if self.mode == "mainline" else ())
         if status.frame is not self.frame:
             self.frame = status.frame

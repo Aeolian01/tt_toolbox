@@ -12,9 +12,11 @@ from .android import AdbUnavailable, PACKAGE
 from .game import GameRecovery, WAIT_FOR_GAME
 from .mainline_formation import (RECOGNITION_ATTEMPTS, Editor, FormationError, Portraits, RosterCache, RosterChanged,
                                  UnrecognizedUnits)
-from .mainline_guides import (LANE_GUIDE, LINEUP_SIZES, MAX_BACKUPS, MAX_RETRIES, SITE, TATADEX, Unit,
+from .mainline_guides import (LANE_GUIDE, LINEUP_SIZES, MAX_RETRIES, SITE, TATADEX, Unit,
                               candidates, chapter_url, family_by_sprite, fetch_chapter, sprite_tiers)
-from .mainline_lanes import BACKUP_CORE, BACKUP_POOL, BACKUP_TEMPLATE, best_backup, enemy_lanes, recommend
+from .mainline_catalog import (BACKUP_POOL, CORE_CELLS, DEFAULT_BACKUP_CORE, backup_candidates_by_row,
+                               backup_limit, backup_name, backup_template)
+from .mainline_lanes import best_backup, enemy_lanes, recommend
 from .mainline_tatadex import boss_guides
 from .mainline_vision import Detector, Scene, SIZE
 from .ocr import WindowsOcr
@@ -61,7 +63,7 @@ class Session:
         if guide is None:
             self.original_board = deployed
         elif guide.backup_names:
-            self.backups.setdefault(self.stage, set()).add(deployed)
+            self.backups.setdefault(self.stage, {})[deployed] = None
         else:
             self.attempt_keys().add(guide.key)
             if guide.key != deployed:
@@ -194,7 +196,7 @@ class BoardInput:
         return self.runtime.detector.find(gray, "all", (6, 831, 68, 883)) is not None
 
 class Runtime:
-    def __init__(self, device, observe=False, session=None, *, cache_dir=None):
+    def __init__(self, device, observe=False, session=None, *, cache_dir=None, backup_options=None):
         self.device = device
         self.observe = observe
         self.session = session if session is not None else Session()
@@ -212,6 +214,7 @@ class Runtime:
         self.boss_cache = {}
         self.lane_cache = {}
         self.backup_issue = ""
+        self.configure_backup(**(backup_options or {}))
         self.portraits = Portraits(cache_dir)
         self.roster = RosterCache()
         self.touch = HeldTouch(device)
@@ -225,7 +228,15 @@ class Runtime:
         self.deadline = 0.
         self.unknown_since = None
 
-    def begin(self):
+    def configure_backup(self, *, backup_candidates=tuple(BACKUP_POOL), backup_rows=None,
+                         backup_core=DEFAULT_BACKUP_CORE):
+        self.backup_candidates = tuple(backup_candidates)
+        self.backup_rows = dict(backup_rows or {})
+        self.backup_template = backup_template(backup_core)
+
+    def begin(self, **backup_options):
+        if backup_options:
+            self.configure_backup(**backup_options)
         self.epoch += 1
         self.enabled.set()
 
@@ -436,10 +447,14 @@ class Runtime:
             yield from self.boss_cache[scene.stage]
 
     def backup_guide(self, epoch, editor, frame, scene, lanes, played):
+        candidates = self.backup_candidates
+        rows, template = self.backup_rows, self.backup_template
+        core = {template[cell] for cell in CORE_CELLS}
         self.session.select_source("")
-        self.publish(frame, scene, "正在核对通用备用站位的 13 只必选塔塔和 9 只候选塔塔。")
+        self.publish(frame, scene, f"正在核对通用备用站位的 13 只必选塔塔和 {len(candidates)} 只候选塔塔。")
+        families = core | set(candidates)
         sprites = {sprite: family for sprite, family in family_by_sprite().items()
-                   if family in BACKUP_CORE or family in BACKUP_POOL}
+                   if family in families}
         self.portraits.load(sprites, cached_only=True)
         if not self.live(epoch):
             raise Cancelled
@@ -449,20 +464,24 @@ class Runtime:
         if not self.live(epoch):
             raise Cancelled
         self.session.recognized(present)
-        previous = next(iter(self.session.backups.get(scene.stage, ())), None)
-        guide = best_backup(*scene.stage, lanes, present, played, previous)
+        previous = next(reversed(self.session.backups.get(scene.stage, {})), None)
+        guide = best_backup(*scene.stage, lanes, present, played, previous, candidates=candidates,
+                            rows=rows, template=template)
         if guide is not None:
             return guide
         editor.io.expected_lanes = None
-        missing = BACKUP_CORE.keys() - present
+        missing = core - present
         if missing:
-            for cell, family in enumerate(BACKUP_TEMPLATE):
+            for cell in CORE_CELLS:
+                family = template[cell]
                 if family in missing:
-                    unit = Unit(family, BACKUP_CORE[family], "")
+                    unit = Unit(family, backup_name(family), "")
                     self.session.unrecognized.setdefault(family, MissingPlacement(unit, "通用备用", cell))
             self.backup_issue = "通用备用站位缺少必选塔塔，请查看未识别列表。"
-        elif len(BACKUP_POOL.keys() & present) < 2:
+        elif len(set(candidates) & present) < 2:
             self.backup_issue = "通用备用站位需要确认至少两只候选塔塔。"
+        elif not all(backup_candidates_by_row(set(candidates) & present, rows)):
+            self.backup_issue = "已识别的候选塔塔无法同时填满前排和后排，请检查备用设置。"
         else:
             self.backup_issue = "通用备用站位没有新的可用组合。"
         return None
@@ -478,7 +497,7 @@ class Runtime:
         if not self.live(epoch):
             raise Cancelled
         lanes = enemy_lanes(frame)
-        if len(backups) < MAX_BACKUPS:
+        if len(backups) < backup_limit(self.backup_candidates):
             if lanes:
                 backup = self.backup_guide(epoch, editor, frame, scene, lanes, tried)
                 if backup is not None:
@@ -505,8 +524,9 @@ class Runtime:
         chapter, _ = scene.stage
         tried = self.session.attempt_keys()
         if len(tried) >= MAX_RETRIES:
-            if len(self.session.backups.get(scene.stage, ())) >= MAX_BACKUPS:
-                self.halt(epoch, frame, scene, "本关已尝试两套攻略和两套通用备用站位，请手动调整。")
+            limit = backup_limit(self.backup_candidates)
+            if len(self.session.backups.get(scene.stage, ())) >= limit:
+                self.halt(epoch, frame, scene, f"本关已尝试两套攻略和 {limit} 套通用备用站位，请手动调整。")
                 return
             if not enemy_lanes(frame):
                 self.halt(epoch, frame, scene, "本关已尝试两套攻略，未能识别完整的五路敌人属性。")

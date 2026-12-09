@@ -11,6 +11,8 @@ from tempfile import NamedTemporaryFile
 import cv2
 
 from .android import supported_serial
+from .mainline_catalog import (BACKUP_POOL, DEFAULT_BACKUP_CORE, validate_backup_candidates,
+                               validate_backup_core, validate_backup_rows)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +26,7 @@ DEFAULTS = {
              "max_casts": 20, "latency": 60, "video_delay": 60},
     "ruins": {"budget": 20, "retreat_below": 30, "s_retreat_below": 60},
     "rally": {"wave": False},
+    "mainline": {"backup_candidates": list(BACKUP_POOL), "backup_rows": {}, "backup_core": list(DEFAULT_BACKUP_CORE)},
     "mvp": {"uids": []},
     "hunt": {"budget": 20000, "stock": 5, "exit_seconds": DEFAULT_HUNT_EXIT_SECONDS},
 }
@@ -95,6 +98,18 @@ def parse_exit_seconds(value):
 
 def setting_values(group, source):
     result = deepcopy(DEFAULTS[group])
+    if group == "mainline":
+        try:
+            core = validate_backup_core(source.get("backup_core", result["backup_core"]))
+            candidates = validate_backup_candidates(source.get("backup_candidates", result["backup_candidates"]), core)
+        except ValueError:
+            return result
+        result.update(backup_core=core, backup_candidates=candidates)
+        try:
+            result["backup_rows"] = validate_backup_rows(candidates, source.get("backup_rows", {}))
+        except ValueError:
+            pass
+        return result
     ranges = {
         "max_casts": (1, 10000), "bait_below": (1, 99), "min_cast_luck": (1, 99),
         "latency": (0, 250), "video_delay": (0, 250),
@@ -227,6 +242,7 @@ def _load_settings(data, siblings):
     settings = {group: setting_values(group, source)
                 for group, source in (("fish", fish), ("ruins", ruins), ("rally", rally), ("hunt", hunt))}
     settings["device"] = deepcopy(DEFAULTS["device"])
+    settings["mainline"] = deepcopy(DEFAULTS["mainline"])
     settings["mvp"] = deepcopy(DEFAULTS["mvp"])
     for source in (fish, ruins, rally, hunt):
         device = setting_values("device", source)

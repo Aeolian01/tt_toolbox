@@ -20,7 +20,6 @@ TATADEX = "https://tatadex.site"
 LANE_GUIDE = "https://clashcritters.com/guides/best-chapter-tatari-formations/"
 MAX_DISTANCE = 5
 MAX_RETRIES = 2
-MAX_BACKUPS = 2
 LINEUP_SIZES = (14, 15)
 SPRITE = re.compile(r"/sprites/([a-z0-9_-]+)\.png")
 POSITION = re.compile(r"(.+?) · (T[1-4](?: · Glitter)?) · row ([1-5]), column ([1-5])")
