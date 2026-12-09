@@ -144,6 +144,8 @@ class App:
 
     def add_options(self, tab, mode):
         if mode == "mvp":
+            ttk.Label(tab, text="夺金 MVP 红包仅为测试版，请在游戏内核对领取结果。",
+                      foreground="#935000", wraplength=440, justify="left").pack(anchor="w", pady=(0, 6))
             ttk.Label(tab, text="玩家 UID（换行、空格或逗号分隔）").pack(anchor="w")
             uids = tk.Text(tab, height=4, width=32, wrap="word", insertofftime=0,
                            font=("Microsoft YaHei UI", 10))
