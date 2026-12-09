@@ -15,6 +15,39 @@ BOARD_ROWS = (368, 424, 480, 536, 592)
 BOARD_POINTS = tuple((x, y - 13) for y in BOARD_ROWS for x in BOARD_COLUMNS)
 
 
+def check_stage_strokes(ink, stage):
+    """Disambiguate 1 and 7 in the fixed-size stage badge after the OCR vote."""
+    chapter, number = map(str, stage)
+    digits = list(chapter + number)
+    if "1" not in digits and "7" not in digits:
+        return stage
+    _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
+    boxes = sorted((x, y, w, h) for x, y, w, h, _ in stats[1:].tolist()
+                   if 7 <= y <= 9 and 11 <= h <= 13 and 4 <= w <= 10)
+    # Match every digit and the wider gap at the dash before indexing glyphs.
+    if len(boxes) != len(digits):
+        return stage
+    split = len(chapter)
+    for i, (left, right) in enumerate(zip(boxes, boxes[1:]), 1):
+        gap = right[0] - left[0] - left[2]
+        if (gap >= 6) != (i == split):
+            return stage
+    for i, (x, y, w, h) in enumerate(boxes):
+        if digits[i] not in "17":
+            continue
+        glyph = ink[y:y + h, x:x + w]
+        widths = np.count_nonzero(glyph, axis=1)
+        if min(widths[:2]) < w - 1 or min(widths[3:]) < 2 or max(widths[3:]) > 4:
+            continue
+        # Below the top bar, 7 slopes left and 1 stays vertical.
+        shift = np.nonzero(glyph[3:5])[1].mean() - np.nonzero(glyph[-3:-1])[1].mean()
+        if 7 <= w <= 9 and shift >= 2:
+            digits[i] = "7"
+        elif w <= 6 and abs(shift) < 1:
+            digits[i] = "1"
+    return int("".join(digits[:split])), int("".join(digits[split:]))
+
+
 @dataclass(frozen=True)
 class Scene:
     kind: str = "unknown"
@@ -51,16 +84,15 @@ class Detector:
     def stage(self, gray, *, fight=False):
         left = 165 if fight else 151
         data = gray[9:37, left:left + 76]
-        # Windows OCR can consistently read 37-3 as 31-3 on the original gray crop.
-        digits = 255 - cv2.inRange(data, 150, 255)
+        ink = cv2.inRange(data, 150, 255)
         padded = gray[7:39, left - 2:left + 78]
         seen = set()
-        for text in self.ocr.read([("en-US", crop) for crop in (data, digits, padded)]):
+        for text in self.ocr.read([("en-US", crop) for crop in (data, 255 - ink, padded)]):
             match = STAGE.fullmatch("".join(text.split()))
             if match:
                 stage = int(match[1]), int(match[2])
                 if stage in seen:
-                    return stage
+                    return check_stage_strokes(ink, stage)
                 seen.add(stage)
         return None
 

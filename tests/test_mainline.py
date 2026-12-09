@@ -697,6 +697,38 @@ class ReplayTests(unittest.TestCase):
 
 
 class ScreenTests(unittest.TestCase):
+    def test_stage_checks_the_sloping_seven_even_when_both_gray_crops_read_one(self):
+        # Thresholded 37-6 badge from the 432 x 960 MuMu frame.
+        rows = (
+            ".#####...########............####.",
+            ".######..########..........#######",
+            ".....##......####..........###....",
+            ".....##......###..........###.....",
+            "....###......###..........###.##..",
+            "..####......###...........########",
+            "..#####.....###...........####.###",
+            ".....###....##.....#####..###...##",
+            ".....###...###............###...##",
+            ".....###...###............###..###",
+            "#######...###..............#######",
+            ".#####....###...............#####.",
+        )
+        badge = np.array([[255 if c == "#" else 0 for c in row] for row in rows], np.uint8)
+        detector = Detector(Mock())
+        for fight, left in ((False, 151), (True, 165)):
+            with self.subTest(fight=fight):
+                gray = np.zeros((960, 432), np.uint8)
+                gray[17:29, left + 19:left + 19 + badge.shape[1]] = badge
+                detector.ocr.read.return_value = ["31-6", "37-6", "31-6"]
+                self.assertEqual(detector.stage(gray, fight=fight), (37, 6))
+                detector.ocr.read.return_value = ["31-6"] * 3
+                self.assertEqual(detector.stage(gray, fight=fight), (37, 6))
+
+    def test_stage_preserves_a_vertical_one_in_the_stage_number(self):
+        gray = cv2.cvtColor(read_image(ASSETS / "mainline-formation.jpg"), cv2.COLOR_BGR2GRAY)
+        detector = Detector(Mock(read=Mock(return_value=["30-75", "30-15", "30-75"])))
+        self.assertEqual(detector.stage(gray), (30, 15))
+
     def test_stage_needs_two_matching_crops_and_distinguishes_seven_from_one(self):
         gray = np.zeros((960, 432), np.uint8)
         gray[15:26, 188:193] = 220
