@@ -612,23 +612,56 @@ class Migration(unittest.TestCase):
                     write_json(path, {"mainline": {"backup_candidates": bad}})
                     self.assertEqual(load_settings(data, data)[0]["mainline"], default)
             core = ["gibber", *DEFAULT_BACKUP_CORE[1:]]
-            custom = {"backup_candidates": ["gibber", "rubblet", "snowcub", "rubblet"],
+            custom = {"backup_candidates": ["gibber", "rubblet", "snowcub", "rubblet", "buddi"],
                       "backup_rows": {"snowcub": 3}, "backup_core": core}
             write_json(path, {"mainline": custom})
             settings, _ = load_settings(data, data)
-            self.assertEqual(settings["mainline"]["backup_candidates"], ["rubblet", "snowcub"])
+            self.assertEqual(settings["mainline"]["backup_candidates"], ["rubblet", "snowcub", "buddi"])
             self.assertEqual(settings["mainline"]["backup_rows"], {"snowcub": 3})
             self.assertEqual(settings["mainline"]["backup_core"], core)
             write_json(path, settings)
             self.assertEqual(load_settings(data, data)[0], settings)
+
+    def test_old_mainline_center_and_sunflower_become_unrestricted_once(self):
+        with TemporaryDirectory() as folder:
+            data = Path(folder)
+            old = ["zappur", "manteeny", "pyropup", "funglet", "punchimp", "buddi", "ashlarva",
+                   "sparkit", "cheerling", "blueflick", "dewgrub", "droppit", "dolphie"]
+            for center in ("sparkit", "flameow"):
+                old[7] = center
+                other = "sparkit" if center == "flameow" else "flameow"
+                write_json(data / "settings.json", {"mainline": {
+                    "backup_core": old, "backup_candidates": ["rubblet", "snowcub", other],
+                    "backup_rows": {"snowcub": 3, "rubblet": 2}}})
+                migrated = load_settings(data, data)[0]["mainline"]
+                self.assertEqual(migrated["backup_core"], list(DEFAULT_BACKUP_CORE))
+                self.assertEqual(migrated["backup_candidates"], ["rubblet", "snowcub", "sparkit", "buddi"])
+                self.assertEqual(migrated["backup_rows"], {"snowcub": 3})
+                migrated["backup_candidates"].remove("buddi")
+                write_json(data / "settings.json", {"mainline": migrated})
+                self.assertEqual(load_settings(data, data)[0]["mainline"], migrated)
+
+    def test_twelve_slot_layout_preserves_custom_picks_in_left_yellow_cells(self):
+        with TemporaryDirectory() as folder:
+            data = Path(folder)
+            old = ["zappur", "rubblet", "pyropup", "funglet", "punchimp", "snowcub",
+                   "ashlarva", "cheerling", "blueflick", "dewgrub", "droppit", "dolphie"]
+            write_json(data / "settings.json", {"mainline": {
+                "backup_core": old, "backup_candidates": ["sparkit", "buddi", "frostnip"],
+                "backup_rows": {"buddi": 3, "frostnip": 2}}})
+            migrated = load_settings(data, data)[0]["mainline"]
+            self.assertEqual([f for f in migrated["backup_core"] if f], old)
+            self.assertEqual(migrated["backup_core"].count(None), 3)
+            self.assertEqual(migrated["backup_rows"], {"buddi": 3, "frostnip": 2})
+            self.assertEqual(migrated["backup_candidates"], ["sparkit", "buddi", "frostnip"])
 
     def test_mainline_rejects_duplicate_fixed_units_and_impossible_rows(self):
         with self.assertRaisesRegex(ValueError, "只能上阵一次"):
             validate_backup_core([DEFAULT_BACKUP_CORE[1], *DEFAULT_BACKUP_CORE[1:]])
         with self.assertRaisesRegex(ValueError, "第 2 行"):
             validate_backup_core(["rubblet", *DEFAULT_BACKUP_CORE[1:]])
-        with self.assertRaisesRegex(ValueError, "各放一只"):
-            validate_backup_rows(["rubblet", "snowcub"], {"snowcub": 2})
+        with self.assertRaisesRegex(ValueError, "后排 2 只"):
+            validate_backup_rows(["rubblet", "snowcub", "sparkit"], {"snowcub": 2})
 
     def test_ruins_s_threshold_defaults_in_existing_settings_and_round_trips(self):
         with TemporaryDirectory() as folder:

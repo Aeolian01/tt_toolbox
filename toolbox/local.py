@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile
 import cv2
 
 from .android import supported_serial
-from .mainline_catalog import (BACKUP_POOL, DEFAULT_BACKUP_CORE, validate_backup_candidates,
+from .mainline_catalog import (BACKUP_POOL, DEFAULT_BACKUP_CORE, migrate_backup, validate_backup_candidates,
                                validate_backup_core, validate_backup_rows)
 
 
@@ -126,13 +126,16 @@ def setting_values(group, source):
     result = deepcopy(DEFAULTS[group])
     if group == "mainline":
         try:
-            core = validate_backup_core(source.get("backup_core", result["backup_core"]))
-            candidates = validate_backup_candidates(source.get("backup_candidates", result["backup_candidates"]), core)
+            core, candidates, rows = migrate_backup(source.get("backup_core", result["backup_core"]),
+                                                    source.get("backup_candidates", result["backup_candidates"]),
+                                                    source.get("backup_rows", {}))
+            core = validate_backup_core(core)
+            candidates = validate_backup_candidates(candidates, core)
         except ValueError:
             return result
         result.update(backup_core=core, backup_candidates=candidates)
         try:
-            result["backup_rows"] = validate_backup_rows(candidates, source.get("backup_rows", {}))
+            result["backup_rows"] = validate_backup_rows(candidates, rows, core)
         except ValueError:
             pass
         return result

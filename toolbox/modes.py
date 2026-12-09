@@ -255,7 +255,7 @@ class ModeRuntime:
                 phase = f"{chapter}-{stage} · {phase}"
             source = source_label(status.guide_url)
             if status.backup_names:
-                source = "通用备用站位 · 候选塔塔 " + "、".join(status.backup_names)
+                source = "通用备用站位 · 黄框塔塔 " + "、".join(status.backup_names)
             elif status.guide_cached:
                 source += "（本地缓存）"
             counts = (f"攻略阵容 {status.attempts}/{MAX_RETRIES}    "

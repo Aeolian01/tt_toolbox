@@ -13,7 +13,8 @@ import numpy as np
 
 from fisher.vision import read_image
 from toolbox.mainline import BoardInput, Cancelled, MissingPlacement, Runtime
-from toolbox.mainline_catalog import BACKUP_CORE, BACKUP_POOL, CORE_CELLS, DEFAULT_BACKUP_CORE, backup_catalog, backup_limit
+from toolbox.mainline_catalog import (BACKUP_CORE, BACKUP_POOL, CORE_CELLS, DEFAULT_BACKUP_CORE, YELLOW_CELLS,
+                                      YELLOW_ROWS, backup_catalog, backup_limit)
 from toolbox.mainline_formation import FormationError, Portraits, UnrecognizedUnits
 from toolbox.mainline_guides import (Guide, LANE_GUIDE, TATADEX, family_by_sprite, fetch_chapter, reviewed_chapter,
                                    source_board, source_label)
@@ -202,24 +203,23 @@ class BackupTests(unittest.TestCase):
             if family in catalog:
                 self.assertTrue((icon_dir / f"{sprite}.png").is_file(), sprite)
 
-    def test_every_candidate_pair_keeps_fixed_rows_and_families(self):
-        for available in combinations(BACKUP_POOL, 2):
+    def test_every_candidate_trio_keeps_fixed_rows_and_families(self):
+        for available in combinations(BACKUP_POOL, 3):
             roster = BACKUP_CORE.keys() | set(available)
             board = best_backup(36, 17, LANES, roster, set()).key
-            pair = [family for family in board if family in BACKUP_POOL]
-            self.assertEqual(board[2::5], ("zappur", "funglet", "flameow", "dewgrub", "dolphie"))
+            self.assertEqual(board[2::5], ("zappur", "funglet", board[12], "dewgrub", "dolphie"))
             self.assertEqual({board[6], board[8]}, {"pyropup", "punchimp"})
             self.assertEqual({board[11], board[13]}, {"ashlarva", "cheerling"})
             self.assertEqual({board[16], board[18]}, {"blueflick", "droppit"})
-            self.assertEqual({board[5], board[9]}, {"manteeny", pair[0]})
-            self.assertEqual({board[10], board[14]}, {"buddi", pair[1]})
-            self.assertEqual(set(pair), set(available))
-            self.assertNotEqual(pair[1], "rubblet")
+            self.assertIn("manteeny", (board[5], board[9]))
+            self.assertIn("flameow", (board[10], board[12], board[14]))
+            self.assertEqual(set(board) - {None}, roster)
+            self.assertNotIn("rubblet", board[10:15])
             self.assertEqual(board.count(None), 10)
             self.assertEqual(len(set(board) - {None}), 15)
 
     def test_blue_rows_are_independent_and_do_not_change_edge_selection(self):
-        changed = (LANES_36_17[0], ("Water",), ("Lightning",), ("Fire",), LANES_36_17[4])
+        changed = (LANES_36_17[0], ("Water",), LANES_36_17[2], ("Fire",), LANES_36_17[4])
         original = best_backup(36, 17, LANES_36_17, family_roles(), set())
         guide = best_backup(36, 17, changed, family_roles(), set())
         self.assertEqual(guide.backup_names, original.backup_names)
@@ -229,22 +229,69 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(guide.key[11:14:2], ("cheerling", "ashlarva"))
         self.assertEqual(guide.key[16:19:2], ("blueflick", "droppit"))
 
-    def test_candidate_conflict_keeps_the_only_rear_option_for_the_rear(self):
-        roster = BACKUP_CORE.keys() | {"rubblet", "sparkit"}
+    def test_candidate_conflict_keeps_the_only_front_option_for_the_front(self):
+        roster = BACKUP_CORE.keys() | {"frostnip", "sparkit", "buddi"}
         first = best_backup(36, 17, LANES_36_17, family_roles(), set())
-        guide = best_backup(36, 17, LANES_36_17, roster, {first.key}, first.key)
-        self.assertEqual(guide.backup_names, ("岩暴龙", "艳尾狐"))
+        guide = best_backup(36, 17, LANES_36_17, roster, {first.key}, first.key,
+                            rows={"sparkit": 3, "buddi": 3})
+        self.assertIn(guide.key.index("frostnip"), (5, 9))
+        self.assertIn(guide.key[12], ("sparkit", "buddi"))
+
+    def test_yellow_rows_prefer_designated_candidates_then_fill_from_unrestricted(self):
+        lanes = (tuple(BEATS), tuple(BEATS), ("Water",), tuple(BEATS), tuple(BEATS))
+        choices = ("fluffle", "voltfawn", "sparkit", "buddi", "frostnip")
+        rows = {"sparkit": 3, "buddi": 3, "frostnip": 2}
+        played = set()
+        for _ in range(2):
+            guide = best_backup(36, 17, lanes, family_roles(), played, candidates=choices, rows=rows)
+            self.assertEqual({guide.key[5], guide.key[9]}, {"manteeny", "frostnip"})
+            self.assertEqual({guide.key[10], guide.key[12], guide.key[14]}, {"flameow", "sparkit", "buddi"})
+            self.assertNotIn(guide.key, played)
+            played.add(guide.key)
+        guide = best_backup(36, 17, lanes, set(family_roles()) - {"sparkit", "frostnip"}, set(),
+                            candidates=choices, rows=rows)
+        self.assertIn(guide.key[12], ("voltfawn", "fluffle"))
+        self.assertIn(guide.key.index("buddi"), (10, 12, 14))
+
+    def test_all_yellow_pin_patterns_respect_row_membership_and_missing_units(self):
+        picks = ("manteeny", "rubblet", "flameow", "frostnip", "voltfawn")
+        for mask in range(32):
+            with self.subTest(mask=mask):
+                template = list(BACKUP_TEMPLATE)
+                available = []
+                for i, (cell, family) in enumerate(zip(YELLOW_CELLS, picks, strict=True)):
+                    template[cell] = family if mask & (1 << i) else None
+                    if not template[cell]:
+                        available.append(family)
+                options = dict(template=template, candidates=available,
+                               rows={f: c // 5 + 1 for c, f in zip(YELLOW_CELLS, picks) if f in available})
+                guide = best_backup(36, 17, LANES, family_roles(), set(), **options)
+                self.assertTrue(guide.backup_names)
+                self.assertEqual(len(set(guide.key) - {None}), 15)
+                self.assertEqual({guide.key[c] for c in YELLOW_ROWS[0]}, set(picks[:2]))
+                self.assertEqual({guide.key[c] for c in YELLOW_ROWS[1]}, set(picks[2:]))
+                self.assertIsNone(best_backup(36, 17, LANES, set(family_roles()) - {"flameow"}, set(), **options))
+
+    def test_pinned_yellow_units_can_rotate_through_all_three_rear_positions(self):
+        template = list(BACKUP_TEMPLATE)
+        template[9], template[12], template[14] = "rubblet", "frostnip", "voltfawn"
+        lanes = (("Fire",), ("Grass",), ("Water",), ("Rock",), ("Grass",))
+        guide = best_backup(36, 17, lanes, family_roles(), set(), template=template, candidates=())
+        self.assertEqual(guide.key[10:15:2], ("frostnip", "voltfawn", "flameow"))
+        self.assertTrue(guide.backup_names)
+        self.assertEqual(backup_limit(()), 1)
+        self.assertIsNone(best_backup(36, 17, lanes, set(family_roles()) - {"flameow"}, set(), template=template))
 
     def test_36_17_prefers_more_winning_positions_then_changes_a_candidate(self):
         first = best_backup(36, 17, LANES_36_17, family_roles(), set())
-        self.assertEqual(first.backup_names, ("磁角电鹿", "岩背龟"))
-        self.assertEqual(first.key[5:10], ("voltfawn", "pyropup", "funglet", "punchimp", "manteeny"))
-        self.assertEqual(first.key[10:15], ("gibber", "ashlarva", "flameow", "cheerling", "buddi"))
+        self.assertEqual(first.backup_names, ("岩暴龙", "岩背龟", "磁角电鹿"))
+        self.assertEqual(first.key[5:10], ("rubblet", "pyropup", "funglet", "punchimp", "manteeny"))
+        self.assertEqual(first.key[10:15], ("gibber", "ashlarva", "voltfawn", "cheerling", "flameow"))
         self.assertEqual(first.matching_sprites["magnedart-glitter"], "voltfawn")
         self.assertEqual(first.matching_sprites["turtuff"], "gibber")
         second = best_backup(36, 17, LANES_36_17, family_roles(), {first.key}, first.key)
-        self.assertEqual(second.backup_names, ("磁角电鹿", "电角兽"))
-        self.assertEqual(second.key[10], "zapuni")
+        self.assertEqual(second.backup_names, ("岩暴龙", "电角兽", "磁角电鹿"))
+        self.assertEqual(second.key[12], "voltfawn")
         self.assertNotEqual(first.key, second.key)
 
     def test_neutral_score_keeps_original_then_prefers_a_new_family(self):
@@ -253,29 +300,32 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(net_advantage("Fire", ("Water", "Water", "Grass")), -1)
         self.assertEqual(net_advantage("Fire", ("Grass", "Grass", "Water")), 1)
         first = best_backup(36, 17, lanes, family_roles(), set())
-        self.assertEqual(first.key, BACKUP_TEMPLATE)
+        for cell, family in enumerate(BACKUP_TEMPLATE):
+            if family:
+                self.assertEqual(first.key[cell], family)
         second = best_backup(36, 17, lanes, family_roles(), {first.key}, first.key)
-        self.assertEqual(second.backup_names, ("冰雪猫王", "艳尾狐"))
-        two = BACKUP_CORE.keys() | {"frostnip", "frugling"}
-        alternate = best_backup(36, 17, lanes, two, {first.key}, first.key)
+        self.assertNotEqual(set(second.backup_names), set(first.backup_names))
+        three = set(first.key) - {None}
+        alternate = best_backup(36, 17, lanes, three, {first.key}, first.key)
         self.assertNotEqual(first.key, alternate.key)
         self.assertEqual(set(first.key), set(alternate.key))
 
-    def test_requires_all_core_units_two_candidates_and_five_lanes(self):
-        roster = BACKUP_CORE.keys() | {"rubblet", "sparkit"}
+    def test_requires_all_core_units_three_candidates_and_five_lanes(self):
+        roster = BACKUP_CORE.keys() | {"rubblet", "sparkit", "buddi"}
         for missing in roster:
             self.assertIsNone(best_backup(36, 17, LANES, roster - {missing}, set()))
         for lanes in (None, LANES[:4], (*LANES[:4], ())):
             self.assertIsNone(best_backup(36, 17, lanes, roster, set()))
         guide = best_backup(36, 17, LANES, roster, set())
-        self.assertEqual(guide.backup_names, ("岩暴龙", "艳尾狐"))
+        self.assertEqual(set(guide.backup_names), {"岩暴龙", "艳尾狐", "啦啦葵"})
 
     def test_candidate_rows_filter_before_considering_counters(self):
-        roster = BACKUP_CORE.keys() | {"frostnip", "sparkit"}
-        config = {"candidates": ("frostnip", "sparkit"), "rows": {"frostnip": 3, "sparkit": 2}}
+        roster = BACKUP_CORE.keys() | {"frostnip", "sparkit", "buddi"}
+        config = {"candidates": ("frostnip", "sparkit", "buddi"), "rows": {"frostnip": 3, "sparkit": 2}}
         guide = best_backup(36, 17, LANES_36_17, roster, set(), **config)
         self.assertIn(guide.key.index("sparkit"), (5, 9))
-        self.assertIn(guide.key.index("frostnip"), (10, 14))
+        self.assertEqual(guide.key[12], "frostnip")
+        self.assertIn(guide.key.index("buddi"), (10, 14))
         config["rows"]["frostnip"] = 2
         self.assertIsNone(best_backup(36, 17, LANES_36_17, roster, set(), **config))
 
@@ -318,18 +368,18 @@ class GuideRoutingTests(unittest.TestCase):
 
         self.observe(scene)
         editor.scan.assert_not_called()
-        for _ in range(7):
+        for _ in range(8):
             self.observe(Scene("battle", scene.stage))
             self.observe(Scene("defeat", point=(173, 857)))
             self.observe(scene)
         deployed = [call.args[0] for call in editor.apply.call_args_list]
-        self.assertEqual(len(deployed), 6)
+        self.assertEqual(len(deployed), 7)
         self.assertEqual(deployed[0], direct)
-        self.assertTrue(all(guide.backup_names for guide in deployed[1:5]))
-        self.assertEqual(deployed[5], nearby)
-        self.assertEqual(len({guide.key for guide in deployed}), 6)
+        self.assertTrue(all(guide.backup_names for guide in deployed[1:6]))
+        self.assertEqual(deployed[6], nearby)
+        self.assertEqual(len({guide.key for guide in deployed}), 7)
         self.assertEqual(self.worker.status.attempts, 2)
-        self.assertEqual(self.worker.status.backup_attempts, 4)
+        self.assertEqual(self.worker.status.backup_attempts, 5)
         self.assertFalse(self.worker.enabled.is_set())
         self.worker.begin()
         self.observe(replace(scene, stage=(30, 54)))
@@ -354,7 +404,7 @@ class GuideRoutingTests(unittest.TestCase):
         self.assertEqual(len(set(sprites.values())), 15)
         ui = ModeRuntime.status(Mock(mode="mainline", runtime=self.worker))
         self.assertIn("攻略阵容 0/2", ui.counts)
-        self.assertIn("通用备用 1/4", ui.counts)
+        self.assertIn("通用备用 1/5", ui.counts)
         self.assertIn("、".join(guide.backup_names), ui.detail)
         self.assertFalse(ui.guide_url)
         guard = self.worker.send.call_args.args[2]
@@ -370,7 +420,7 @@ class GuideRoutingTests(unittest.TestCase):
         self.worker.pause()
         mode = Mock(mode="mainline", observe=False, runtime=self.worker)
         mode.status.return_value.running = False
-        selected = ["snowcub", "sparkit"]
+        selected = ["snowcub", "sparkit", "buddi"]
         custom_core = list(DEFAULT_BACKUP_CORE)
         for cell, family in ((2, "gibber"), (5, "budboo"), (6, "cavyzap")):
             custom_core[CORE_CELLS.index(cell)] = family
@@ -382,14 +432,14 @@ class GuideRoutingTests(unittest.TestCase):
         editor.io.read.return_value = self.frame, scene
         editor.apply.return_value = lambda *_: True
         self.observe(scene)
-        self.assertEqual(set(editor.scan.call_args.args[0].values()), set(custom_core) | set(selected))
+        self.assertEqual(set(editor.scan.call_args.args[0].values()), (set(custom_core) - {None}) | set(selected))
         deployed = editor.apply.call_args.args[0]
-        self.assertEqual(set(deployed.backup_names), {"艳尾狐", "盖世英熊"})
+        self.assertEqual(set(deployed.backup_names), {"艳尾狐", "盖世英熊", "啦啦葵"})
         self.assertEqual(deployed.key[2], "gibber")
         self.assertIn(deployed.key.index("budboo"), (5, 9))
         self.assertIn(deployed.key.index("cavyzap"), (6, 8))
         self.assertIn(deployed.key.index("snowcub"), (5, 9))
-        self.assertIn(deployed.key.index("sparkit"), (10, 14))
+        self.assertEqual(set(deployed.key[10:15:2]), {"sparkit", "buddi", "flameow"})
         self.assertIn("通用备用 1/1", ModeRuntime.status(mode).counts)
 
     @patch("toolbox.mainline.fetch_chapter", side_effect=OSError("offline"))

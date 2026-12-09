@@ -14,8 +14,8 @@ from .mainline_formation import (RECOGNITION_ATTEMPTS, Editor, FormationError, P
                                  UnrecognizedUnits)
 from .mainline_guides import (LANE_GUIDE, LINEUP_SIZES, MAX_RETRIES, SITE, TATADEX, Unit,
                               candidates, chapter_url, family_by_sprite, fetch_chapter, sprite_tiers)
-from .mainline_catalog import (BACKUP_POOL, CORE_CELLS, DEFAULT_BACKUP_CORE, backup_candidates_by_row,
-                               backup_limit, backup_name, backup_template)
+from .mainline_catalog import (BACKUP_POOL, CORE_CELLS, DEFAULT_BACKUP_CORE, backup_limit, backup_name,
+                               backup_template, can_fill_yellow, yellow_vacancies)
 from .mainline_lanes import best_backup, enemy_lanes, recommend
 from .mainline_tatadex import boss_guides
 from .mainline_vision import Detector, Scene, SIZE
@@ -447,11 +447,11 @@ class Runtime:
             yield from self.boss_cache[scene.stage]
 
     def backup_guide(self, epoch, editor, frame, scene, lanes, played):
-        candidates = self.backup_candidates
         rows, template = self.backup_rows, self.backup_template
-        core = {template[cell] for cell in CORE_CELLS}
+        core = {template[cell] for cell in CORE_CELLS if template[cell]}
+        candidates = self.backup_candidates if len(core) < len(CORE_CELLS) else ()
         self.session.select_source("")
-        self.publish(frame, scene, f"正在核对通用备用站位的 13 只必选塔塔和 {len(candidates)} 只候选塔塔。")
+        self.publish(frame, scene, f"正在核对通用阵容的 {len(core)} 只必选塔塔和 {len(candidates)} 只候选塔塔。")
         families = core | set(candidates)
         sprites = {sprite: family for sprite, family in family_by_sprite().items()
                    if family in families}
@@ -478,10 +478,9 @@ class Runtime:
                     unit = Unit(family, backup_name(family), "")
                     self.session.unrecognized.setdefault(family, MissingPlacement(unit, "通用备用", cell))
             self.backup_issue = "通用备用站位缺少必选塔塔，请查看未识别列表。"
-        elif len(set(candidates) & present) < 2:
-            self.backup_issue = "通用备用站位需要确认至少两只候选塔塔。"
-        elif not all(backup_candidates_by_row(set(candidates) & present, rows)):
-            self.backup_issue = "已识别的候选塔塔无法同时填满前排和后排，请检查备用设置。"
+        elif not can_fill_yellow((set(candidates) & present) - core, rows, template):
+            front, rear = yellow_vacancies(template)
+            self.backup_issue = f"已识别的候选无法补齐前排 {front} 只、后排 {rear} 只，请检查通用阵容设置。"
         else:
             self.backup_issue = "通用备用站位没有新的可用组合。"
         return None

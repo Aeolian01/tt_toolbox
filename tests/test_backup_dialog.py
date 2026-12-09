@@ -6,7 +6,7 @@ import tkinter as tk
 import unittest
 from unittest.mock import Mock, patch
 
-from toolbox.backup_dialog import BackupDialog, RULES, t2_sprites
+from toolbox.backup_dialog import BackupDialog, COLORS, RULES, t2_sprites
 from toolbox.local import DEFAULTS, load_settings
 from toolbox.mainline_catalog import CORE_CELLS, DEFAULT_BACKUP_CORE, backup_catalog, replace_backup_core
 from toolbox_app import App
@@ -80,39 +80,79 @@ class BackupDialogTests(unittest.TestCase):
         self.assertTrue(dialog.save_button.instate(["disabled"]))
         dialog.pick("rubblet")
         dialog.pick("snowcub")
+        self.assertTrue(dialog.save_button.instate(["disabled"]))
+        dialog.pick("buddi")
         self.assertTrue(dialog.save_button.instate(["!disabled"]))
         self.assertFalse(hasattr(dialog.lines["rubblet"], "position"))
         dialog.set_row("snowcub", 2)
         self.assertTrue(dialog.save_button.instate(["disabled"]))
-        self.assertIn("各放一只", dialog.summary["text"])
+        self.assertIn("后排 2 只", dialog.summary["text"])
         dialog.undo_button.invoke()
         self.assertTrue(dialog.save_button.instate(["!disabled"]))
         self.assertEqual(dialog.lines["snowcub"].position.get(), "不限")
         dialog.restore()
         self.assertEqual(dialog.draft, DEFAULTS["mainline"])
         dialog.undo_button.invoke()
-        self.assertEqual(dialog.chosen, ["rubblet", "snowcub"])
+        self.assertEqual(dialog.chosen, ["rubblet", "snowcub", "buddi"])
         dialog.destroy()
         self.assertEqual(self.app.settings, DEFAULTS)
         self.assertFalse((self.app.data / "settings.json").exists())
 
     def test_drag_to_yellow_slots_remove_and_undo(self):
         dialog = self.dialog
+        center = next(widget for widget, cell in dialog.destinations.items() if cell == 12)
+        self.assertEqual(center["bg"], COLORS["黄"][0])
+        self.assertIn("优先后排", center["text"])
+        self.assertEqual(dialog.slots[10]["text"], "火财喵")
+        for family in ("sparkit", "buddi"):
+            self.assertEqual(dialog.lines[family].position.get(), "不限")
+        center.invoke()
+        dialog.pick("snowcub")
+        self.assertEqual(center["text"], "盖世英熊")
+        self.assertNotIn("snowcub", dialog.chosen)
         dialog.drop("snowcub", 9)
-        self.assertEqual(dialog.lines["snowcub"].position.get(), "前排")
+        self.assertIn("优先后排", center["text"])
+        self.assertEqual(dialog.slots[9]["text"], "盖世英熊")
         dialog.drop("snowcub", 14)
-        self.assertEqual(dialog.chosen.count("snowcub"), 1)
-        self.assertEqual(dialog.lines["snowcub"].position.get(), "后排")
+        self.assertIn("优先前排", dialog.slots[9]["text"])
+        self.assertEqual(dialog.slots[14]["text"], "盖世英熊")
+        dialog.clear_buttons[14].invoke()
+        self.assertIn("优先后排", dialog.slots[14]["text"])
+        self.assertNotIn("snowcub", dialog.chosen)
+        dialog.undo()
+        self.assertEqual(dialog.slots[14]["text"], "盖世英熊")
+        dialog.drop("snowcub", None)
+        self.assertIn("优先后排", dialog.slots[14]["text"])
+        self.assertEqual(dialog.lines["snowcub"].position.get(), "不限")
         dialog.lines["snowcub"].remove.invoke()
         self.assertNotIn("snowcub", dialog.chosen)
-        self.assertNotIn("snowcub", dialog.draft["backup_rows"])
-        dialog.undo()
-        self.assertEqual(dialog.validated()["backup_rows"], {"snowcub": 3})
         before = deepcopy(dialog.draft)
         dialog.drop("rubblet", 14)
+        dialog.drop("rubblet", 12)
         dialog.drop("zappur", None)
         dialog.drop("budboo", 0)
         self.assertEqual(dialog.draft, before)
+
+    def test_yellow_slots_can_be_all_blank_or_all_filled_and_save(self):
+        dialog = self.dialog
+        yellow = {cell for cell, tile in dialog.slots.items() if tile["bg"] == COLORS["黄"][0]}
+        self.assertEqual(yellow, {5, 9, 10, 12, 14})
+        for cell in (5, 10):
+            dialog.clear_buttons[cell].invoke()
+        self.assertIn("待补前排 2 只、后排 3 只", dialog.pool_title["text"])
+        self.assertEqual(dialog.validated()["backup_core"].count(None), 5)
+        dialog.drop("pyropup", 5)
+        self.assertIn("必须填入", dialog.target_label["text"])
+        self.assertEqual(dialog.slots[6]["text"], "火柴柴")
+        for cell, family in ((5, "manteeny"), (9, "rubblet"), (10, "flameow"), (12, "sparkit"), (14, "buddi")):
+            dialog.drop(family, cell)
+            self.assertNotIn(family, dialog.chosen)
+        dialog.clear_pool()
+        self.assertTrue(dialog.save_button.instate(["!disabled"]))
+        self.assertIn("1 次", dialog.summary["text"])
+        saved = dialog.validated()
+        dialog.save_button.invoke()
+        self.assertEqual(load_settings(self.app.data, self.app.data)[0]["mainline"], saved)
 
     def test_mouse_drag_swaps_board_without_changing_colours_and_escape_cancels(self):
         dialog = self.dialog
@@ -140,7 +180,7 @@ class BackupDialogTests(unittest.TestCase):
     def test_core_swap_candidate_transfer_and_undo(self):
         dialog = self.dialog
         self.assertEqual(set(dialog.slots), set(CORE_CELLS))
-        for cell, color in ((2, "红"), (5, "绿"), (6, "蓝")):
+        for cell, color in ((2, "红"), (5, "黄"), (6, "蓝")):
             dialog.slots[cell].invoke()
             self.assertIn(RULES[color], dialog.target_label["text"])
         dialog.pick("manteeny")

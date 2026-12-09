@@ -8,21 +8,20 @@ from tkinter import messagebox, ttk
 from PIL import Image, ImageTk
 
 from .local import DEFAULTS
-from .mainline_catalog import (BACKUP_POOL, CORE_CELLS, FRONT_ROW, REAR_ROW, backup_catalog, backup_limit,
-                               backup_name, backup_row, replace_backup_core, validate_backup_candidates,
-                               validate_backup_core, validate_backup_rows)
+from .mainline_catalog import (BACKUP_POOL, CORE_CELLS, FRONT_ROW, REAR_ROW, YELLOW_CELLS,
+                               backup_catalog, backup_limit, backup_name, backup_row, backup_template,
+                               replace_backup_core, validate_backup_candidates, validate_backup_core,
+                               validate_backup_rows, yellow_vacancies)
 from .mainline_guides import family_by_sprite, sprite_tiers
 from .mainline_lanes import family_roles
 
 
 ELEMENTS = {"Fire": "火", "Grass": "草", "Rock": "岩", "Lightning": "电", "Water": "水"}
-COLORS = {"红": ("#fce5e5", "#9e3338"), "蓝": ("#e0eeff", "#215b99"),
-          "绿": ("#def3e5", "#206d42"), "黄": ("#fff1c8", "#805800")}
+COLORS = {"红": ("#fce5e5", "#9e3338"), "蓝": ("#e0eeff", "#215b99"), "黄": ("#fff1c8", "#805800")}
 RULES = {
     "红": "自动布阵时，塔塔和位置都固定。",
     "蓝": "只和同一行的另一只蓝框塔塔换位。",
-    "绿": "保留这只塔塔，只和同行黄框换位。",
-    "黄": "根据边路属性选人，优先克制，其次平克。",
+    "黄": "填入的塔塔只在同行黄格换位。将头像拖回候选区可清空黄格。",
 }
 
 
@@ -156,6 +155,7 @@ class BackupDialog(tk.Toplevel):
         grid.pack(fill="both", expand=True)
         self.slots = {}
         self.destinations = {}
+        self.clear_buttons = {}
         for i in range(5):
             grid.columnconfigure(i, weight=1, uniform="column", minsize=self.winfo_pixels("70p"))
             grid.rowconfigure(i, weight=1, uniform="row", minsize=self.winfo_pixels("44p"))
@@ -164,13 +164,15 @@ class BackupDialog(tk.Toplevel):
             if cell in CORE_CELLS:
                 widget = self.tile(grid, lambda c=cell: self.select_cell(c))
                 self.slots[cell] = widget
+                self.destinations[widget] = cell
                 self.bind_drag(widget, lambda c=cell: self.core[CORE_CELLS.index(c)])
-            elif cell in (9, 14):
-                widget = self.tile(grid, lambda c=cell: self.select_cell(c))
+                if cell in YELLOW_CELLS:
+                    self.clear_buttons[cell] = tk.Button(
+                        widget, text="×", command=lambda c=cell: self.drop(None, c),
+                        bg=COLORS["黄"][0], fg="#96322b", cursor="hand2", relief="flat", bd=0,
+                        padx=3, pady=0, font=("Microsoft YaHei UI", 10, "bold"))
             else:
                 widget = tk.Frame(grid, bg="#eeeff1")
-            if cell in CORE_CELLS or cell in (9, 14):
-                self.destinations[widget] = cell
             widget.grid(row=row, column=column, sticky="nsew", padx=2, pady=2)
 
     def make_pool(self, parent):
@@ -198,7 +200,8 @@ class BackupDialog(tk.Toplevel):
         for index, (color, rule) in enumerate(RULES.items()):
             bg, fg = COLORS[color]
             ttk.Label(legend, text=f"{color}框  ·  {rule}", background=bg, foreground=fg, padding=(8, 3)).grid(
-                row=index // 2, column=index % 2, sticky="ew", padx=(0, 2), pady=1)
+                row=index // 2, column=index % 2, columnspan=2 if color == "黄" else 1,
+                sticky="ew", padx=(0, 2), pady=1)
         footer = ttk.Frame(self)
         footer.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14, pady=(10, 13))
         self.summary = ttk.Label(footer, foreground="#17574f")
@@ -240,6 +243,8 @@ class BackupDialog(tk.Toplevel):
             if max(abs(event.x_root - x), abs(event.y_root - y)) < 5:
                 if hit == widget:
                     widget.invoke()
+            elif family is None:
+                return "break"
             elif hit in self.destinations:
                 self.drop(family, self.destinations[hit])
             elif hit and str(hit).startswith(str(self.pool)):
@@ -254,7 +259,7 @@ class BackupDialog(tk.Toplevel):
         if self.drag is None:
             return
         family, x, y = self.drag
-        if max(abs(event.x_root - x), abs(event.y_root - y)) >= 5:
+        if family is not None and max(abs(event.x_root - x), abs(event.y_root - y)) >= 5:
             self.ghost.configure(text=backup_name(family), image=self.icons[family] or "")
             self.ghost.place(x=event.x_root - self.winfo_rootx() + 12, y=event.y_root - self.winfo_rooty() + 10)
             self.ghost.lift()
@@ -303,22 +308,26 @@ class BackupDialog(tk.Toplevel):
         self.refresh_board()
 
     def refresh_board(self):
-        self.target_label.configure(text="拖动棋盘头像互换位置。拖到黄格可指定前排或后排。", foreground="#17574f")
+        self.target_label.configure(text="黄格留空自动选人，填入必上阵。第 2 行优先前排，第 3 行优先后排。", foreground="#17574f")
         for widget, cell in self.destinations.items():
             row, column = divmod(cell, 5)
-            if cell in CORE_CELLS:
-                family = self.core[CORE_CELLS.index(cell)]
-                color = "红" if column == 2 else "绿" if column == 0 else "蓝"
+            family = self.core[CORE_CELLS.index(cell)]
+            color = "黄" if cell in YELLOW_CELLS else "红" if column == 2 else "蓝"
+            if family:
                 name, icon = backup_name(family), self.icons[family]
             else:
-                color = "黄"
-                name, icon = ("前排" if row + 1 == FRONT_ROW else "后排"), None
+                name, icon = ("优先前排" if row + 1 == FRONT_ROW else "优先后排"), None
+            if cell in YELLOW_CELLS:
+                if family:
+                    self.clear_buttons[cell].place(relx=1, anchor="ne")
+                else:
+                    self.clear_buttons[cell].place_forget()
             bg, fg = COLORS[color]
             if self.target == cell:
                 self.target_label.configure(text=f"{color}框 {row + 1}行{column + 1}列 · {name}  |  {RULES[color]}",
                                             foreground=fg)
                 bg, fg = fg, "white"
-            label = name if color != "黄" else f"黄框 · {name}\n自动选人"
+            label = name if family else f"自动选人\n{name}"
             widget.configure(text=label, image=icon or "", bg=bg, fg=fg, activebackground=bg, activeforeground=fg)
 
     def make_line(self, family):
@@ -362,11 +371,12 @@ class BackupDialog(tk.Toplevel):
     def validated(self):
         core = validate_backup_core(self.core)
         candidates = validate_backup_candidates(self.chosen, core)
-        rows = validate_backup_rows(candidates, self.draft["backup_rows"])
+        rows = validate_backup_rows(candidates, self.draft["backup_rows"], core)
         return dict(backup_core=core, backup_candidates=candidates, backup_rows=rows)
 
     def refresh_summary(self):
-        self.pool_title.configure(text=f"黄框候选 {len(self.chosen)} 只  ·  前排第 2 行，后排第 3 行  ·  × 移除")
+        front, rear = yellow_vacancies(backup_template(self.core))
+        self.pool_title.configure(text=f"黄框候选 {len(self.chosen)} 只  ·  待补前排 {front} 只、后排 {rear} 只")
         self.undo_button.configure(state="normal" if self.history else "disabled")
         try:
             self.validated()
@@ -411,21 +421,17 @@ class BackupDialog(tk.Toplevel):
                 if family in self.chosen:
                     self.chosen.remove(family)
                     self.draft["backup_rows"].pop(family, None)
-        elif cell in (None, 9, 14):
-            if family in self.core:
-                self.target_label.configure(text="这只塔塔已在阵中。请先替换它，再加入候选。", foreground="#a32126")
-                return
-            row = cell // 5 + 1 if cell is not None else None
-            if family == "rubblet" and row == REAR_ROW:
-                self.target_label.configure(text="岩暴龙只能放在前排第 2 行。", foreground="#a32126")
+        elif cell is None and family is not None:
+            source = CORE_CELLS[self.core.index(family)] if family in self.core else None
+            if source is not None and source not in YELLOW_CELLS:
+                self.target_label.configure(text="红、蓝格不能留空，请先替换这只塔塔。", foreground="#a32126")
                 return
             added = family not in self.chosen
-            if added or (row and row != backup_row(family, self.draft["backup_rows"])):
+            if added:
                 self.remember()
-                if added:
-                    self.chosen.append(family)
-                if row and family != "rubblet":
-                    self.draft["backup_rows"][family] = row
+                if source is not None:
+                    self.draft["backup_core"] = replace_backup_core(self.core, source, None)
+                self.chosen.append(family)
         else:
             return
         self.target = None

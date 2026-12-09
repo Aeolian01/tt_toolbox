@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Recommend a board from the five visible enemy lanes and the player's verified roster."""
 from functools import cache
+from itertools import product
+from operator import itemgetter
 import json
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from .mainline_catalog import BACKUP_POOL, BACKUP_TEMPLATE, CORE_CELLS, backup_candidates_by_row, backup_name
+from .mainline_catalog import (BACKUP_POOL, BACKUP_TEMPLATE, CENTER_CELL, CORE_CELLS, YELLOW_CELLS,
+                               backup_name, backup_row, can_fill_yellow)
 from .mainline_guides import Guide, LANE_GUIDE, Unit
 
 
@@ -15,8 +18,6 @@ ASSETS = Path(__file__).resolve().parents[1] / "assets" / "mainline"
 ELEMENTS = ("Fire", "Grass", "Rock", "Lightning", "Water")
 BEATS = dict(zip(ELEMENTS, ELEMENTS[1:] + ELEMENTS[:1]))
 BLUE_ROWS = ((6, 8), (11, 13), (16, 18))
-EDGE_ROWS = ((5, 9), (10, 14))
-
 
 
 @cache
@@ -64,52 +65,42 @@ def row_score(left, right, lanes, cells):
     return (first > 0) + (second > 0), -((first < 0) + (second < 0))
 
 
-def best_row(left, right, lanes, cells):
-    normal = row_score(left, right, lanes, cells)
-    swapped = row_score(right, left, lanes, cells)
-    if swapped > normal:
-        return swapped, (right, left)
-    return normal, (left, right)
+def yellow_options(lanes, template, available, rows, previous, limit):
+    """Match each family once to five yellow cells, keeping only the best untried options.
 
-
-def edge_candidates(lanes, available, cells, template):
-    left, right = cells
-    green = template[left]
-    choices = {}
-    for family in available:
-        score, row = best_row(green, family, lanes, cells)
-        retained = (row[0] == green) + (row[1] == template[right])
-        choices[family] = score, retained, row
-    return sorted(choices, key=lambda family: choices[family][:2], reverse=True), choices
-
-
-def choose_edges(lanes, available, rows, previous_pair, template, *, used_pairs=()):
-    front, rear = backup_candidates_by_row(available, rows)
-    front, front_rows = edge_candidates(lanes, front, EDGE_ROWS[0], template)
-    rear, rear_rows = edge_candidates(lanes, rear, EDGE_ROWS[1], template)
-
-    def rank(pair):
-        (wins, losses), kept, _ = front_rows[pair[0]]
-        (more_wins, more_losses), more_kept, _ = rear_rows[pair[1]]
-        return (wins + more_wins, losses + more_losses, set(pair) != previous_pair, kept + more_kept,
-                -available.index(pair[0]), -available.index(pair[1]))
-
-    pairs = []
-    for first in front:
-        # Use the best allowed partner for this row after excluding any already-used pairs.
-        partners = (second for second in rear if second != first and frozenset((first, second)) not in used_pairs)
-        second = next(partners, None)
-        if second is None:
-            continue
-        pairs.append((first, second))
-        if {first, second} == previous_pair:
-            alternate = next(partners, None)
-            if alternate is not None:
-                pairs.append((first, alternate))
-    pair = max(pairs, key=rank, default=None)
-    if pair is None:
-        return None
-    return front_rows[pair[0]][2], rear_rows[pair[1]][2]
+    A mask records occupied yellow cells. Processing pinned families first without
+    a skip branch guarantees they stay in their row even when a counter is better.
+    """
+    pinned = {template[c]: c // 5 + 1 for c in YELLOW_CELLS if template[c]}
+    empty = (None,) * len(YELLOW_CELLS)
+    states = {0: [((0, 0, 0, 0, 0, 0), empty)]}
+    roles = family_roles()
+    for family in (*pinned, *available):
+        required = family in pinned
+        row = pinned[family] if required else backup_row(family, rows)
+        choices = []
+        for index, cell in enumerate(YELLOW_CELLS):
+            if row and row != cell // 5 + 1:
+                continue
+            edge = net_advantage(roles[family][0], lanes[cell % 5])
+            specific = not required and row is not None
+            choices.append((index, specific, edge > 0, edge < 0, family not in previous,
+                            template[cell] == family, cell == CENTER_CELL and specific))
+        # Descending masks prevent a newly added family from filling a second cell.
+        for mask in sorted(states, reverse=True):
+            options = states.pop(mask) if required else states[mask]
+            for index, specific, win, loss, fresh, kept, center in choices:
+                bit = 1 << index
+                if mask & bit:
+                    continue
+                bucket = states.setdefault(mask | bit, [])
+                for (priority, wins, losses, changed, retained, middle), placed in options:
+                    rank = (priority + specific, wins + win, losses - loss, changed + fresh,
+                            retained + kept, middle + center)
+                    bucket.append((rank, placed[:index] + (family,) + placed[index + 1:]))
+                bucket.sort(key=itemgetter(0), reverse=True)
+                del bucket[limit:]
+    return states.get((1 << len(YELLOW_CELLS)) - 1, ())
 
 
 def best_backup(chapter, stage, lanes, present, played, previous=None, *, candidates=tuple(BACKUP_POOL),
@@ -117,50 +108,43 @@ def best_backup(chapter, stage, lanes, present, played, previous=None, *, candid
     if not lanes or len(lanes) != 5 or not all(lanes):
         return None
     present = set(present)
-    core = {template[cell] for cell in CORE_CELLS}
-    available = [family for family in candidates if family in present and family not in core]
-    if not core <= present or len(available) < 2:
-        return None
+    required = {template[cell] for cell in CORE_CELLS if template[cell]}
+    available = [family for family in dict.fromkeys(candidates) if family in present and family not in required]
     rows = rows or {}
-    previous_pair = frozenset(previous or ()) - core - {None}
-    edges = choose_edges(lanes, available, rows, previous_pair, template)
-    if edges is None:
+    if not required <= present or not can_fill_yellow(available, rows, template):
         return None
-    board = list(template)
+    # Each played board can rule out at most one yellow assignment per blue layout.
+    yellow = yellow_options(lanes, template, available, rows, set(previous or ()), len(played) + 1)
+    blue = []
     for left, right in BLUE_ROWS:
-        _, row = best_row(board[left], board[right], lanes, (left, right))
-        board[left], board[right] = row
-    for (left, right), row in zip(EDGE_ROWS, edges, strict=True):
-        board[left], board[right] = row
-    if tuple(board) in played:
-        alternatives = []
-        used_pairs = {frozenset(key) - core - {None} for key in played}
-        new_edges = choose_edges(lanes, available, rows, previous_pair, template, used_pairs=used_pairs)
-        if new_edges is not None:
-            alternative = board.copy()
-            for (left, right), row in zip(EDGE_ROWS, new_edges, strict=True):
-                alternative[left], alternative[right] = row
-            alternatives.append(alternative)
-        for left, right in BLUE_ROWS + EDGE_ROWS:
-            alternative = board.copy()
-            alternative[left], alternative[right] = board[right], board[left]
-            if tuple(alternative) in played:
+        pair = (template[left], template[right])
+        blue.append([(row_score(*order, lanes, (left, right)), order) for order in (pair, pair[::-1])])
+
+    best_rank = board = None
+    for layout in product(*blue):
+        base = list(template)
+        blue_wins = blue_losses = 0
+        for (left, right), ((wins, losses), pair) in zip(BLUE_ROWS, layout, strict=True):
+            base[left], base[right] = pair
+            blue_wins += wins
+            blue_losses += losses
+        for (priority, wins, losses, changed, retained, center), picks in yellow:
+            for cell, family in zip(YELLOW_CELLS, picks, strict=True):
+                base[cell] = family
+            if tuple(base) in played:
                 continue
-            alternatives.append(alternative)
-        if not alternatives:
-            return None
-
-        def rank(alternative):
-            scores = [row_score(alternative[left], alternative[right], lanes, (left, right))
-                      for left, right in BLUE_ROWS + EDGE_ROWS]
-            pair = frozenset(alternative) - core - {None}
-            retained = sum(family == template[cell] for cell, family in enumerate(alternative))
-            return sum(score[0] for score in scores), sum(score[1] for score in scores), pair != previous_pair, retained
-
-        board = max(alternatives, key=rank)
-    pair = [family for family in board if family in available]
+            rank = (priority, wins + blue_wins, losses + blue_losses, changed, retained, center)
+            if best_rank is None or rank > best_rank:
+                best_rank, board = rank, tuple(base)
+            break
+    if board is None:
+        return None
+    chosen = [family for family in board if family in available]
+    if not chosen:
+        # A fully pinned team is still a backup, even without automatic picks.
+        chosen = [board[cell] for cell in YELLOW_CELLS]
     units = tuple(Unit(family, backup_name(family), "") if family else None for family in board)
-    return Guide(chapter, (stage,), "", "", units, backup_names=tuple(backup_name(family) for family in pair))
+    return Guide(chapter, (stage,), "", "", units, backup_names=tuple(backup_name(family) for family in chosen))
 
 
 def recommend(chapter, stage, lanes, present):
