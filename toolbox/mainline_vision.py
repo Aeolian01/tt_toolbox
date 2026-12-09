@@ -40,6 +40,9 @@ class Detector:
             if image is None:
                 raise ValueError(f"主线识别模板无法读取 · {path.name}")
             self.templates[path.stem] = image
+        # The scenery behind the world-map icon changes, but its caption stays fixed.
+        if "map" in self.templates:
+            self.templates["map-label"] = self.templates["map"][52:70, 7:65]
 
     def find(self, gray, name, bounds, threshold=.89):
         template = self.templates.get(name)
@@ -106,7 +109,8 @@ class Detector:
                 count = self.formation_count(gray)
                 return Scene("formation", stage, point, count == 15, count, boss=boss_button is not None)
         if (self.find(gray, "map", (330, 737, 430, 830))
-                or (close and self.find(gray, "map-chapter-reward", (148, 40, 286, 78), .94))):
+                or (close and self.find(gray, "map-chapter-reward", (148, 40, 286, 78), .94))
+                or (close and self.find(gray, "map-label", (340, 790, 420, 830), .96))):
             button_row = (141, 839, 290, 895)
             if point := self.find(gray, "map-retry", button_row, .92):
                 return Scene("map", point=point, map_retry=True)

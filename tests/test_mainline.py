@@ -616,6 +616,23 @@ class ScreenTests(unittest.TestCase):
         frame = read_image(ASSETS / "mainline-map-retry.jpg")
         self.assertEqual(detector.read(frame), Scene("map", point=(215, 868), map_retry=True))
 
+    def test_final_stage_map_without_reward_heading_uses_label_and_close(self):
+        detector = Detector(Mock())
+        for file, point, retry in (("map-retry", (215, 868), True), ("map", (214, 868), False),
+                                   ("map-after-milestone", (213, 869), False)):
+            with self.subTest(file=file):
+                frame = read_image(ASSETS / f"mainline-{file}.jpg")
+                # At 34-80 the rewards sit by the boss and the map art changes behind the icon.
+                frame[40:78, 148:286] = 0
+                frame[737:799, 330:430] = 255
+                self.assertEqual(detector.read(frame), Scene("map", point=point, map_retry=retry))
+                for region in (np.s_[908:955, 190:242], np.s_[799:830, 330:430]):
+                    hidden = frame.copy()
+                    hidden[region] = 0
+                    self.assertEqual(detector.read(hidden), Scene())
+                frame[839:895, 141:290] = 0
+                self.assertEqual(detector.read(frame), Scene("map"))
+
     def test_short_lineup_prompt_confirms_only_one_missing_critter(self):
         frame = read_image(ASSETS / "mainline-short-lineup.jpg")
         ocr = Mock(read=Mock(return_value=["还可以上阵 1 只塔塔 是否仍要继续？"]))
