@@ -129,11 +129,12 @@ class Journey:
         if kind == "profile" and self.stage == "profile":
             return Input(scene.point, next_stage="visitor"), "按已核对的搜索结果拜访玩家营地。"
         if kind == "visitor" and self.stage in {"visitor", "camp"}:
-            if scene.point:
-                return Input(scene.point, next_stage="gift"), "打开聚会厅上的礼盒标记。"
             if self.stage == "visitor":
                 self.stage, self.changed_at = "camp", tick
-            elif tick - self.changed_at >= GIFT_FOCUS_WAIT:
+            elapsed = tick - self.changed_at
+            if scene.point and elapsed <= GIFT_FOCUS_WAIT:
+                return Input(scene.point, next_stage="gift"), "打开聚会厅上的礼盒标记。"
+            if elapsed >= GIFT_FOCUS_WAIT:
                 run.finish_target("unavailable")
                 self.stage = "return"
                 return (Input(scene.back) if scene.back else None, "营地未发现礼盒，退出后继续走访。")
@@ -162,6 +163,7 @@ class Runtime:
         self.watch = RecognitionWatch()
         self.game = GameRecovery(device)
         self.log = LocalLog(data / "logs" / "mvp.jsonl")
+        self.pending_marker_uid = None
         self.status = Status()
 
     def begin(self, uids):
@@ -178,6 +180,12 @@ class Runtime:
     def allowed(self):
         return not self.observe and not self.stop.is_set() and self.enabled.is_set() and self.device.gate.enabled
 
+    def finish_marker_check(self, opened_scene=None):
+        if self.pending_marker_uid is not None:
+            self.log.write("礼盒入口复核", UID=self.pending_marker_uid,
+                           结果="已打开" if opened_scene else "未确认打开", 回显=opened_scene)
+            self.pending_marker_uid = None
+
     def send(self, action, scene, size, read, run):
         width, height = size
 
@@ -191,7 +199,8 @@ class Runtime:
             if not self.allowed() or not self.device.foreground():
                 return False
             current = read(self.device.screenshot(size, fast=True))
-            if (not same_scene(scene, current)
+            leaving_camp = scene.kind == "visitor" and action.point == scene.back
+            if (not same_scene(scene, current, check_point=not leaving_camp)
                     or not self.device.foreground() or not self.allowed()):
                 return False
             if action.claim:
@@ -214,6 +223,10 @@ class Runtime:
             return False
         if marked and not sent:
             run.undo_submission()
+        if sent and action.next_stage == "gift" and scene.marker_scale is not None:
+            self.pending_marker_uid = run.target
+            self.log.write("点击营地礼盒", UID=run.target, 倍率=scene.marker_scale,
+                           识别坐标=scene.point, 点击坐标=scale(action.point))
         return sent
 
     def monitor(self, detector, run, size):
@@ -248,6 +261,10 @@ class Runtime:
                 message = self.game.update(focus, tick, self.allowed, lambda _: journey.reset())
             else:
                 self.game.update(focus, tick, self.allowed, lambda _: journey.reset())
+                if (self.pending_marker_uid is not None and self.pending_marker_uid == journey.target
+                        and journey.stage == "gift"
+                        and scene.kind in {"claim", "confirm_gift", "claimed", "receipt", "empty", "expired", "already"}):
+                    self.finish_marker_check(scene.kind)
                 stable = same_scene(previous, scene)
                 if not scheduled or (not finishing and now >= run.entry.end + WEEK_SECONDS):
                     run.schedule(now)
@@ -255,11 +272,14 @@ class Runtime:
                 fast = -FAST_LEAD_SECONDS <= now - run.entry.end < POLL_SECONDS
                 if journey.stage != "return" or scene.kind in OWN_PAGES:
                     before = run.entry
+                    target = run.target
                     visiting = journey.stage != "return" and (
-                        run.target is not None and journey.target == run.target
+                        target is not None and journey.target == target
                         or (run.awaiting_receipt and scene.kind != "home")
                     )
                     run.advance(now, self.uids, visiting=visiting)
+                    if target and journey.target == target and target not in self.uids:
+                        journey.stage, journey.changed_at = "return", tick
                     if before and not before.complete and run.entry.complete:
                         finishing = True
                 entry = run.entry
@@ -323,12 +343,16 @@ class Runtime:
                             journey.stage = action.next_stage
                         if action.android_back:
                             journey.can_go_back = False
+                    elif action.next_stage == "gift":
+                        last_action = None  # Recheck a moving marker within the one-second visit window.
                     previous = None
                 else:
                     previous = None if popup else scene
                 issue = message if scene.kind == "unknown" and not popup else None
                 message = self.watch.observe(issue, tick, native) or message
-            total = len(run.entry.uids) if run.entry and run.entry.uids else len(self.uids)
+            if journey.stage != "gift" or journey.target != self.pending_marker_uid:
+                self.finish_marker_check()
+            total = len(self.uids or (run.entry.uids if run.entry else ()))
             self.status = Status(frame, phase, message, run.count, total)
             active_visit = self.allowed() and (run.target is not None or journey.stage == "return")
             self.stop.wait(FAST_FRAME_DELAY if fast or active_visit else .65)
@@ -352,17 +376,20 @@ class Runtime:
                     self.status = replace(self.status, message=f"红包任务等待恢复 · {exc}")
                     self.stop.wait(1)
                 finally:
+                    self.finish_marker_check()
                     if ocr is not None:
                         ocr.close()
         finally:
             self.log.close()
 
 
-def same_scene(first, second):
+def same_scene(first, second, *, check_point=True):
     if first is None:
         return False
     if (first.kind, first.notice, first.uid) != (second.kind, second.notice, second.uid):
         return False
+    points = [(first.back, second.back), (first.search_button, second.search_button)]
+    if check_point:
+        points.append((first.point, second.point))
     return all((a is None and b is None) or (a is not None and b is not None and dist(a, b) <= 5)
-               for a, b in ((first.point, second.point), (first.back, second.back),
-                            (first.search_button, second.search_button)))
+               for a, b in points)

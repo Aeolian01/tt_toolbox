@@ -92,19 +92,26 @@ class Run:
             return
         elapsed = now - entry.end
         polling = elapsed < POLL_SECONDS
+        targets = list(uids)
+        queue = [uid for uid in entry.queue if uid in targets]
+        if queue != entry.queue:
+            entry = replace(entry, queue=queue)
         if entry.queue:
             if polling or entry.pass_index != 0 or visiting:
+                if entry is not self.entry:
+                    self.store(entry)
                 return
             # Let the current visit finish, then defer the rest of this pass.
             entry = replace(entry, queue=[])
         due = bisect_right(PASSES, elapsed) - 1
-        targets = entry.uids or list(uids)
         waiting = [uid for uid in targets if entry.outcomes.get(uid) not in FINAL_RESULTS]
         if not waiting or entry.pass_index == len(PASSES) - 1 or elapsed > PASSES[-1] + FINAL_START_GRACE:
             self.store(replace(entry, complete=True))
             self.log("红包任务完成", 已确认领取=self.count, 玩家数=len(targets))
         elif polling or due > max(0, entry.pass_index):
-            self.store(replace(entry, pass_index=due, uids=targets, queue=waiting))
+            # Keep saved results and submitted claims if a player is removed or added back.
+            recorded = list(dict.fromkeys([*targets, *entry.outcomes, *entry.submitted]))
+            self.store(replace(entry, pass_index=due, uids=recorded, queue=waiting))
             self.log("开始轮询" if polling else "开始补查", 结算后分钟=int(elapsed // 60), 玩家数=len(waiting))
         elif entry is not self.entry:
             self.store(entry)

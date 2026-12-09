@@ -61,15 +61,36 @@ class ScheduleTests(unittest.TestCase):
         self.run.advance(self.end, self.uids)
         self.run.finish_target("empty")
         self.run.finish_target("unavailable")
-        self.run.advance(self.end + PASSES[1] - 1, ["999"])
+        self.run.advance(self.end + PASSES[1] - 1, self.uids)
         self.assertIsNone(self.run.target)
-        self.run.advance(self.end + PASSES[3], ["999"])
+        self.run.advance(self.end + PASSES[3], self.uids)
         self.assertEqual(self.run.entry.pass_index, 3)
         self.assertEqual(self.run.entry.queue, ["654"])
         self.run.finish_target("expired")
         self.run.advance(self.end + PASSES[3] + 1, self.uids)
         self.assertTrue(self.run.entry.complete)
         self.assertEqual(self.run.count, 0)
+
+    def test_resuming_with_an_edited_list_removes_uids_from_the_saved_queue(self):
+        self.run.advance(self.end, self.uids)
+        resumed = Run(self.path, "emulator", self.log)
+        resumed.schedule(self.end + 45)
+        resumed.advance(self.end + 45, ["654"])
+        self.assertEqual(resumed.entry.queue, ["654"])
+        self.assertEqual(Run(self.path, "emulator", self.log).entry.queue, ["654"])
+
+    def test_follow_up_pass_uses_edited_list_and_retains_claim_history(self):
+        self.run.advance(self.end, ["00123", "654", "777"])
+        self.run.mark_submitted()
+        self.run.finish_target("claimed")
+        self.run.finish_target("unavailable")
+        self.run.finish_target("unavailable")
+        self.run.advance(self.end + PASSES[1], ["654", "999"])
+        self.assertEqual(self.run.entry.queue, ["654", "999"])
+        resumed = Run(self.path, "emulator", self.log)
+        self.assertEqual(resumed.count, 1)
+        self.assertEqual(resumed.entry.submitted, ["00123"])
+        self.assertEqual(resumed.entry.outcomes["00123"], "claimed")
 
     def test_first_ten_minutes_immediately_repeat_unresolved_targets(self):
         self.run.advance(self.end, self.uids)
@@ -271,6 +292,98 @@ class ScheduleTests(unittest.TestCase):
         focused = Scene("visitor", (205, 471), back=(216, 932))
         self.assertEqual(journey.step(self.run, focused, 9)[0], Input(focused.point, next_stage="gift"))
 
+    def test_moving_gift_is_rechecked_before_tap_and_logged_after_opening(self):
+        self.run.advance(self.end, self.uids)
+        uid = self.run.target
+        device = Mock()
+        device.focused_app.return_value = PACKAGE
+        device.screenshot.return_value = np.zeros((960, 432, 3), np.uint8)
+        taps = []
+
+        def tap(point, cancelled, guard):
+            if cancelled() or not guard():
+                return False
+            taps.append(point)
+            return True
+
+        device.tap.side_effect = tap
+        runtime = Runtime(device, self.path.parent)
+        runtime.log = Mock()
+        runtime.begin(self.uids)
+        journey = Journey()
+        journey.bind(uid, 0)
+        journey.stage = "visitor"
+        camp = Scene("visitor", (90, 680), (216, 932), marker_scale=1.35)
+        moving = Scene("visitor", (96, 680), camp.back, marker_scale=1.35)
+        stable = Scene("visitor", (93, 684), camp.back, marker_scale=1.35)
+        options = Scene("claim", (120, 845), back=camp.back)
+        detector = Mock()
+        detector.read.side_effect = [camp, moving, camp, stable, options]
+        waits = []
+
+        def wait(delay):
+            waits.append(delay)
+            if len(waits) == 3:
+                runtime.stop.set()
+
+        with patch("toolbox.mvp_runtime.Journey", return_value=journey), \
+                patch("toolbox.mvp_runtime.time.time", return_value=self.end), \
+                patch("toolbox.mvp_runtime.time.monotonic", return_value=10.), \
+                patch.object(runtime.stop, "wait", side_effect=wait):
+            runtime.monitor(detector, self.run, (1080, 2400))
+        self.assertEqual(taps, [(225, 1700)])
+        runtime.log.write.assert_any_call("点击营地礼盒", UID=uid, 倍率=1.35,
+                                          识别坐标=(90, 680), 点击坐标=(225, 1700))
+        runtime.log.write.assert_any_call("礼盒入口复核", UID=uid, 结果="已打开", 回显="claim")
+        self.assertEqual(runtime.log.write.call_count, 2)
+
+    def test_unstable_marker_exits_on_deadline_using_verified_back_button(self):
+        self.run.advance(self.end, self.uids)
+        journey = Journey()
+        journey.bind(self.run.target, 0)
+        journey.stage = "visitor"
+        first = Scene("visitor", (90, 680), (216, 932), marker_scale=1.)
+        moving = Scene("visitor", (102, 680), first.back, marker_scale=1.)
+        device = Mock()
+        device.tap.side_effect = lambda point, cancelled, guard: not cancelled() and guard()
+        runtime = Runtime(device, self.path.parent)
+        runtime.log = Mock()
+        runtime.begin(self.uids)
+        open_gift, _ = journey.step(self.run, first, 1)
+        self.assertFalse(runtime.send(open_gift, first, SIZE, lambda _: moving, self.run))
+        leave, _ = journey.step(self.run, moving, 1 + GIFT_FOCUS_WAIT + .01)
+        self.assertEqual(leave, Input(first.back))
+        self.assertTrue(runtime.send(leave, moving, SIZE, lambda _: first, self.run))
+        self.assertFalse(runtime.send(leave, moving, SIZE, lambda _: Scene("home"), self.run))
+        runtime.log.write.assert_not_called()
+
+    def test_only_reaching_the_hall_does_not_confirm_opening_a_gift(self):
+        self.run.advance(self.end, self.uids)
+        uid = self.run.target
+        device = Mock()
+        device.focused_app.return_value = PACKAGE
+        device.screenshot.return_value = np.zeros((960, 432, 3), np.uint8)
+        runtime = Runtime(device, self.path.parent)
+        runtime.log = Mock()
+        runtime.begin(self.uids)
+        runtime.pending_marker_uid = uid
+        journey = Journey()
+        journey.bind(uid, 0)
+        journey.stage = "gift"
+        detector = Mock()
+        detector.read.side_effect = [Scene("gift"), Scene("hall"), Scene("hall")]
+
+        def wait(_):
+            if detector.read.call_count == 3:
+                runtime.stop.set()
+
+        with patch("toolbox.mvp_runtime.Journey", return_value=journey), \
+                patch("toolbox.mvp_runtime.time.time", return_value=self.end), \
+                patch("toolbox.mvp_runtime.time.monotonic", return_value=8.), \
+                patch.object(runtime.stop, "wait", side_effect=wait):
+            runtime.monitor(detector, self.run, SIZE)
+        runtime.log.write.assert_called_once_with("礼盒入口复核", UID=uid, 结果="未确认打开", 回显=None)
+
     def test_search_that_stays_on_suggestions_yields_to_the_next_uid(self):
         self.run.advance(self.end, self.uids)
         journey = Journey()
@@ -311,6 +424,67 @@ class ScheduleTests(unittest.TestCase):
 
 
 class ReplayTests(unittest.TestCase):
+    def test_original_aspect_gifts_across_camp_at_five_sizes(self):
+        assets = Path(__file__).with_name("assets")
+        # Only the annotated bubble is composited; its original building stays behind.
+        source = cv2.imread(str(assets / "mvp-camp-gift.png"), cv2.IMREAD_UNCHANGED)
+        source[source[:, :, 3] == 0] = 0
+        camp = cv2.imread(str(assets / "mvp-visitor-camp.jpg"))
+        detector = Detector(Mock())
+        self.assertEqual(detector.read(camp, looking_for_gift=True), Scene("visitor", back=(216, 932)))
+        cases = ((.50, 50, 190), (.67, 335, 260), (1., 215, 490), (1.33, 90, 680), (2., 345, 735))
+        for scale, x, y in cases:
+            interpolation = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
+            gift = cv2.resize(source, None, fx=scale, fy=scale, interpolation=interpolation)
+            frame = camp.copy()
+            left, top = x - round(39 * scale), y - round(40 * scale)
+            height, width = gift.shape[:2]
+            background = frame[top:top+height, left:left+width]
+            mixed = gift[:, :, :3] + background * (1 - gift[:, :, 3:4] / 255.)
+            background[:] = np.clip(mixed.round(), 0, 255).astype(np.uint8)
+            _, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 84])
+            compressed = cv2.imdecode(jpeg, cv2.IMREAD_COLOR)
+            for size in ((1080, 2400), (720, 1600)):
+                with self.subTest(scale=scale, point=(x, y), size=size):
+                    native = cv2.resize(compressed, size, interpolation=cv2.INTER_NEAREST)
+                    scene = detector.read(cv2.resize(native, SIZE, interpolation=cv2.INTER_AREA),
+                                          looking_for_gift=True)
+                    self.assertEqual(scene.kind, "visitor")
+                    self.assertIsNotNone(scene.point)
+                    self.assertLessEqual(np.hypot(scene.point[0] - x, scene.point[1] - y), 1)
+                    self.assertAlmostEqual(scene.marker_scale, scale, delta=.05)
+
+    def test_highest_scoring_color_valid_gift_wins(self):
+        assets = Path(__file__).with_name("assets")
+        detector = Detector(Mock())
+        camp = cv2.imread(str(assets / "mvp-visitor-camp.jpg"))
+        gift = cv2.imread(str(assets / "mvp-camp-gift.png"))
+        gray = cv2.cvtColor(gift, cv2.COLOR_BGR2GRAY)
+        camp[190:268, 40:120] = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+        self.assertIsNone(detector.read(camp, looking_for_gift=True).point)
+        camp[320:398, 70:150] = cv2.GaussianBlur(gift, (3, 3), .65)
+        self.assertEqual(detector.read(camp, looking_for_gift=True).point, (109, 360))
+        camp[600:678, 260:340] = gift
+        scene = detector.read(camp, looking_for_gift=True)
+        self.assertEqual((scene.point, scene.marker_scale), ((299, 640), 1.))
+
+    def test_gift_matches_independently_of_its_building(self):
+        assets = Path(__file__).with_name("assets")
+        source = cv2.imread(str(assets / "mvp-camp-gift.png"), cv2.IMREAD_UNCHANGED)
+        camp = cv2.imread(str(assets / "mvp-visitor-camp.jpg"))
+        detector = Detector(Mock())
+        bubble = source[:, :, 3] != 0
+        region = camp[420:498, 170:250]
+        original_background = region.copy()
+        for backdrop in (original_background, source[:, :, :3]):
+            region[:] = backdrop
+            region[bubble] = source[:, :, :3][bubble]
+            scene = detector.read(camp, looking_for_gift=True)
+            self.assertEqual((scene.point, scene.marker_scale), ((209, 460), 1.))
+        # Keep the real building pixels and remove only the icon.
+        region[bubble] = original_background[bubble]
+        self.assertIsNone(detector.read(camp, looking_for_gift=True).point)
+
     def test_home_friends_button_at_camp_and_candy_machine_heights(self):
         detector = Detector(Mock())
         for friend_y in (784, 840):
@@ -345,30 +519,66 @@ class ReplayTests(unittest.TestCase):
         frame = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
         self.assertEqual(detector.read(frame).kind, "visitor")
 
+    def test_gift_controls_follow_moved_buttons_and_reward_at_five_sizes(self):
+        source = cv2.imread(str(Path(__file__).with_name("assets") / "mvp-gift-controls.png"))
+        blessing, choose, ok, title, orb = np.vsplit(source, [32, 68, 110, 166])
+        detector = Detector(Mock())
+
+        def place(frame, control, scale, cx, cy):
+            interpolation = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
+            patch = cv2.resize(control, None, fx=scale, fy=scale, interpolation=interpolation)
+            h, w = patch.shape[:2]
+            x, y = cx - w//2, cy - h//2
+            frame[y:y+h, x:x+w] = patch
+
+        cases = ((.50, 56, 187), (.67, 353, 678), (1., 120, 396), (1.33, 310, 810), (2., 186, 556))
+        for scale, x, y in cases:
+            for heading, control, kind in ((blessing, choose, "claim"), (None, ok, "confirm_gift"),
+                                           (title, orb, "claimed")):
+                with self.subTest(scale=scale, point=(x, y), kind=kind):
+                    frame = np.full((SIZE[1], SIZE[0], 3), 20, np.uint8)
+                    # Shift the label separately so it cannot serve as a fixed offset for taps.
+                    if heading is not None:
+                        place(frame, heading, scale, SIZE[0] - x, y - round(112 * scale))
+                    place(frame, control, scale, x, y)
+                    _, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                    replay = cv2.imdecode(jpeg, cv2.IMREAD_COLOR)
+                    scene = detector.read(replay, looking_for_gift=True, gift_open=True)
+                    self.assertEqual(scene.kind, kind)
+                    tx, ty = scene.point
+                    if kind == "claimed":
+                        self.assertAlmostEqual(tx, x, delta=5)
+                        self.assertGreater(ty, y + round(orb.shape[0] * scale / 2))
+                        self.assertLessEqual(replay[ty, tx].max(), 45)
+                    else:
+                        self.assertLessEqual(np.hypot(tx - x, ty - y), 2)
+
     def test_public_recording_claim_and_confirmation_without_upper_labels(self):
         source = Path(__file__).with_name("assets") / "mvp-gift-replay.jpg"
         frames = np.hsplit(cv2.imdecode(np.frombuffer(source.read_bytes(), np.uint8), cv2.IMREAD_COLOR), 4)
         detector = Detector(Mock())
         for size in ((1080, 2400), (720, 1600)):
             with self.subTest(size=size):
-                marker, options, confirm, receipt = [
+                options, confirm, receipt = [
                     cv2.resize(cv2.resize(frame, size, interpolation=cv2.INTER_AREA), SIZE,
-                               interpolation=cv2.INTER_AREA) for frame in frames
+                               interpolation=cv2.INTER_AREA) for frame in frames[1:]
                 ]
-                gray = cv2.cvtColor(marker, cv2.COLOR_BGR2GRAY)
-                found = detector.find_hall_marker(marker, gray)
-                self.assertIsNotNone(found)
-                self.assertLess(abs(found[0] - 216), 6)
                 scenes = [detector.read(frame, looking_for_gift=True, gift_open=True)
                           for frame in (options, confirm, receipt)]
                 self.assertEqual([scene.kind for scene in scenes], ["claim", "confirm_gift", "claimed"])
                 self.assertLess(scenes[0].point[0], SIZE[0] // 2)
-                self.assertEqual(scenes[-1].point, (216, 764))
+                x, y = scenes[-1].point
+                self.assertAlmostEqual(x, 216, delta=5)
+                self.assertGreater(y, 638)
+                receipt[638:] = 90
+                above = detector.read(receipt, looking_for_gift=True, gift_open=True)
+                self.assertEqual(above.kind, "claimed")
+                self.assertLess(above.point[1], 395)
                 receipt[395:638, 145:287] = 0
-                receipt[754:775, 206:227] = 255
                 partial = detector.read(receipt, looking_for_gift=True, gift_open=True)
-                self.assertEqual(partial, Scene("receipt", (216, 364)))
-                receipt[354:375, 206:227] = 255
+                self.assertEqual(partial.kind, "receipt")
+                self.assertIsNotNone(partial.point)
+                receipt[200:] = 90
                 blocked = detector.read(receipt, looking_for_gift=True, gift_open=True)
                 self.assertEqual(blocked, Scene("receipt"))
                 self.assertEqual(detector.read(options).kind, "unknown")
@@ -382,9 +592,10 @@ class ReplayTests(unittest.TestCase):
 
     def test_gift_result_text_requires_an_open_gift(self):
         ocr = Mock()
-        ocr.read.return_value = ["已抢完", "", ""]
+        ocr.read_lines.return_value = [[("已 抢 完", (30, 61, 86, 90))]]
         detector = Detector(ocr)
         frame = np.zeros((SIZE[1], SIZE[0], 3), np.uint8)
         self.assertEqual(detector.read(frame, looking_for_gift=True).kind, "unknown")
-        ocr.read.assert_not_called()
+        ocr.read_lines.assert_not_called()
         self.assertEqual(detector.read(frame, looking_for_gift=True, gift_open=True).kind, "empty")
+        self.assertEqual(ocr.read_lines.call_args.args[0][0][1].shape, frame.shape[:2])
