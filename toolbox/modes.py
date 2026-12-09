@@ -14,7 +14,7 @@ from rally.session import Session as RallySession
 from .android import AdbDevice, InputGate
 from .connections import DeviceChoice
 from .mainline import LABELS as MAINLINE_LABELS, Runtime as MainlineRuntime, Session as MainlineSession
-from .mainline_guides import MAX_RETRIES, source_label
+from .mainline_guides import MAX_BACKUPS, MAX_RETRIES, source_label
 from .mvp_runtime import Runtime as MvpRuntime
 from .wave import LABELS as WAVE_LABELS, current_slot
 from .wave_runtime import Runtime as WaveRuntime
@@ -250,9 +250,12 @@ class ModeRuntime:
                 chapter, stage = status.stage
                 phase = f"{chapter}-{stage} · {phase}"
             source = source_label(status.guide_url)
-            if status.guide_cached:
+            if status.backup_names:
+                source = "通用备用站位 · 候选塔塔 " + "、".join(status.backup_names)
+            elif status.guide_cached:
                 source += "（本地缓存）"
-            return Status(phase, status.message, f"已试攻略阵容 {status.attempts}/{MAX_RETRIES}", status.frame,
+            counts = f"攻略阵容 {status.attempts}/{MAX_RETRIES}    通用备用 {status.backup_attempts}/{MAX_BACKUPS}"
+            return Status(phase, status.message, counts, status.frame,
                           runtime.enabled.is_set(), source, status.guide_url, status.unrecognized)
         if self.mode == "wave":
             return Status(WAVE_LABELS[status.scene.kind], status.message, frame=status.frame,
