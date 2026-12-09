@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .mainline_catalog import (BACKUP_POOL, BACKUP_TEMPLATE, CENTER_CELL, CORE_CELLS, YELLOW_CELLS,
+from .mainline_catalog import (BACKUP_POOL, BACKUP_TEMPLATE, CORE_CELLS, YELLOW_CELLS,
                                backup_name, backup_row, can_fill_yellow)
 from .mainline_guides import Guide, LANE_GUIDE, Unit
 
@@ -73,7 +73,7 @@ def yellow_options(lanes, template, available, rows, previous, limit):
     """
     pinned = {template[c]: c // 5 + 1 for c in YELLOW_CELLS if template[c]}
     empty = (None,) * len(YELLOW_CELLS)
-    states = {0: [((0, 0, 0, 0, 0, 0), empty)]}
+    states = {0: [((0, 0, 0, 0), empty)]}
     roles = family_roles()
     for family in (*pinned, *available):
         required = family in pinned
@@ -83,20 +83,17 @@ def yellow_options(lanes, template, available, rows, previous, limit):
             if row and row != cell // 5 + 1:
                 continue
             edge = net_advantage(roles[family][0], lanes[cell % 5])
-            specific = not required and row is not None
-            choices.append((index, specific, edge > 0, edge < 0, family not in previous,
-                            template[cell] == family, cell == CENTER_CELL and specific))
+            choices.append((index, edge > 0, edge < 0, family not in previous, template[cell] == family))
         # Descending masks prevent a newly added family from filling a second cell.
         for mask in sorted(states, reverse=True):
             options = states.pop(mask) if required else states[mask]
-            for index, specific, win, loss, fresh, kept, center in choices:
+            for index, win, loss, fresh, kept in choices:
                 bit = 1 << index
                 if mask & bit:
                     continue
                 bucket = states.setdefault(mask | bit, [])
-                for (priority, wins, losses, changed, retained, middle), placed in options:
-                    rank = (priority + specific, wins + win, losses - loss, changed + fresh,
-                            retained + kept, middle + center)
+                for (wins, losses, changed, retained), placed in options:
+                    rank = (wins + win, losses - loss, changed + fresh, retained + kept)
                     bucket.append((rank, placed[:index] + (family,) + placed[index + 1:]))
                 bucket.sort(key=itemgetter(0), reverse=True)
                 del bucket[limit:]
@@ -128,12 +125,12 @@ def best_backup(chapter, stage, lanes, present, played, previous=None, *, candid
             base[left], base[right] = pair
             blue_wins += wins
             blue_losses += losses
-        for (priority, wins, losses, changed, retained, center), picks in yellow:
+        for (wins, losses, changed, retained), picks in yellow:
             for cell, family in zip(YELLOW_CELLS, picks, strict=True):
                 base[cell] = family
             if tuple(base) in played:
                 continue
-            rank = (priority, wins + blue_wins, losses + blue_losses, changed, retained, center)
+            rank = (wins + blue_wins, losses + blue_losses, changed, retained)
             if best_rank is None or rank > best_rank:
                 best_rank, board = rank, tuple(base)
             break

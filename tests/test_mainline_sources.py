@@ -237,21 +237,28 @@ class BackupTests(unittest.TestCase):
         self.assertIn(guide.key.index("frostnip"), (5, 9))
         self.assertIn(guide.key[12], ("sparkit", "buddi"))
 
-    def test_yellow_rows_prefer_designated_candidates_then_fill_from_unrestricted(self):
-        lanes = (tuple(BEATS), tuple(BEATS), ("Water",), tuple(BEATS), tuple(BEATS))
-        choices = ("fluffle", "voltfawn", "sparkit", "buddi", "frostnip")
+    def test_unrestricted_counters_win_over_row_specific_candidates_in_both_rows(self):
+        lanes = (("Water",),) * 5
+        choices = ("frostnip", "sparkit", "buddi", "fluffle", "voltfawn", "zapuni")
         rows = {"sparkit": 3, "buddi": 3, "frostnip": 2}
         played = set()
         for _ in range(2):
             guide = best_backup(36, 17, lanes, family_roles(), played, candidates=choices, rows=rows)
-            self.assertEqual({guide.key[5], guide.key[9]}, {"manteeny", "frostnip"})
-            self.assertEqual({guide.key[10], guide.key[12], guide.key[14]}, {"flameow", "sparkit", "buddi"})
+            self.assertEqual(set(guide.key) - set(BACKUP_CORE) - {None}, {"fluffle", "voltfawn", "zapuni"})
             self.assertNotIn(guide.key, played)
             played.add(guide.key)
-        guide = best_backup(36, 17, lanes, set(family_roles()) - {"sparkit", "frostnip"}, set(),
-                            candidates=choices, rows=rows)
-        self.assertIn(guide.key[12], ("voltfawn", "fluffle"))
-        self.assertIn(guide.key.index("buddi"), (10, 12, 14))
+        guide = best_backup(36, 17, (("Fire",),) * 5, family_roles(), set(), candidates=choices, rows=rows)
+        self.assertIn(guide.key.index("frostnip"), YELLOW_ROWS[0])
+        guide = best_backup(36, 17, (("Grass",),) * 5, family_roles(), set(), candidates=choices, rows=rows)
+        self.assertIn(guide.key.index("sparkit"), YELLOW_ROWS[1])
+
+    def test_equal_matchups_do_not_award_a_row_or_center_bonus(self):
+        lanes = (tuple(BEATS),) * 5
+        choices = ("frostnip", "sparkit", "frugling", "voltfawn", "gibber", "buddi")
+        baseline = best_backup(36, 17, lanes, family_roles(), set(), candidates=choices)
+        rows = {"voltfawn": 2, "gibber": 3, "buddi": 3}
+        restricted = best_backup(36, 17, lanes, family_roles(), set(), candidates=choices, rows=rows)
+        self.assertEqual(restricted.key, baseline.key)
 
     def test_all_yellow_pin_patterns_respect_row_membership_and_missing_units(self):
         picks = ("manteeny", "rubblet", "flameow", "frostnip", "voltfawn")
@@ -290,7 +297,7 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(first.matching_sprites["magnedart-glitter"], "voltfawn")
         self.assertEqual(first.matching_sprites["turtuff"], "gibber")
         second = best_backup(36, 17, LANES_36_17, family_roles(), {first.key}, first.key)
-        self.assertEqual(second.backup_names, ("岩暴龙", "电角兽", "磁角电鹿"))
+        self.assertEqual(second.backup_names, ("电角兽", "岩背龟", "磁角电鹿"))
         self.assertEqual(second.key[12], "voltfawn")
         self.assertNotEqual(first.key, second.key)
 

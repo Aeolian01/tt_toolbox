@@ -308,7 +308,7 @@ class BackupDialog(tk.Toplevel):
         self.refresh_board()
 
     def refresh_board(self):
-        self.target_label.configure(text="黄格留空自动选人，填入必上阵。第 2 行优先前排，第 3 行优先后排。", foreground="#17574f")
+        self.target_label.configure(text="黄格留空按属性克制选人，填入必上阵。前后排设置只限制上阵行。", foreground="#17574f")
         for widget, cell in self.destinations.items():
             row, column = divmod(cell, 5)
             family = self.core[CORE_CELLS.index(cell)]
@@ -316,7 +316,7 @@ class BackupDialog(tk.Toplevel):
             if family:
                 name, icon = backup_name(family), self.icons[family]
             else:
-                name, icon = ("优先前排" if row + 1 == FRONT_ROW else "优先后排"), None
+                name, icon = "自动选人", None
             if cell in YELLOW_CELLS:
                 if family:
                     self.clear_buttons[cell].place(relx=1, anchor="ne")
@@ -327,8 +327,7 @@ class BackupDialog(tk.Toplevel):
                 self.target_label.configure(text=f"{color}框 {row + 1}行{column + 1}列 · {name}  |  {RULES[color]}",
                                             foreground=fg)
                 bg, fg = fg, "white"
-            label = name if family else f"自动选人\n{name}"
-            widget.configure(text=label, image=icon or "", bg=bg, fg=fg, activebackground=bg, activeforeground=fg)
+            widget.configure(text=name, image=icon or "", bg=bg, fg=fg, activebackground=bg, activeforeground=fg)
 
     def make_line(self, family):
         bg, fg = COLORS["黄"]
