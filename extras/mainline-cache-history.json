@@ -1,0 +1,2354 @@
+{
+  "critter-formations/10.html": [
+    "018074f7a0d6a475c8a45534817556d18a338751a1f57f7e2209dc637acee46a"
+  ],
+  "critter-formations/10.json": [
+    "07c545fef4a5b48d17dbf787d47dcb566afb09bd97d35fb01b8cd8dbfdaecc48"
+  ],
+  "critter-formations/11.html": [
+    "00caecdedb7932ffef84b2805da7935c78beae142d94652f3d2880e5a36e155d"
+  ],
+  "critter-formations/11.json": [
+    "b225d658caae667a4200e339e9d0e92d37206b1b7f4a34260de24a711d72ac43"
+  ],
+  "critter-formations/12.html": [
+    "0cec88636002ead541a2510a3fd03ca879eb8cc0ee512dcf7381423d24fd4805"
+  ],
+  "critter-formations/12.json": [
+    "2c823cbc601c9e24469b6a20e853384814ca8fe74a8677428511a5b4bcb23756"
+  ],
+  "critter-formations/13.html": [
+    "d4d594b60b02119a96214313141132fb210b520040197670ab79148553da013e"
+  ],
+  "critter-formations/13.json": [
+    "0dcc645320f1257dab0c64a76148f867e9537ff803639836e9b2c0c73ef95a3f"
+  ],
+  "critter-formations/14.html": [
+    "5816665ed7fccb57ab8ffa671936f7c1b3a4ba6c0a095ed6dc5c133cfca64cef"
+  ],
+  "critter-formations/14.json": [
+    "18160b760e542370ea7da7672d9395cac454f26965a07e034506aed46d98b51e"
+  ],
+  "critter-formations/15.html": [
+    "fce80ce1d21eaaceec9d30be5e30991318dbc38d4423b4b999ec597ae92b140e"
+  ],
+  "critter-formations/15.json": [
+    "638cb0052108a027df9df8e407a0a102fc1dc44b95196f1bd4980b99ba8dde91"
+  ],
+  "critter-formations/16.html": [
+    "cc926a856d812a3d0d5ac7304367549cd281897c9b88dde68840f5623d3b472c"
+  ],
+  "critter-formations/16.json": [
+    "836c8e0f1b23dc6455aede91b246dcb991559b577c3398212dc40148f13816f5"
+  ],
+  "critter-formations/17.html": [
+    "edf7e0f61b8b9c4fc1b003ddbae5bd4d7527af5bf89b498b47d75640511a7888"
+  ],
+  "critter-formations/17.json": [
+    "e2c1b38879b2d39ea9691d3c6e7f43b85cf8c4e5a6036ff81e116b78e00766bb"
+  ],
+  "critter-formations/18.html": [
+    "da777a2fe2cb7514875561807ad1ca5c9aeaa7c982ece4a2fe4916b02888d838"
+  ],
+  "critter-formations/18.json": [
+    "13e1210d00e0678557f0e4b18472da5e89985d6fc44f7e7d4c3fb5fef373ee15"
+  ],
+  "critter-formations/19.html": [
+    "f3c65b4e9a4f25526101451048e90b96893a08d08d08eb3b449816bde5451730"
+  ],
+  "critter-formations/19.json": [
+    "7ed8219c3c2acdcfde3c9ab2996fe0a88595b0c1425e94d69720eedcab5f13ed"
+  ],
+  "critter-formations/20.html": [
+    "fc422d70ec18caf49b16fc5e4753234047750c20108f2a69a16a83dfc226cbdc"
+  ],
+  "critter-formations/20.json": [
+    "605cec4561f04540cba184a62c5ae3213f45998d4fa0ee3e0d1c26f11a05deee"
+  ],
+  "critter-formations/21.html": [
+    "9b4068333219a74572f0fa448a44e1349a3cdaee869a20553efbdc9995e2425d"
+  ],
+  "critter-formations/21.json": [
+    "0f0b0e29b1bec729cb648e72a07a81e3d485281ca0268c0aa2393391f7319342"
+  ],
+  "critter-formations/22.html": [
+    "16584be0ea4f953dc8e3ede27b3dd5f03ff4ec10fc3257241c7be9aae68be2e6"
+  ],
+  "critter-formations/22.json": [
+    "1f381c3fb2e5356492204dd6ecff5321a6ee3c8a9d4213947be03ad3d7891103"
+  ],
+  "critter-formations/23.html": [
+    "71033c251b7e8123762394677b7e5c3bb6ac4106daaf5a3c41dbcff24db22e2e"
+  ],
+  "critter-formations/23.json": [
+    "5ead174c350e84faf17f490a4f357b26703de6346eceee4d2cfef0123b124ef1"
+  ],
+  "critter-formations/24.html": [
+    "d54234ca9aa596a7c6cf786a7abdb39f1694e9df4d2eef6b29e6f88e4df69818"
+  ],
+  "critter-formations/24.json": [
+    "efae44a31e51bafee11fc1c3da03fb85b9ac32e1fbb3cb9ef9894c2a23fcf115"
+  ],
+  "critter-formations/25.html": [
+    "b01b5e75ab34ec9845ba8e98e6c6cdde254beb11833228e42804abaebea4e8c6"
+  ],
+  "critter-formations/25.json": [
+    "bb272205bf52cdffc080a1f5b0cd87b091f21719fdb58ddbb356f1bc2f71a961"
+  ],
+  "critter-formations/26.html": [
+    "d8598392c0676dca33b8a4d5a6b8013bd56a0058eb2de92f7ad170cdc17434be"
+  ],
+  "critter-formations/26.json": [
+    "f3403fc7028ed8c3dfe0c6967eb8b1998c4185f6f8c8e11d77a0c2dfdb785339"
+  ],
+  "critter-formations/27.html": [
+    "e7d82b11b815818a63a15a9fdd7b55b7069c461178c6c7c9ff5257fdf18f0d6c"
+  ],
+  "critter-formations/27.json": [
+    "41e818299ac27b7838e9cf54d82cccc0a6f6edf7b189947006e110ed3bca9d68"
+  ],
+  "critter-formations/28.html": [
+    "b739fff16dbf50826813c4a2d885c2a0b2ed4a77a0f79123e86ffde42bd9c126"
+  ],
+  "critter-formations/28.json": [
+    "aa9d0169eae1d72ba51ca0ee49d794105ec6694fdffd442e52475dab01451ea0"
+  ],
+  "critter-formations/29.html": [
+    "32a62c3ea4e4077930cbc26a538237335b5c7e7fc7385ad6217bf9577905c06f"
+  ],
+  "critter-formations/29.json": [
+    "fc6ced8f35b67488697295682280816020ac539a7dfe92bd6993216a5ae134b9"
+  ],
+  "critter-formations/30.html": [
+    "0d60301c06cfdf36d8888249dca372f2e3e51042a20d818d6f53a81692ac5e76"
+  ],
+  "critter-formations/30.json": [
+    "20e6949216c037aa3fa252f528ef966be2c7abf1acd9ef008178827a9eb3c3d0"
+  ],
+  "critter-formations/31.html": [
+    "e7bdafd3eb71b65890af60ad2c6e987911f67b96d8d9765148420145911676e6"
+  ],
+  "critter-formations/31.json": [
+    "2fafd9bf0619a2ea2fbbd74ef771c600a0ab7bb0ac2cb857219fca4e7f3b267d"
+  ],
+  "critter-formations/32.html": [
+    "75f009a9e7be8d37dac08ef03f96cf209ecc385780ee33ad5e2a20eec346d3fb"
+  ],
+  "critter-formations/32.json": [
+    "92f1ad87fa5f96422d5f5a16a5a0453b9cf8d5463e3a1f600f317532936e08a4"
+  ],
+  "critter-formations/33.html": [
+    "e1b8605379c1b0c3631c3be2e98de8f956ccbf783040d4ec7a30e08cf9f86dda"
+  ],
+  "critter-formations/33.json": [
+    "a62ac772e912977a39b8a88d81efe20cc3337b01f04428c06daa9262ccf04122"
+  ],
+  "critter-formations/34.html": [
+    "9643bb602f878eef4be96e3690eabc2e09744b02665775ee3cce6f8e6d7baaca"
+  ],
+  "critter-formations/35.html": [
+    "35a0125cf1981aaccb1a80ead712283892ee0b83575633daffbcc86d6fec66a2"
+  ],
+  "critter-formations/36.html": [
+    "4b0d3185fcfd3b88ce70ff643a292b8133f80b9deeec7e81f34dc4bf93f77f66"
+  ],
+  "critter-formations/37.html": [
+    "77e47c405a55d1d7e6812479656ea3d82b37a3523f8789133e39dc4277c26597"
+  ],
+  "critter-formations/38.html": [
+    "c938c7cb648b668c8e387588daa915f718c844619a366d87db7b73b35ba33c5f"
+  ],
+  "critter-formations/39.html": [
+    "8ad4d967a266ab2dd4fde453cb0333c2f0293a9260f4b91e15ad4c338ddb5cec"
+  ],
+  "critter-formations/4.html": [
+    "c9e040d12ed1ac31c1bb7b302ee9f797d816e06e5bda0db0ad8f0b24d85eda48"
+  ],
+  "critter-formations/4.json": [
+    "82f2e060e06c3fe5a0e11ba7fe592a5fdf0ee18a48bea7e9553a093a32bef37e"
+  ],
+  "critter-formations/40.html": [
+    "f212b7946f0b2c2922350830c1b7c6c2ab7d1241bfe83ec3c162e929e9f68737"
+  ],
+  "critter-formations/41.html": [
+    "ea0c3649d48007065d656802d01ff78635972e874d3598eda1010da2d802d3d7"
+  ],
+  "critter-formations/42.html": [
+    "f87f209a6e95294e69fdeb2ce4316270ffdb28e8c065d5aa16e4bbd37b2c58e9"
+  ],
+  "critter-formations/43.html": [
+    "763395d15be4064b04cfd16f5de07c610515d101c5789a5764c50cc3d4809d13"
+  ],
+  "critter-formations/43.json": [
+    "33e12c200da202ca1fdbef5c7a37fa1418d9d4e67b2df5fab54e44ee301ca618"
+  ],
+  "critter-formations/44.html": [
+    "4a030d79eb524232cfdeb932020cf91c889cbd59572c83d49a5f42f31158fae8"
+  ],
+  "critter-formations/45.html": [
+    "945348f5c1ffdd14791f73b94bf6ac1936c6498a26a739b37b023dbe559c5ca9"
+  ],
+  "critter-formations/46.html": [
+    "277a644fbea17d36efdfaf42296102c5eb5759903a3e9e99c37cbdd6c1cb9f66"
+  ],
+  "critter-formations/47.html": [
+    "ac2ef784209eef72f2c6b0f3a75e0dad458e4cf0906b247cfc8ece8cbfd4312b"
+  ],
+  "critter-formations/48.html": [
+    "68cfaf1d2055fee988fdeb84d8bc78dd51b7e7781ebd2561a3f01159edc43ffb"
+  ],
+  "critter-formations/49.html": [
+    "0f0e8d9cd5ec7b5d0686064fcc2b83815a37e9c9511a064f935ade754176966a"
+  ],
+  "critter-formations/5.html": [
+    "6f4d3ef3d1f2ae2414df2f21e3d97ca1c011b04d6fb00cff4c883652fb29d26c"
+  ],
+  "critter-formations/5.json": [
+    "6cffb60eeae23124fcfecbb31a46dbf5c0d3e5ffba4655cef24880b8608bb7d8"
+  ],
+  "critter-formations/50.html": [
+    "37e780f3ec4d82bea551966caa68c94fe92f758016097ab1f82e8e1c1da9dd8e"
+  ],
+  "critter-formations/50.json": [
+    "e4108ccbf7f8d5bb1d5d519922874a12d1ab145f51d66180ced57f020ff9485c"
+  ],
+  "critter-formations/51.html": [
+    "8c31ddfcc667f9cc38eaabd9110bbdfdccd18b49d64db968eaa98e6087b33a54"
+  ],
+  "critter-formations/51.json": [
+    "b43f70d157ac1c3db8eeee765fbfaa2309cb5ca455d22b4cc3e694a0ce769865"
+  ],
+  "critter-formations/52.html": [
+    "d1f2051d012a148ecd16cf5eb1cbd582733b81558a1b5363f49593b198622f19"
+  ],
+  "critter-formations/52.json": [
+    "fc19d2876bb2d688b4c5ae1fd1734c2f4014b99b1d5bde6d39a86c9de014ebf2"
+  ],
+  "critter-formations/53.html": [
+    "b4869d046ab40a3c3ac0b7cff288c8f1a4f0a3afecb844dc27923346b6439f23"
+  ],
+  "critter-formations/53.json": [
+    "a66c31312d2dc418299f5783308076cc837e61c932ca714cbf068546488fe2df"
+  ],
+  "critter-formations/54.html": [
+    "692278d6a3eeb393c1823585e819ca8446d9eab5b65c6c3e29c080b1e5930b4d"
+  ],
+  "critter-formations/54.json": [
+    "6e90d70df5b6cef4629d23982dcdab290db9dc368b8b16bd9f03b14d13ff2962"
+  ],
+  "critter-formations/55.html": [
+    "a7459e5bfe577a786f7741663acfd38d576ab30249337ef7b74b3a602c7e84d3"
+  ],
+  "critter-formations/55.json": [
+    "732b715344afb193e74d612f924e2c0bd737ce9752f1b4a29605ec301e3f388e"
+  ],
+  "critter-formations/56.html": [
+    "be775e50e9e99f1f86035487a73db75f459741b49dcdf5c7fb2bfe9081dc21b8"
+  ],
+  "critter-formations/56.json": [
+    "4ca97532a8135deb0ff68924b52cea08bfa1b7067d7620e2ea6121ae67d6aad4"
+  ],
+  "critter-formations/57.html": [
+    "5a7d8e6bb4deb6cd03cb4d0d18a9481b682db9748ac1b4315175db5c15e0e848"
+  ],
+  "critter-formations/57.json": [
+    "3202a49bb4c8fde4d72d88f244b73162bad85018a41e4b034965ca3e24753c7d"
+  ],
+  "critter-formations/58.html": [
+    "db3d756aa2967115a419ad5564abfaacb56ee824c3b93fbde3899dcd9b9372f7"
+  ],
+  "critter-formations/58.json": [
+    "c0fc5ef8a2dab84ee17825939c88d478c7b7d3510e7dc729ee4a8ebd0071499e"
+  ],
+  "critter-formations/59.html": [
+    "9b3f5e30ff6ac09264d2c9065de17996ba8ba287a07e7212004fe1f054e735c0"
+  ],
+  "critter-formations/59.json": [
+    "361437c38dbee4a9bade086d8e217b41be06503f66b4dd580b8df6226251182b"
+  ],
+  "critter-formations/6.html": [
+    "f86040f82352de143e8a0d11ecb30f4c816669334625ad4a33cc0bacb7441b1b"
+  ],
+  "critter-formations/6.json": [
+    "5db63bdde3f6ae34612547bc686e8112e1c5197b1d179454e888688c11a55953"
+  ],
+  "critter-formations/60.html": [
+    "370869fcc0f7074b4d9744c787d72b1418d921f3a10a2dc6afdbaecb0b621d48"
+  ],
+  "critter-formations/60.json": [
+    "71f8604df5e6b67ded5e04c2607845a0fb52700d4e95ecb051e0bd7c732038b0"
+  ],
+  "critter-formations/61.html": [
+    "3b5499e62cbebab8d392ec6c671ca0f6713a5e71b51794fb941731db1df98f5d"
+  ],
+  "critter-formations/61.json": [
+    "c75c4b719aa81524d37c822f7ee747d24e078bd3d445bfbbf63f8bd115145bd6"
+  ],
+  "critter-formations/62.html": [
+    "a1d8fd29c0f6b47fc6379077d53ae9d7099d615a2aa6cca70c67f13a8aecdb38"
+  ],
+  "critter-formations/62.json": [
+    "13d3a70008f028a65ab3f8705eaa5d9020cc8298ccd1b0ea50b2f9f4e93a0d96"
+  ],
+  "critter-formations/63.html": [
+    "b90e76ca6eec0a91a090c467f21a8bc2f70f8c1ea5345bd29997fb879b0ca9bd"
+  ],
+  "critter-formations/63.json": [
+    "ec00a386a6acbf4af631697b952881a147b717231f47fd5319cf3cbebaa2d347"
+  ],
+  "critter-formations/64.html": [
+    "388b7e1a163502bd8ed66f21c182553144700c6e73da111571763e1798b7c899"
+  ],
+  "critter-formations/64.json": [
+    "8524fda3a1dd770cfb1bed762f5492efe06c63735d25c849df314755dd0c2b36"
+  ],
+  "critter-formations/65.html": [
+    "271bc6b8fbf48a85c3b0d648fd036e5861c4f383fb19623d7f030b23a9e4b86a"
+  ],
+  "critter-formations/65.json": [
+    "7d76b9fb512f2fe3bdf66a77d67744c94c02db9f0358a1c48a2b6f4af9d45e64"
+  ],
+  "critter-formations/66.html": [
+    "0db92d03d3769f52906d7475fba425b82c1bf836f7400d5086568ed5afe3f37e"
+  ],
+  "critter-formations/66.json": [
+    "3a9d3276b396caa13db52e78391c48103578a8e1b7e75d2717edf35d1e290bba"
+  ],
+  "critter-formations/67.html": [
+    "1035a3bc721017170ab35d07618dd0868388ff273cfad2d3466b01256c361034"
+  ],
+  "critter-formations/67.json": [
+    "5fe9a7ecc4b60fdd7a068e6a25b47b63cf5fa74d357b5b85c5de06969001d716"
+  ],
+  "critter-formations/68.html": [
+    "4349c617a99908665bf1d4c2aafe6c7bd9fe439ca52c8fbb3996da72c1b1c44b"
+  ],
+  "critter-formations/68.json": [
+    "cb0c53cf553a3df610f8654c4f16ff821cbfd8fd90078f87e73a14141006c9f3"
+  ],
+  "critter-formations/69.html": [
+    "f3a9de6464aca65c9704de76361bbc16f44cdfc29c01a64a4cab94f639c413a2"
+  ],
+  "critter-formations/69.json": [
+    "625c59ed7456522ea9d19c83b645a82b793d9f46fddc8ff36c4f998fdfd993c4"
+  ],
+  "critter-formations/7.html": [
+    "beffedbbf27cbcf33c5891d809c5dcf87a1a36cda4f84ed3cdb0b30b6516ada3"
+  ],
+  "critter-formations/7.json": [
+    "da6d8617847328d041f3ab509e28f4355e100d99835881846afe7748eb6553b5"
+  ],
+  "critter-formations/70.html": [
+    "123b90612dad47ceba319f0c50b78224e119d70114287ebdba348ee4a8c0bf2a"
+  ],
+  "critter-formations/70.json": [
+    "10d849bcae3aa7a2c6cbbc0075d08af25a981837263ab06aab00941e984914f7"
+  ],
+  "critter-formations/71.html": [
+    "27bd8a94ad998c843609593210ee8ffb662dcf33f2ad83924b22d25afd338786"
+  ],
+  "critter-formations/71.json": [
+    "0aae277408dab95302e30dae8e735abf34959f6828f97eb3f3d47f0c7313f670"
+  ],
+  "critter-formations/72.html": [
+    "a92c8d49f51b1931353674a3e2bdd0e1cd1f5d237cbee7e49738c46f8527cadd"
+  ],
+  "critter-formations/72.json": [
+    "b5fea8466a3685f29043b183f2728ee8c659f6b1dd45ab8c900cdd0c31e2de0f"
+  ],
+  "critter-formations/73.html": [
+    "19661a634b16cc7be79dffc9a40ccd578fc4e1cc3db55190d2949dd5ea1b6955"
+  ],
+  "critter-formations/73.json": [
+    "e342871a11d8d96dcbe8e2927394d5902e81521988890bc00e12a66eefa4884b"
+  ],
+  "critter-formations/74.html": [
+    "bb92fb7b0a088cf3a6ebacd1c3075358eec1e62e0b123970dbaad72b01f698ac"
+  ],
+  "critter-formations/74.json": [
+    "409c570a7957d56245d4f20f2edc49823b5bf8c89b14bd677f765ef71d69b396"
+  ],
+  "critter-formations/75.html": [
+    "6215f680560fbd248f40d76aa31e57b9223a434ade18cad8775b1c0bb6cad3a2"
+  ],
+  "critter-formations/75.json": [
+    "2e9c7708cfe71e200a43913a43cb3b8462598c6ff26abe2e07bfb545b6e9f831"
+  ],
+  "critter-formations/76.html": [
+    "6f9ddc5e9161502bb498cdedca1a0f92e6872c0bb8e1d9bd4f7c8aef3b229341"
+  ],
+  "critter-formations/76.json": [
+    "58168b55ba4ae8a684a9361c56831d73fd46e3c8f35f4377f24e35f2299265df"
+  ],
+  "critter-formations/8.html": [
+    "5bf5caba39485314904203d1c1a2a97367ffb63ab6e8738426abddf8938052b7"
+  ],
+  "critter-formations/8.json": [
+    "ec28c539cb555fd44bf4823bb463785883e6686a79c5ca86656eae3b03f69590"
+  ],
+  "critter-formations/9.html": [
+    "583fc3351b8df2cb3a2f242e23085c3092459629fcfc7db310d5f950b622f244"
+  ],
+  "critter-formations/9.json": [
+    "c696041f993d98186440fee873b2addf66588a26f0a93c71c0704a09bf16117d"
+  ],
+  "sprites/anglerbear-glitter.png": [
+    "2c8bfbe53c7bae86cb99faed709784f773335577fc3a945ed76df634548d6d2d"
+  ],
+  "sprites/anglerbear.png": [
+    "cb0009e52c1e64329b471d0295d2ccf6124f245e145bfde3e00086ec65600a2e"
+  ],
+  "sprites/aquariel-glitter.png": [
+    "2b727032fe394a0c9b34b6b87913527a312864516c74a22119d731919a8650ae"
+  ],
+  "sprites/aquariel.png": [
+    "f7c7dcd087c21adef00a244f70da0425e0f26fc1af5b07d6f42e99da1f73ef7e"
+  ],
+  "sprites/armorjaw-glitter.png": [
+    "ee6e9a3e204d59ad5c6f7429af0aa452c12b29dfd54d6c4e04f83c719c4da217"
+  ],
+  "sprites/armorjaw.png": [
+    "348c190e582be6a35a23065451d82124ac9658c9c648e30e1688c21bced875d1"
+  ],
+  "sprites/ashlarva-glitter.png": [
+    "e8c12e8b9ea1f34264c3837d0ee37b5bfbe9ec5c905613dae4c85b1039d97afe"
+  ],
+  "sprites/ashlarva.png": [
+    "f77b24225f8ebb2973ed52fe739adf4aa2949fecc2ab437d0889704f647fffb2"
+  ],
+  "sprites/azurion-glitter.png": [
+    "cfc4c7cd186772597c7afd44a71bc09d584785984445ae14570467444647b743"
+  ],
+  "sprites/azurion.png": [
+    "17c303b7b4bdb461ffb8bfd3cde9cfdea33a19c5e8788caead71d61cbeec830e"
+  ],
+  "sprites/bastogard-glitter.png": [
+    "6ea9c86628888b7925c131d2d80b05fcdb3508ca7e177d4f6931ecd7aa1fab82"
+  ],
+  "sprites/bastogard.png": [
+    "080ebb687101b09d7da5182609bd864491362f7ef9beecca8a9906e611085e16"
+  ],
+  "sprites/beetleknight-glitter.png": [
+    "1f1f581a7b3a89af6987b8423de1d79ad948984a0f1dbb0a74734bf87a7f2d1d"
+  ],
+  "sprites/beetleknight.png": [
+    "44344f35a2579f13cbb8991c222f18500f5758ef624ddac9d77690690f62e42b"
+  ],
+  "sprites/blastniff-glitter.png": [
+    "b73687c80c2b7baf92ffbdb683e945afaf729f431a1e73c744dfa74613841297"
+  ],
+  "sprites/blastniff.png": [
+    "a09210a27193436e62d9ce62a8d06ff1a36cdd9a2cd811e119477a8020615bf1"
+  ],
+  "sprites/blechlama-glitter.png": [
+    "ea1f01c7787c94ad23824182eb4ad0733b9e696744303bc41715eb758c9758ff"
+  ],
+  "sprites/blechlama.png": [
+    "f085107ea234928a645183d48d9003c1504db5b225195b8e6e29eab09838452f"
+  ],
+  "sprites/blitzmane-glitter.png": [
+    "55b5d0875eec66eb773e33e39674bcd08468614ac238463422a47960cf999541"
+  ],
+  "sprites/blitzmane.png": [
+    "e08fa71d81e12898e626842e5c9d1b2f6809dbbfd9e340f060239cc42895a1fe"
+  ],
+  "sprites/blizzgrizz-glitter.png": [
+    "95bc80c9956ada1954e0e5f7e6791a9421b57f86edf7d24a575ffb6f44a2e3fa"
+  ],
+  "sprites/blizzgrizz.png": [
+    "29d64668de3962a31dcdba36f5f13dfb72d89de2704feeadbe3fb54c98e8fc2f"
+  ],
+  "sprites/blowfin-glitter.png": [
+    "24aa076c0f09b378f500a5720291ffd1a7e6a90a364cddf735ea58b4fc50521e"
+  ],
+  "sprites/blowfin.png": [
+    "cc7ab1762eda858aadbf2d123e1e6e9bad0b46f021ab06c3d1b1eaf064cb0b49"
+  ],
+  "sprites/blubbles-glitter.png": [
+    "95a5b12aed97d8c246677128f97ab64651c24d222eeffa2b82973112c68d08e5"
+  ],
+  "sprites/blubbles.png": [
+    "57d5c7fa9e69f8aada1d4f8672837d20557f8a12670eaeb58bddea0a49506063"
+  ],
+  "sprites/blueflick-glitter.png": [
+    "3ec8cf365cd21805866a28cd60619508ca86136dab76f3be7d4f2622a43e41c2"
+  ],
+  "sprites/blueflick.png": [
+    "4f8c2704347ba2ed4d75af520b42432ae4b8d95bb23d9781741e1166e955b895"
+  ],
+  "sprites/boldclaw.png": [
+    "daa2a184bac5466c7b66c3ec0e64873e84621e72952a668c552ca14a6d76cb17"
+  ],
+  "sprites/boltallion-glitter.png": [
+    "3a3da3618d7a9a520c4875ef5aa54752618421684600faf9dc8d1789c819b50e"
+  ],
+  "sprites/boltallion.png": [
+    "9be12e95b09979a3b359e011bddf855a32fdbceed0fecfa662494f4ec630e0f4"
+  ],
+  "sprites/boltskipper.png": [
+    "0b26e6bc4cb9ffbc8e27ba54d7afaac9ec973e96d382a647f709ce7cb274364e"
+  ],
+  "sprites/borelord-glitter.png": [
+    "4876ce10a907b3d0c48af9e139b16d5877c491c400e8fb4f4ca98885d27b57a8"
+  ],
+  "sprites/borelord.png": [
+    "85f57c7ef50724ace135bf66d2e124071d18be246a1eafb1739a0cea448ebd91"
+  ],
+  "sprites/bubbit-glitter.png": [
+    "790b15d566cb4696ecb46616cedf1617c8d34fd9fc7f13d6c744cff61b069186"
+  ],
+  "sprites/bubbit.png": [
+    "e360d5d9cd0cfde769851cd66c47207fdd49125e89549f22796efd3c8f8e6359"
+  ],
+  "sprites/budboo-glitter.png": [
+    "23d687a9f7e562da5e099c901a53a7cd548902cf26c2ecd6d51cba624a5e6f39"
+  ],
+  "sprites/budboo.png": [
+    "5109612e73d0a6547abe58f084659542020706c42a944a6975196606a31b67b4"
+  ],
+  "sprites/buddi-glitter.png": [
+    "d3b6a133628cd47981d518c69f2025100f1f1b5f5559986ce73bc69f13298735"
+  ],
+  "sprites/buddi.png": [
+    "41fc36d5f2153e210b2146ede9059ad6005a7e233f4376aa8e97581cbb9e1201"
+  ],
+  "sprites/buzzbeak-glitter.png": [
+    "f3a8ad9282afaa2af4d57753e0ee260b3b03c3c0ed385df7825a7e217a374b42"
+  ],
+  "sprites/buzzbeak.png": [
+    "3705d7d7271a2bbd5f06215a210afd5001695944c9b65c944eb813332b70c947"
+  ],
+  "sprites/cactobloom-glitter.png": [
+    "e6adf8e36093f34a63d07c5a9b13081a0bd0014d4d088294fea9455bec348581"
+  ],
+  "sprites/cactobloom.png": [
+    "4b0da42b031e598339c7b9b99d992baf2d02c949e6cf52f48493940e488d1e49"
+  ],
+  "sprites/cactobud-glitter.png": [
+    "61388926d1d015b67c77d37544e8d0c640f42afefc5c992a6dfa0b9322357a95"
+  ],
+  "sprites/cactobud.png": [
+    "e36d158710d2d2c68ca3e52c3a1c20863c2f410c426ae4b4edf9fe9af3003c5e"
+  ],
+  "sprites/cactoczar-glitter.png": [
+    "9adfbeb2681c00be39751e2869cea37e1528ad6c88769ee087b8b20538691170"
+  ],
+  "sprites/cactoczar.png": [
+    "8fae3f7a28f791352a500082e114e4f6e5cd4bf7f92f80b699b30ee7ec33e2bd"
+  ],
+  "sprites/capobeetle-glitter.png": [
+    "836d4526fc42b8403d7ae1bffb0bde056a88fdfb89a645f564a6d869ef3c20be"
+  ],
+  "sprites/capobeetle.png": [
+    "467f3f773aa8731641c815b8ed4201126d9592a52310f0698266aa6f143f274e"
+  ],
+  "sprites/capypapa.png": [
+    "df9070abc8905ca131082fc26a74f367556627af9b68380b14c7b75c4385fe26"
+  ],
+  "sprites/capywata.png": [
+    "771fe1d39c6671581f2fe0761dc6615cb0fd1a03bef2f1935781ca208fe05057"
+  ],
+  "sprites/cavyzap-glitter.png": [
+    "b4893f20b1a1b8f167abe3be98f8d652b3318338926b712f18c2bb94f34a7856"
+  ],
+  "sprites/cavyzap.png": [
+    "544b4146bb1409b759ec32b6014ab275c6967cccb18d5296d6040d7501780e97"
+  ],
+  "sprites/charflutter-glitter.png": [
+    "65f4a750555f87f922a2bdeeb4289d9b19967516859c219925594108e2f2031e"
+  ],
+  "sprites/charflutter.png": [
+    "9babcb53db94e6c44887b4eb927d4e5aa763852b5ab3a8d8a24eeaeb2633047c"
+  ],
+  "sprites/cheerlet-glitter.png": [
+    "c198a8a3f8dd843d58f8629e82c56f7f2cdbcabc828e85f0622be8c1b92184f9"
+  ],
+  "sprites/cheerlet.png": [
+    "aff67ac0695a00bbfcb8a848153db623f4d1d81b10abfc415887c2860c672b57"
+  ],
+  "sprites/cheerling-glitter.png": [
+    "ea1d50c356de03db27483dba029d088d7a98a901f5dabba25f49f709c4802c5c"
+  ],
+  "sprites/cheerling.png": [
+    "ef17974d533766af42965f81cc0ac79151c8ca0cfec915cdbf0e3be12dcf4fa8"
+  ],
+  "sprites/cheerspring-glitter.png": [
+    "c8337576b996561f7902b02f761446c3885bc2fb35a58c35d2d8035fa6f0e6ec"
+  ],
+  "sprites/cheerspring.png": [
+    "54f24b97f3b9287ddb246a10641a0fc410c0863bf65da8ecbd332f76618bd704"
+  ],
+  "sprites/cheerstella-glitter.png": [
+    "fc9c5de45114fa03332be2cb551bde25256babce53c2dabe4bfc99b0261557b3"
+  ],
+  "sprites/cheerstella.png": [
+    "502f4d69ce2844933c00507644a1b8ef60b4049bc09ebf71c0abe3614930bcd8"
+  ],
+  "sprites/chefugu-glitter.png": [
+    "5c4abd33bd9e26ce44422d82baa42b8aae2ee5577e9a9d22c35d504f943191bc"
+  ],
+  "sprites/chefugu.png": [
+    "b99098946bdd27287f62304c5ffc5980008e56205356757ea855542992e9710d"
+  ],
+  "sprites/chomperwraith-glitter.png": [
+    "f36d2ea05e12271814e3b3981f5bc8a513de4dbd0b2e1a197c8d03da8d897e45"
+  ],
+  "sprites/chomperwraith.png": [
+    "48bad04fcf69ab5d485a6171205010f83d84ecda46fbc3a4aed5a8479a420dff"
+  ],
+  "sprites/chronerva-glitter.png": [
+    "3fc99a70900c5b7d9bcee13827cc0d47d65aa81f815e421d2c30d04228e3cfa4"
+  ],
+  "sprites/chronerva.png": [
+    "ebd6edb15bdd38c673c8ca18140944afcbaee127bcfda55b91c628a27f2bd2e9"
+  ],
+  "sprites/chrysolaria-glitter.png": [
+    "09db7dda360ca416dec60c293066cf7f5817b4063709bef2ba34bc3737d52557"
+  ],
+  "sprites/chrysolaria.png": [
+    "e95fbbed8aabd927887980aaef988266a8b9c7949fac0b34d4715c3f8a9bb911"
+  ],
+  "sprites/cinderclaw.png": [
+    "6b3425cbdf8e77456830086114b5eb2220e3c7b029efc6a42201ab2a26e4a850"
+  ],
+  "sprites/cindermunk.png": [
+    "70e4c3d1f10d57379e4eaac375b593f633c04c7c88310caa77803a1bcc462173"
+  ],
+  "sprites/clangnaga-glitter.png": [
+    "6c2bfd516bc887d21eae5f88eaa0e3499f4394ff8d111ff854322dd8db54472b"
+  ],
+  "sprites/clangnaga.png": [
+    "e1febb3296ca227dc121d7041084b5d74222718ea7845c9db01fef5d720dac86"
+  ],
+  "sprites/clawzor-glitter.png": [
+    "47ce367114f44936a1955f097650d889573ec865b35615107a63afe9af9c103a"
+  ],
+  "sprites/clawzor.png": [
+    "029a69e19e09a14dbc90e78a3d9c95b4feae31176cb9b929e8f04eef9dcf1064"
+  ],
+  "sprites/cluckeroo.png": [
+    "7ef967beb024ea893fe88584b23456abe16b795cd943208f5d75483711120d55"
+  ],
+  "sprites/clucky.png": [
+    "445855bf04bd91f8d2a534cf840cbb9fd727849e1e5091f25f719527bb4840b8"
+  ],
+  "sprites/cobbledon-glitter.png": [
+    "ddb2c8b2ccf9f69b7bfc1d69eedb4b654a3e92e091f6b2e5dec7ad1580417861"
+  ],
+  "sprites/cobbledon.png": [
+    "4d7a9c6b78e97d9134f797f7b44e615fc3b1f83746f4218b61148b8a1165c8b8"
+  ],
+  "sprites/cosmoram-glitter.png": [
+    "1a99dd2868e4a98806db4cdf030e36244c67b072e420c7a49ddee853ec106013"
+  ],
+  "sprites/cosmoram.png": [
+    "f726f0801f26482ad02947953bebd367af56eeaa955d11d78bb9c7e49e10c941"
+  ],
+  "sprites/cragolin-glitter.png": [
+    "c9c8360b92438b35fd1809b2c92ce8357256d8b72636e9351b5158c95d09faa4"
+  ],
+  "sprites/cragolin.png": [
+    "26356bca017e1e0eec65f64596bd75a2246d728a582eb41778f4ac0ae8bcaf52"
+  ],
+  "sprites/cratzar-glitter.png": [
+    "ad44303834c60e51627766174367d2b1a232083076332333c3267145f4d36850"
+  ],
+  "sprites/cratzar.png": [
+    "e0c90068ca0e893d166a20b78bede52b7a8845fb4eb4d6bd1ef760d876e72a99"
+  ],
+  "sprites/cribbler-glitter.png": [
+    "64a3726c90981395ab5c2890c086ccb27f98f8703ed5ae2396d1d689f2f48cfc"
+  ],
+  "sprites/cribbler.png": [
+    "98f7adb5311508bd04d897d749030e0c899c638e079b8bc5d06d0c96ab35c53d"
+  ],
+  "sprites/cribking-glitter.png": [
+    "fa48351103e4ddeb5b3f008e57c311bcb27deaa90b0dce07e4e9a87dd8cb4d8d"
+  ],
+  "sprites/cribking.png": [
+    "d5471388da7ce8130bd3074a6792521dd5a0d21da068dbb2b6e30f22dc767756"
+  ],
+  "sprites/crystalsnail-glitter.png": [
+    "2b62920105af9f14c270d49f2215ccefb2a04168b2814f31b9c020580c45d92b"
+  ],
+  "sprites/crystalsnail.png": [
+    "e77094a8ae530e699fb149e182646d22ed0dbc1de0da2f226b2b8345ecd28512"
+  ],
+  "sprites/dagondeep-glitter.png": [
+    "d48db65b75440b0e55dcd9dc3a1ee099f43bf01ee0e5f017e97029376cebfcaf"
+  ],
+  "sprites/dagondeep.png": [
+    "c0c017e4bd8020cec125435075a5d4de895819385d5e58d00f9d141e8ae48e10"
+  ],
+  "sprites/dazopus-glitter.png": [
+    "4b4d12a0c2c02eb830d78d320c6ae406115306674ae4a14206b5ed2b0d8ad761"
+  ],
+  "sprites/dazopus.png": [
+    "2556d094ed23e4a5851df12a8c697ed9ea0b1a8ea0ccdb4bdd256c1fe5f4ed8d"
+  ],
+  "sprites/dewgrub-glitter.png": [
+    "4d504ab4016904545c690c42ae31bdb7fa68b9ea3a8e2c7285af3668af31c429"
+  ],
+  "sprites/dewgrub.png": [
+    "d4bde0c44b9473c39d47395d331c0cd0bc74097cae08f5e9ef83799c83197c16"
+  ],
+  "sprites/dharmadder-glitter.png": [
+    "bd36f77d6b6ed721317ce2cc1c76357e4c135c2aad9435eeb47b0e2ea46bb2c6"
+  ],
+  "sprites/dharmadder.png": [
+    "5a4cd90b07645852b4f1e50a811bdb302c1a6876d1bd77b0c9d283c9dcf8794a"
+  ],
+  "sprites/dolphie-glitter.png": [
+    "b780b82261f7c64d8313ad3ce7cb8a3ca34f5ca321851be41b7a0b6e3adf1243"
+  ],
+  "sprites/dolphie.png": [
+    "dc97dcdbbb60555ccaf8cee68f7fb43592aaafdf352b6d8e3d9e2727d394b9f4"
+  ],
+  "sprites/donscarab-glitter.png": [
+    "80f87d72cbb7048fdfc07c4861d30527899a2b19981ea05bb7d2c084550cf563"
+  ],
+  "sprites/donscarab.png": [
+    "bfd9c8bd6a9f410a179679e0768324e6e80340b59ac4cd6cec51af0bd2c3c3a9"
+  ],
+  "sprites/dozy.png": [
+    "f4717ad318a149bc5f5cf0eff09240c2ada6d912d1198103352145981571f13d"
+  ],
+  "sprites/dreadclaw-glitter.png": [
+    "0a7fe6463044a84c270de9c54e55f5b4d05e7bfbb2fe440ab5bb36509c27ec6b"
+  ],
+  "sprites/dreadclaw.png": [
+    "f34fa785daea694e311ba6c66ca13e41500661df2a21e8413d9f42a80eebde58"
+  ],
+  "sprites/drilleroo-glitter.png": [
+    "1656acd5f7207d741c63f78fd5b6a64b9ddb7e4c1745ae52c05ad2e1cc984672"
+  ],
+  "sprites/drilleroo.png": [
+    "38d921c924354559790b12343f1a7de86283c5c62974c321ddb9443783f111a6"
+  ],
+  "sprites/droppit-glitter.png": [
+    "5052ce27b5863370dcd1a15a4b419db40fa32fc2266c34a330acfbdd29a2db0f"
+  ],
+  "sprites/droppit.png": [
+    "8bea9e6429d9daa2cd6391bb1abed327fadc724a1feef8b78c2e8203cd7ed3d9"
+  ],
+  "sprites/dumbopus-glitter.png": [
+    "ae1506a1648c3235a1bd30f0c2e72a6d612b050c09bc5441415612b963cc01ef"
+  ],
+  "sprites/dumbopus.png": [
+    "3054b7996fdab8f123abe65a3ab365edba3984db6951eb783f39d3fcbc023d4a"
+  ],
+  "sprites/ecstamira-glitter.png": [
+    "53955111ca7d4c40590e10f7a95615016e2bc449650d13dc30c517cda18ebf62"
+  ],
+  "sprites/ecstamira.png": [
+    "c183245373ecd7516951acd8805d36f0bceb9e22e528b9977caa8bcbc5ba5043"
+  ],
+  "sprites/electroar-glitter.png": [
+    "f41f4c375ee17851079d50718031a8c03a6102c2969ff74cde2457b73e448321"
+  ],
+  "sprites/electroar.png": [
+    "aaa629bd838af9aa631d1ee601e13b7570a2cb1b50d425b1a8484291d2867834"
+  ],
+  "sprites/embertail.png": [
+    "4fd0c488b512a053ca5eab4bbd358392b59c2d2d126c787f44f3c9d9f548f98b"
+  ],
+  "sprites/firecoil-glitter.png": [
+    "c3cdc1fe435c706a45b84d5b458e0350df5d49776bad3344a186096dd6c62583"
+  ],
+  "sprites/firecoil.png": [
+    "691e0fef2046b7204c50a960a6f5f145fb6f2c61db7e661c83e1a0f060c0502e"
+  ],
+  "sprites/firefox-glitter.png": [
+    "2c80d98916def7873ca4952b9daa3a10de006da9f1864debff44ac37330c4a89"
+  ],
+  "sprites/firefox.png": [
+    "a32f0e898fb1a46363c48991389b8f76a3ab18c3c319087c5011ea51b6675311"
+  ],
+  "sprites/fishopus-glitter.png": [
+    "9f5a38ac3ba29063d6eaf1d60c7cb24acdc60e2dee0c121a32c60cf3a7476d19"
+  ],
+  "sprites/fishopus.png": [
+    "6a8032e1240adbb72fc19d2e1a4189189dfc292e721fbac241f83cbdaf04a3f9"
+  ],
+  "sprites/flameow-glitter.png": [
+    "262eafd23ce6f9c1c95a19f5a6a485931c5068b6bb39850c2e7ed8d4a474a8a7"
+  ],
+  "sprites/flameow.png": [
+    "c8b8b0e5bf7f8c2445b210de6ce5ee725cccef93550beb1c3702ab483a5b920b"
+  ],
+  "sprites/flarevix-glitter.png": [
+    "1e2bb430d2d94e36834f0940b746d443aca5eed685e1869a1e88849d5a1df1c8"
+  ],
+  "sprites/flarevix.png": [
+    "f5baa6e5633d5e1dda60d2942b284dd5989c4a1c8be26914e009c3b871f6ebdd"
+  ],
+  "sprites/fluffle-glitter.png": [
+    "1706a75963a212be79e2230abaf49e26ef606cd9a690fe6298448afa1219e0ff"
+  ],
+  "sprites/fluffle.png": [
+    "374a9b26f4c760d3ed25e46b6a0b38bd388a59aeb5d4a48e284bbf56af17e9af"
+  ],
+  "sprites/frostique-glitter.png": [
+    "75827b362a43c765fac4d7a8ef06055a24a0894c69ad5fd8699950e064377cc8"
+  ],
+  "sprites/frostique.png": [
+    "d84548fc8e4053c867fbbcddc7d9070e5782b27232c167931045b3dd6b322082"
+  ],
+  "sprites/frostluna-glitter.png": [
+    "b4e214e024f38bd99575419be1f2e4f1f52d68b714f49cf24ca786304f79a7b1"
+  ],
+  "sprites/frostluna.png": [
+    "a070c70f8a65b23ff0b9e436d848f542f443e3d6d8d7b1e4bd88eb6086dec603"
+  ],
+  "sprites/frostnip-glitter.png": [
+    "752c91c3776d8accf9014ac6ce416623b4282c353f679331f54dae43c64d254f"
+  ],
+  "sprites/frostnip.png": [
+    "f4dbded30c6f813693983ec506ce197564f86788792d98d8084e146b6149c011"
+  ],
+  "sprites/frostpaw-glitter.png": [
+    "c3ded6dee01fcef7a3c14f281f4f538c566abb0f2844edc04534551953689192"
+  ],
+  "sprites/frostpaw.png": [
+    "47056e3abfde38846c954932dd3d079784329d83797d517042c24e2666cb29d6"
+  ],
+  "sprites/frugagon-glitter.png": [
+    "29a91299b7ea887a533a25af3613468b99a1ae83c4dd846797e12b95f11d1c03"
+  ],
+  "sprites/frugagon.png": [
+    "0f65f0c9efe181a814a06524564e10f74b3c6f007a39d33fc0271a5a25aff610"
+  ],
+  "sprites/frugantuan-glitter.png": [
+    "4169181a846dce47b90b9fc3b519330ebadcf0b413faf4a87367fffbe311c57a"
+  ],
+  "sprites/frugantuan.png": [
+    "527868265a8244515f53ed429ac70da6b85f5da943622426e31b57b66de82bba"
+  ],
+  "sprites/frugatoad-glitter.png": [
+    "809142e7e7d493b0b8ffb08bda9e012c75714af56d67b04eb74ce62e637b6191"
+  ],
+  "sprites/frugatoad.png": [
+    "028a797018915e54b0799bb811da7ca0e42ac1060d63c04d46c2e43967e60992"
+  ],
+  "sprites/frugling-glitter.png": [
+    "fc7c67dc0432d60bbbd1cdfddd7fea9bdc4e0e847bca7a822bd321e8411a3873"
+  ],
+  "sprites/frugling.png": [
+    "b9a141aa19bd8384a00f35ddc3cd96c2872405c259ff4656c15e830b0535be7c"
+  ],
+  "sprites/fumekit-glitter.png": [
+    "0462a47df934fe8ab24e1d6e449f69e72dfa3fcc41ce0ac9008bdf89b2ba0dd3"
+  ],
+  "sprites/fumekit.png": [
+    "9d5d33de3fee4eea0ded66bf3bde7b1d3bedc368d8a1428658ecc38a18b5e898"
+  ],
+  "sprites/funglet-glitter.png": [
+    "bb77b863ec02f0df976c787d10fcb101cb96d223b2448890937fc7a59788bb33"
+  ],
+  "sprites/funglet.png": [
+    "87b023c2995f17bf1052e44d70fbaeddecbe6694b762816111d18e0857e573bc"
+  ],
+  "sprites/galewether-glitter.png": [
+    "b851a008dea9cd31ac20ab6d4f6e8176767aa2bed7edbc5cdddfb3188ce57f6a"
+  ],
+  "sprites/galewether.png": [
+    "0da39f119694c68af2bb580957753b0633d41e03d4968881695e0958b7d927af"
+  ],
+  "sprites/gemmapo-glitter.png": [
+    "60f568d8fa901301cc4f45c2e0a093110a656c14e35fe50761cafee92f02096b"
+  ],
+  "sprites/gemmapo.png": [
+    "dd14680727ad19e93e368f7cebbad06444f2ba03f9edbab1484e06363ead252a"
+  ],
+  "sprites/gemsnail-glitter.png": [
+    "65c7ba444cd434c42fc549d99759cb7f403ddfbff3d81000e1cae1f1c497d2da"
+  ],
+  "sprites/gemsnail.png": [
+    "1d3b9039d606b244ca60c7a040993702f19e9ddc8d1f082171f12bb5f438e1f5"
+  ],
+  "sprites/gibber-glitter.png": [
+    "eb06f3d8de71c8168946c954f7d8fbf6de1e0035e0a2ae3b2a93a341c49ccfe6"
+  ],
+  "sprites/gibber.png": [
+    "0f50cb490ee5e79064bf1863a1cc53c0b19c07d19982c01deea624a47db249b0"
+  ],
+  "sprites/gigagnash-glitter.png": [
+    "cbeba06fc6df5c560ae1c2e7f92ab6e064f322db1546fe77ad59ce9b199093e5"
+  ],
+  "sprites/gigagnash.png": [
+    "1abbdef709f6e14f1c4e4f078142623314c0e9894e32274e95ae479d1543450e"
+  ],
+  "sprites/glideflip-glitter.png": [
+    "b091accbad23b8bb698db3f948e59a4d0315b5e97b295d715203f5a61737fd01"
+  ],
+  "sprites/glideflip.png": [
+    "e9ec44bf470a653b0b1673392326598691d334dc1f0f2c4fc3909b6c50f990ff"
+  ],
+  "sprites/glimmerwing-glitter.png": [
+    "446f09dae602277b497bb0a78f77233791fec1cee6819c1d0602a9d54a302f21"
+  ],
+  "sprites/glimmerwing.png": [
+    "2db98d532bcbedd7583d7b45e42a42d6ff91aa4a3926c0a9d1ebe87e2596b34b"
+  ],
+  "sprites/glowfly-glitter.png": [
+    "5c9ff86e7af1543acc083c1e10abf2b138b62f0dc2ae7e97967cce5fc79630bb"
+  ],
+  "sprites/glowfly.png": [
+    "a1469046a9e895b76a062592b986913373f7d898180c41152061db6efe1cddd7"
+  ],
+  "sprites/goonbug-glitter.png": [
+    "b02e8afd20454663bef39c243fab24d289cfaec482bd9b104247cd382d16850b"
+  ],
+  "sprites/goonbug.png": [
+    "352dd12ab9c5a0ebc7c8d2b825c4ce42c3600a9775671c5e3215edbf2bf442f3"
+  ],
+  "sprites/gopher-glitter.png": [
+    "9e3e9ca2c8ca8f879c2baee1f88d34ef7d0b63cb2d74f91daa8654ff6f7df16b"
+  ],
+  "sprites/gopher.png": [
+    "5d5dd0bdc5cb584e0fb831982cc3a7393c6cd826f64c908f6f75ab5e12b596e6"
+  ],
+  "sprites/grillhog-glitter.png": [
+    "0f0ca930927f2f91f8e02454538cc48b0627e2d5658d0c5216aa99796c33f8b8"
+  ],
+  "sprites/grillhog.png": [
+    "5ecf63967f8870ab195615318bb446973eb2f75a1e36155a88b6b8b28b2fde1d"
+  ],
+  "sprites/haplysia-glitter.png": [
+    "27c76fa04118b56a8262e013f863e8b84381e11c23e7cb1b0feea84ab5a2d231"
+  ],
+  "sprites/haplysia.png": [
+    "79914fb3e33237d79bd78d1354e61ac480a634424acf61395328d6ad7bb8a407"
+  ],
+  "sprites/heliabloom-glitter.png": [
+    "86df7414d7a142a3310be8aedc5e329fc7be4c35c21e373741047662c665994f"
+  ],
+  "sprites/heliabloom.png": [
+    "91c091a5766870a25023adf5d8472bfb3443396c5adb85349b98a3a5109e27f6"
+  ],
+  "sprites/hellhound-glitter.png": [
+    "0b50d643b67e40887b605486272021ea2e40778353f0495839435cb275b91d2d"
+  ],
+  "sprites/hellhound.png": [
+    "15dd91eaa042ecd89934c08047f13181ac5e93b046053de966862ff1d0a337f4"
+  ],
+  "sprites/hierotyrus-glitter.png": [
+    "9775c1713613c3ca55a953e813c8f969b70a687d43a7306ebd69acd91d2db5ea"
+  ],
+  "sprites/hierotyrus.png": [
+    "325614bc5a926e0fd34ea1d6df9edd931c962aaddad1085a721eafa21c8fe93b"
+  ],
+  "sprites/hippiehog-glitter.png": [
+    "42576b0c0fb034745ae47a4565bf982ebff223a629dbe90544eb4cef46a698c8"
+  ],
+  "sprites/hippiehog.png": [
+    "522d47470d0174219688a7652da06fd1f411e11eb00601c8a8bf00289363d222"
+  ],
+  "sprites/hootlet-glitter.png": [
+    "0a0e8c0b7099f938867f4d929f86710f995e3f421eb77a06f16aee039aad1fa2"
+  ],
+  "sprites/hootlet.png": [
+    "b93a9475020d662bbce1b8dbe8e9c405af2c3c0355c4aacae9e3d7206eb7dc92"
+  ],
+  "sprites/hothog-glitter.png": [
+    "6d12d68623ccea53935d2dce0ce25763672b5168fd4f3c491325dedbf14c3003"
+  ],
+  "sprites/hothog.png": [
+    "262b4eafebdf9d9bbb2f9f40f1fb74308c427a42817ea3651aa31e4a73480d82"
+  ],
+  "sprites/humbleetle-glitter.png": [
+    "c486c574f5cedcfd0279a5324f16d607db4be1bdef89ab152c542c99da9eaf33"
+  ],
+  "sprites/humbleetle.png": [
+    "9cb774235354f6d41bb7f10df2b1277b5da40d99102374b3d3368a1c3170b97f"
+  ],
+  "sprites/humbug-glitter.png": [
+    "7a36de57132b3d87e284831b030dacc2b4573472aa137f312fbaddf7f90c56b7"
+  ],
+  "sprites/humbug.png": [
+    "6303d521d61b80c0c0ac8ccd7d8aafcf1163169fa47e620556cbd464d34fd38e"
+  ],
+  "sprites/hychroma-glitter.png": [
+    "3954108774152790e81e5c8eaa443cfc7bb819d13c2f411d16fe741422e3a588"
+  ],
+  "sprites/hychroma.png": [
+    "67e8df86c930d00e40e15ab1c8098bcee5d049af5fe85bd141dd4f1b96f98d20"
+  ],
+  "sprites/hyphoria-glitter.png": [
+    "3cc53e0b47fff71e76a9f3cb55bbb165d0f9d037dd0e0328c127872735651b34"
+  ],
+  "sprites/hyphoria.png": [
+    "b031fef72eb051844ffaf6468fedbb9e836b17ee1b151d954907927432cd5e06"
+  ],
+  "sprites/hypnostrix-glitter.png": [
+    "5a4cf4302106de78c943be069845b4de250ad7219b686750da1ab0a9dbb68420"
+  ],
+  "sprites/hypnostrix.png": [
+    "21f86ef31c9b4bc4a14dd63c1e8ec748705606552c28ece60bc146a7dd3bc18a"
+  ],
+  "sprites/ignisnap-glitter.png": [
+    "e722feb88480063c67989efb7f9bb92800dca1c7a2fbb511433285bd0637dc6f"
+  ],
+  "sprites/ignisnap.png": [
+    "0a6f0b62a558f541426669975bcd3885f6a24bbbfe546a293df2e9152310d062"
+  ],
+  "sprites/ignitoad-glitter.png": [
+    "346ba4468ef0166f401132312342f8d610a5a9869f3ca0b718bca28cfb90e5ac"
+  ],
+  "sprites/ignitoad.png": [
+    "f7dea5db90718c3379181af498f3e50aa504e96b6005b73a8e2f87ad85cb67f3"
+  ],
+  "sprites/irisia.png": [
+    "0d5e9a4d203b302c3f9e6b9511cf13a153c5881c3aadb17a21aafb331187a41e"
+  ],
+  "sprites/jarachnid-glitter.png": [
+    "3aa6a6b2614741dbda68f3773cd94220c6a9a6ec7d789203070964d88b4a3bee"
+  ],
+  "sprites/jarachnid.png": [
+    "c51d72d5ead829ae0ed92a1f000dfb841aeee3c38b4a168573da372feea96055"
+  ],
+  "sprites/jewelsnail-glitter.png": [
+    "cd3c7a408776356bdba8dbfae20518499d5a0921b7f88df06f4441d229b7a017"
+  ],
+  "sprites/jewelsnail.png": [
+    "5bb48f21fdedb004caaf5e7ef1de48154e7c327b4c27dcd343360e4a84941a23"
+  ],
+  "sprites/joeyo-glitter.png": [
+    "8e1911f06ab4f42854270da436246e0adbfc3395aba468555dac53e7a25b07e4"
+  ],
+  "sprites/joeyo.png": [
+    "033bf5533e6eb849eaeba533da161c39d4b7077a97da5cde1192ffb68e1c4bcc"
+  ],
+  "sprites/kaiseroo-glitter.png": [
+    "353846878bec269fa45568449693adfa6961de10bb34efec2c6b35ec4ee2ebdb"
+  ],
+  "sprites/kaiseroo.png": [
+    "533e74ee53cdc0d4eb8bb1696ae92b69eead86292a240810ccaf48b52873cef4"
+  ],
+  "sprites/kangachamp-glitter.png": [
+    "447c87471e583ee43f7e1149086df32dce117193a2bd9aea0d96ae495cdd7854"
+  ],
+  "sprites/kangachamp.png": [
+    "679973dd00d8dacb2c89c5dc833616dbdcee6fa2770fd3c0702acfaebce05d99"
+  ],
+  "sprites/kitjitsu-glitter.png": [
+    "6dc101bd46c921845379348f29f3a7fee34f58ae8a54f67610b3e2b7b27ce35e"
+  ],
+  "sprites/kitjitsu.png": [
+    "63221dbdaead212d07175342bfd29a841e08cc450171a6740ef2cc2640e81257"
+  ],
+  "sprites/kittazap-glitter.png": [
+    "167f71b197c71721396b1a1145ab773d8825f50dce13e0be0ac0c1f11d90b0b8"
+  ],
+  "sprites/kittazap.png": [
+    "38c374e3d8e79a2781714ab062437a74224be1623b0d31ea5b7091bc8ae77624"
+  ],
+  "sprites/lickflicker-glitter.png": [
+    "ded2abc8f34f837dddaf1dea2d83de41f3c1a5b952517416bf2f2c5acb77b8da"
+  ],
+  "sprites/lickflicker.png": [
+    "2d1b20a0a49aff62b3066e0173e2a1b52a9fd9f53f9c8580c2e776fe2a97b236"
+  ],
+  "sprites/lilypo-glitter.png": [
+    "5b0a3effab2e5e68dd30300d3ae20c0107b817e79bf616cfa81fce802fbfadfb"
+  ],
+  "sprites/lilypo.png": [
+    "4c1e35146102af5a3b13d002db241d4b3619e90e0b846ab8b7c55e3e7585c570"
+  ],
+  "sprites/lollama-glitter.png": [
+    "13923a34315fefa1f07cfc0c42767f6619fbd12805423c960a6685011844c43d"
+  ],
+  "sprites/lollama.png": [
+    "ff12bd65a057a100e3d0447d6041dff3c697fa4750611ac65f3e5236334ce1c2"
+  ],
+  "sprites/lordopus-glitter.png": [
+    "7f8624e631da681adf81360a0c5b00e4d0021cec62998df1f7a9de8c4788319c"
+  ],
+  "sprites/lordopus.png": [
+    "e9c0c8a3b9c36d00fc8a111ffb0571c9722fb595fd9c60fb79c88f8555bbb094"
+  ],
+  "sprites/lullelly-glitter.png": [
+    "70f690f36ddc04a0d378813c9cdb60db9c5648d4f93c6628870ed7f278dd823b"
+  ],
+  "sprites/lullelly.png": [
+    "396e307d38f4ade204f23598e6a2890512cf4fd47489729a278838531139651c"
+  ],
+  "sprites/lulupo-glitter.png": [
+    "0070d52c2c9239ac6b33d9572377722b60b7663bc3426fd3ef11c6a626c3c6ba"
+  ],
+  "sprites/lulupo.png": [
+    "d48be95d7b0da1fea5fb26d7ca23b16793a1d64e4f7b1399e4aa22ff157e17e9"
+  ],
+  "sprites/luminastra-glitter.png": [
+    "c51d2c63f842a6fb84bb34feb5e40be477d546bba6d739e78345cf426d1b6293"
+  ],
+  "sprites/luminastra.png": [
+    "356861c6455822f84f806b7eb07557642e3e491a8a051b2a11d7f019eb31fc1c"
+  ],
+  "sprites/magmusk-glitter.png": [
+    "da0162b344d65bfbe7c8af3d2d610d836b140487cded46edcd120a09bc8e40c4"
+  ],
+  "sprites/magmusk.png": [
+    "d985842fb18d93ec264cafd3a4795f24d76513d851a85b17befa486f652c6b3e"
+  ],
+  "sprites/magnedart-glitter.png": [
+    "f9f167e9b3701a8b48c5fe211109fff42a5879e0224750777ae26efdb1a1a2be"
+  ],
+  "sprites/magnedart.png": [
+    "6a2840ccef72b97e3e59ce0eecd711e1e957ca9cbf796685a72ec37992a14751"
+  ],
+  "sprites/manteeny-glitter.png": [
+    "7a694ca97509a13f8d3e1dfb27564a315797f11539fecf465abf97e10eeff208"
+  ],
+  "sprites/manteeny.png": [
+    "a3f38d80d79730b6bf04cac52d0a7f9d9db494cec8d6d88ff9c76593062e3d5a"
+  ],
+  "sprites/maskfry-glitter.png": [
+    "4d2b8c7316c79a784aaa03096e4ff9a594a15e4a9ba3b0a87620cb80d9df69a6"
+  ],
+  "sprites/maskfry.png": [
+    "633cd17dbc3ddf69c9565e23144aafb38ae0e975942aeb695781764dc9b65346"
+  ],
+  "sprites/meteorax-glitter.png": [
+    "cceb5145b989724f00d268346bef18d7964c396b2338aba4b0b04ae89aad817b"
+  ],
+  "sprites/meteorax.png": [
+    "a04dba65844d8fa2dd651ce02583b3ec08ff2bb5b525c7e467a855af423fd7e9"
+  ],
+  "sprites/momopo-glitter.png": [
+    "6f2b150759f7ce82e7ca58771f531d20dc6cd7d5e262b354c8e065d9dec54006"
+  ],
+  "sprites/momopo.png": [
+    "bef0dff726e3f1096f32c26c033da84ff4e50540e0d1d2a304c85257682b8d51"
+  ],
+  "sprites/morphanessa-glitter.png": [
+    "4e0198a805afa0c9efe5ff29aa7eefd6143b16619287510bf5c55226b1d8072f"
+  ],
+  "sprites/morphanessa.png": [
+    "419a8eadbad2fec2479400c9217800c73b06040e0b6ca6097c5b530eb582d13f"
+  ],
+  "sprites/mudrump.png": [
+    "b9307fc20c367f735e5f1a56c23025e6ca6a0eac78ad4d6f835e60f08e764889"
+  ],
+  "sprites/nekoflare-glitter.png": [
+    "db754fe56a243e5294556b85854c91bcff1927cd3bd2fe991b82490852203d83"
+  ],
+  "sprites/nekoflare.png": [
+    "e33916b9e4b254f8759e18a134f7a6985000d189558b4de5b4635bd14cf6c907"
+  ],
+  "sprites/nekowatt-glitter.png": [
+    "0d6037b12726038824f5a8a07117c71c4441f4e41d8ea4119fcaf1e08a23bded"
+  ],
+  "sprites/nekowatt.png": [
+    "20fcd16904f50285ed317f397e013b89026833f4dc609463558364a1ec0d0ef4"
+  ],
+  "sprites/newflamander-glitter.png": [
+    "b7d0994d719f3034c11f217598298a21bb8b92afa4e8bdaccb9ece7e3ebd6a18"
+  ],
+  "sprites/newflamander.png": [
+    "814ddfce9c6ec2f9395cebdbbf8a6771c91e0df28e8b9699369fd03de08c3b21"
+  ],
+  "sprites/nimbuzzy-glitter.png": [
+    "26205e9c1fe671706aa1f6dbe68b58cb66af214152f93b69b458f935342c0534"
+  ],
+  "sprites/nimbuzzy.png": [
+    "32141e2a3474ff318b3f434ee0c7ee41db67117b5c5e72ef7e35361ca6aacbbc"
+  ],
+  "sprites/ninjaguana-glitter.png": [
+    "7ebae1fbebfe428bd107c2eadfb38295c0311fee9b3594fac251dd3e68178b3d"
+  ],
+  "sprites/ninjaguana.png": [
+    "192be4e31d4949b348285457e4e01255428c1dcd4cc2bec12ac8c308661525fa"
+  ],
+  "sprites/orchitoria-glitter.png": [
+    "60b2732937bdd1468c1e3b4452aab2e1897ee25c1ae29a2dfac5743a81ba29a4"
+  ],
+  "sprites/orchitoria.png": [
+    "6c17725950f7fd20f790ea7e224de9f97e7567ce55bf7ea899a6e9cce49eeefd"
+  ],
+  "sprites/ospisces-glitter.png": [
+    "ec307948ddedbc6e81e2c697dc82a5afd19e2ed1a6d91442aeb352cb3d9ad5bf"
+  ],
+  "sprites/ospisces.png": [
+    "934873aeb292c8bfa05aa262478144d570aa46adbbf1fd8370c79505ff938e73"
+  ],
+  "sprites/pandagrand-glitter.png": [
+    "ce39265ab8adc76ccfd62fddde1ab99c83fcd63b6eeadfcc8ef24bdd1e22ce44"
+  ],
+  "sprites/pandagrand.png": [
+    "a2848973a422f354844f6775a147606b12ef659b1afa2448fef38aafdeb35e9c"
+  ],
+  "sprites/pandaroo-glitter.png": [
+    "f9a85882e4653851d7d1abaed71810982ce9dd1c97b3f084fd8c2ba6596b348a"
+  ],
+  "sprites/pandaroo.png": [
+    "fa44005c0a26e1e5d54be85052772ca8c4a1911a26fd68c950d8d3aa11a33f43"
+  ],
+  "sprites/pandaroot-glitter.png": [
+    "90bc1b214d5024c4151e593c0f81a818f3f14bb2165ea31a0e094792c7caa0b2"
+  ],
+  "sprites/pandaroot.png": [
+    "91d54b57bbe5f245da09e7a7bcddb448c991ca439f9f3b8d0d73d569295b147f"
+  ],
+  "sprites/pandarrior-glitter.png": [
+    "263c6aae98d11a950498ff5a3ea8b4d6266491c4e247390e8bbdcf7b7727d6bf"
+  ],
+  "sprites/pandarrior.png": [
+    "c987554cfe772d38cb9c6a8918da862dc2e395fa588feed739fa1ccca7181073"
+  ],
+  "sprites/pearpair.png": [
+    "2282ffad8a2f4d44a85508d340fd494f233dc204ffb2781dbe7d999c8d93dea8"
+  ],
+  "sprites/phantifox-glitter.png": [
+    "268b44eceb1d543e6c8c03a4720547da3dfbc500e5616edbd7558707f0e32dfa"
+  ],
+  "sprites/phantifox.png": [
+    "30318e252085393b4d23e22e6f4a04f2faae78c8d6f7082072adf9f10bdebec6"
+  ],
+  "sprites/phantothief-glitter.png": [
+    "0f1f68d38695888c423a4b3b9432b1e76f4cc169d666045b145455a75fddbea3"
+  ],
+  "sprites/phantothief.png": [
+    "1cb01d5063e5872947027faba7212de40f695c3245ad7f98834afa806736ecd6"
+  ],
+  "sprites/phosflare-glitter.png": [
+    "e3734ab3a5f43dcad66a9dc023f3266b36fd8f821524c98482ad44baceee8e31"
+  ],
+  "sprites/phosflare.png": [
+    "c45f2d8aee0af965cc49e33a3e002399348aff68a6bcda12ec57312dc611a458"
+  ],
+  "sprites/poakie-glitter.png": [
+    "3bd94b7b68d3f076ed3416e2cc594bd3ca1ece3e592f1f1bace4ef0022ccbdf6"
+  ],
+  "sprites/poakie.png": [
+    "e95f3ccd08535c22ac48564742c4f5e26040aec41a0d5e0e5969beab5e56bba2"
+  ],
+  "sprites/polarpaw-glitter.png": [
+    "8cf70f0e7e1196035478095dad737f24d1b91d35f06485f1b28f3dc0d9794ff9"
+  ],
+  "sprites/polarpaw.png": [
+    "c3b81a3e09d927e92d96c5c07c936eff2d664906420d503fe0b6d463379f45e6"
+  ],
+  "sprites/ptooielama-glitter.png": [
+    "0cef5af13eacd38ff936b7d8302141d1c7a5740c0758ddd266ce6e7e28b9073e"
+  ],
+  "sprites/ptooielama.png": [
+    "8ed7de88058f22d11a71bbe8c809ed7fd602d22fff81360bd238a8249772c341"
+  ],
+  "sprites/puffbelly-glitter.png": [
+    "28d50472873ee702fe4afddb28e03d2cbd444956c5bcff7bd2583a1721c9aa37"
+  ],
+  "sprites/puffbelly.png": [
+    "84592b1e7353aca5e8a85beedc013e1d43c4202755c222f58882e2c6fc7e0013"
+  ],
+  "sprites/puncharoo-glitter.png": [
+    "4c3c642d3cf1c426e7b952806d6a34956693529c062d54b2f7c729d1a7bfe7d1"
+  ],
+  "sprites/puncharoo.png": [
+    "008b58a74a69260858a1b9e470cf82a4a799ce5172fd9900f571c39e25a9f13d"
+  ],
+  "sprites/punchimp-glitter.png": [
+    "70c3139e7179bf6763393d3b55044dbf386fde0f565f213973a23c0c143cae74"
+  ],
+  "sprites/punchimp.png": [
+    "89d1b4c561bd7470000a9a4171b8d9962f93fd81fd58f6dab524c0c2a7c041c1"
+  ],
+  "sprites/pyroclobster-glitter.png": [
+    "7ba4dc53385cfb5fc461bddffb638a36895bdd69afd7f04eed1d8198c958ca61"
+  ],
+  "sprites/pyroclobster.png": [
+    "b9f92123dfd8d99df169f3973df8fd0ffe7dec7a81df293f331847152a882d0e"
+  ],
+  "sprites/pyrodaemon-glitter.png": [
+    "c1bde3a33f1bd9b6424fee40493207224bab549686726f3ba8ace25c6ab1885a"
+  ],
+  "sprites/pyrodaemon.png": [
+    "c48568652d96cf1ec3e9436069e642ec0eaffdb4c35b408637531fc4ca284a06"
+  ],
+  "sprites/pyrohound-glitter.png": [
+    "7004ea112d8dbc89d19534f887762a447bdc6f2983745b1f84d71a4481464c0b"
+  ],
+  "sprites/pyrohound.png": [
+    "8aed34c9a516c60283b86aa81ad90a225a89ce90cf079f1e7882aa4de70c11e0"
+  ],
+  "sprites/pyromaki-glitter.png": [
+    "022968df20809bf7f3d352b43b127d22b2dfc9358c4c8ad9d295c2d5e377b362"
+  ],
+  "sprites/pyromaki.png": [
+    "6cb9c58e9e82b198d65916a890f56288cacfac5085d69efd648332ad94680f57"
+  ],
+  "sprites/pyroprawn-glitter.png": [
+    "b51c0da4edaf438fac83ddf629951717b2e91fb1647774699e61b2349a637c28"
+  ],
+  "sprites/pyroprawn.png": [
+    "8652590b85336f278dea13cc5565f2d5995068850311a945c8a012165eb123f6"
+  ],
+  "sprites/pyropup-glitter.png": [
+    "8854036bdaffc61f0554b8ab2fbb008d1fa158e06eeb10e7a57eb9bd48a6395c"
+  ],
+  "sprites/pyropup.png": [
+    "dd7bd51327699e45ee1adc49a8d27c3c631fe009945820d179f96d8ce05eabf1"
+  ],
+  "sprites/pyroviathan-glitter.png": [
+    "590c28f0b7a82937ddac524731c73fae4f2ae12f710bf29dcffc27036762d18e"
+  ],
+  "sprites/pyroviathan.png": [
+    "99d6f95b5579d21c5bbb5cbaa441544fa0c6c6448b4e85ea4f84d14d0417d0d0"
+  ],
+  "sprites/rattlecoil-glitter.png": [
+    "b16e076717667e3970ae8419458b1497cac249a3d47cac80937534711032f256"
+  ],
+  "sprites/rattlecoil.png": [
+    "3b10091e6de713d029d18550e114744639e93cb7f622e63bd3ec420d4483aaba"
+  ],
+  "sprites/ringtail-glitter.png": [
+    "28ae38d078f41079562a4d826b1be0e13d3ebcce94176669e038905677215c61"
+  ],
+  "sprites/ringtail.png": [
+    "ef492f359d4c1944f7ab0b22ed83884514120072df297b406ca27fc3142412ff"
+  ],
+  "sprites/ripplewing-glitter.png": [
+    "539f13cb0b57e5aa76d6a060482386c59b7619736ba742572b5f6f29b2f895ad"
+  ],
+  "sprites/ripplewing.png": [
+    "7b965e3b67512768b88769a6299874fe37694465e17ca2bb24f30e51a9b28f99"
+  ],
+  "sprites/rizzler-glitter.png": [
+    "81d23d9f4294b33f4e1a10bb83f3dc5ec314e47b25c4e0b677a01ede0342cc0e"
+  ],
+  "sprites/rizzler.png": [
+    "92d5a8c41b2fddc00523c9c04db604222150e3af59464a65e66d4358a8f13b23"
+  ],
+  "sprites/rockfu-glitter.png": [
+    "41ac7087bbd5ea2bf53503799f95808e698e471793f1fc816051eb532749a05c"
+  ],
+  "sprites/rockfu.png": [
+    "257eb3a3c04d6f2f0d6a78bdc60f0b0047f20e963066ee4ff88525a4979b0d15"
+  ],
+  "sprites/rockhog.png": [
+    "1df39ade1c0a6c577fefa34a31595f0a93259820538667e8c463db1d9d28a588"
+  ],
+  "sprites/rockong-glitter.png": [
+    "6551719773257a33637ca8554001349bc2fb4c60010365c8d2a5aca9f9d9eb73"
+  ],
+  "sprites/rockong.png": [
+    "235683c9c2cac45b1a3d5eeeae923d9f3808aed6ab192145d6bc21875510a0fb"
+  ],
+  "sprites/rockshell-glitter.png": [
+    "e5a654fdfb49456e665e570bb6b8bf91f868b332321fc9322b085b0fa0f0ccda"
+  ],
+  "sprites/rockshell.png": [
+    "b5fe3a320cdcd0f86afee409bb1bd2bf42917c23efee3aea5ee93eff3d0e5fe7"
+  ],
+  "sprites/rockwu-glitter.png": [
+    "ba9c5f41bb04a45fae61ad0e967c74398ef19aaaa2e75de4fa71302d00f53822"
+  ],
+  "sprites/rockwu.png": [
+    "4ce547ef012e0255a48cda21b023760126c083fa17a09501507371001ecb0dea"
+  ],
+  "sprites/rockzilla-glitter.png": [
+    "af1f7948d255af4204b1fac3410387c6a14b665436c2ef82c65c4767119c3754"
+  ],
+  "sprites/rockzilla.png": [
+    "cea534029e1fd5c40634f3f24fef245ad2bca4865cd865ac857db755630a05ee"
+  ],
+  "sprites/rubblet-glitter.png": [
+    "d79887ae31361563345ae598b2a82dc11cd793ebabe0539b16af129da0b92406"
+  ],
+  "sprites/rubblet.png": [
+    "315b315e01eba35be972a7ba87ab7ece68e8429fd7e954889344d0209219dc06"
+  ],
+  "sprites/saberheart-glitter.png": [
+    "0cebdc4dc05dd8d462e32044c22406cf6d5df3d2ac9da85999d5e83b2837b23b"
+  ],
+  "sprites/saberheart.png": [
+    "c84028ee51314ed4bb87e78841851f3c7d987c5b7f2a3f660733bc11066502df"
+  ],
+  "sprites/sackling-glitter.png": [
+    "1f13f4be050724fa9be583e530330e955f266300fa1a021b72a94bdba8f39194"
+  ],
+  "sprites/sackling.png": [
+    "62344e7843657069ea735080c2b5671dd918960036c7f69f5ecb6d901c08d7e7"
+  ],
+  "sprites/scorchwing.png": [
+    "ebac733273cfa0c167bbfac3ebf47b33c10159d7bcd180c8187f3538b01de4f5"
+  ],
+  "sprites/sealing-glitter.png": [
+    "f3211636ad3b63aa06953a10027cad79b43b7531ad5c490535a632c0a132ee34"
+  ],
+  "sprites/sealing.png": [
+    "e2f65502ed8c8c1fc8fc3d78ecd4e69846a27b91bd75364c9785905bb32d3401"
+  ],
+  "sprites/sealoon-glitter.png": [
+    "77a2365a44bebfd09eb8facd2deb83da93e5d03907829e3f258e88027a8ca95a"
+  ],
+  "sprites/sealoon.png": [
+    "87b2c154f6897fb9c1677982ca22362d3973795e56f24a4457112c223de9aa9b"
+  ],
+  "sprites/sealord-glitter.png": [
+    "62ee16bc9d3b91c9fa108f8a2c6269d6bf1c2d235bcae980212d019cfb9db408"
+  ],
+  "sprites/sealord.png": [
+    "ac064d1bc91a0e19ef8748c41624bba346bb897d48ae7ae9b15fa2a32d139dcc"
+  ],
+  "sprites/searhog-glitter.png": [
+    "3d2381c8871bc3a1b51ac2a406a268580eaee667eabc3c93a329a9402a4a9c5a"
+  ],
+  "sprites/searhog.png": [
+    "904d5f4c3efad2bc225d20817b22d4078d5a47da8daba658584fe4ea7a8a6c4d"
+  ],
+  "sprites/seaswirl-glitter.png": [
+    "5a2344e1e700a0ce189275ab6db62d3dcfc7afe3b9ccb133ce7f33bc6290739a"
+  ],
+  "sprites/seaswirl.png": [
+    "632dc3b24c1bba34919836c092e1e1c7cca4b559ccd26569c2336a398fb0e3f0"
+  ],
+  "sprites/serrabloom-glitter.png": [
+    "f7aaff83ee81e6c264a43bfc1e8b9eb34e698effafb30fb7c4a76013dcb20aeb"
+  ],
+  "sprites/serrabloom.png": [
+    "19c17008b1f3013389b03c406e0b60c607f27aab056416133aa2788e6724e502"
+  ],
+  "sprites/shardsnail-glitter.png": [
+    "ac3e1eb058268c34aee1ec8cae23bf3959b4d971c7b6b57acee155aca6f14a4e"
+  ],
+  "sprites/shardsnail.png": [
+    "f93e23cbcdd51ebba0edaa73491ff65989b6445969d7c44233ebc0a18f30e080"
+  ],
+  "sprites/shellshy.png": [
+    "f41acf550cf9b4224a526d3eb6621d0f1dda05c6d79f4fb3f817810994649954"
+  ],
+  "sprites/shrimpyro-glitter.png": [
+    "06734d82127774ee96d1fb5fa8e52a66a62038a6b272dbf64d743a74382a0693"
+  ],
+  "sprites/shrimpyro.png": [
+    "8353d62d041d4bf2eaf13178d87325889bf2beaedb00badccbd71a984973d126"
+  ],
+  "sprites/silversear-glitter.png": [
+    "856f8e81150165ab5daa2221619a6101f645d5398ee25f0342819d9cfe39be82"
+  ],
+  "sprites/silversear.png": [
+    "a0e2b87f4b9a68fe44e14e348bc59d4e1553e0ae11b8437488996144030d4a82"
+  ],
+  "sprites/sizzribb-glitter.png": [
+    "fe3cfb7089da7ad41e23148e608080d79e0ae7899cfa27f86ab5f9a2c7dcae76"
+  ],
+  "sprites/sizzribb.png": [
+    "342b0a236c1c7784b909dca5742b4ec5c1f780cf710f223b17db62b164757bde"
+  ],
+  "sprites/skinklet-glitter.png": [
+    "767492dca82fc4e02b01819259b38e33888af0558cf201062bdd660449c62aa3"
+  ],
+  "sprites/skinklet.png": [
+    "ba70bc01a0e1a394a570cecb421a0597f93a6de6d99540add3fdb9164c543fbc"
+  ],
+  "sprites/skinkoon-glitter.png": [
+    "f37eabe731f0c635d1c9c915554b56c2e5a5b30f9609cf19da410231f2e83978"
+  ],
+  "sprites/skinkoon.png": [
+    "95695fd1ad3855b797673efe022a30168cb9a8bd7fce9a566b870a947427af08"
+  ],
+  "sprites/slobberlama-glitter.png": [
+    "be22807bc4011bb7b83a1df43981b9329ab1c6a6c5ed156bc93dc18e5f3bf8a3"
+  ],
+  "sprites/slobberlama.png": [
+    "8a02d74f901af0c66019b8e6e1414fa4ad243667ed89b87403c9ad72a116fde2"
+  ],
+  "sprites/snapshade-glitter.png": [
+    "1a4b8e2b07f329aed134f9967bd719c82268f89971db08c939427d5f186b7a82"
+  ],
+  "sprites/snapshade.png": [
+    "37737734d6dedf21f2cc92a38f9768a8f611ace48a74eb3d43423ada80b3ada7"
+  ],
+  "sprites/snoozebo.png": [
+    "72ffcd9fd7c9f9bdc14933988c528f5ffd5e925457c50e2e5a6eaf64a9a55aa0"
+  ],
+  "sprites/snowcub-glitter.png": [
+    "7499097c4f1dcf1985b65984853551e92bd82efaa48b5423c3517397aa78f61b"
+  ],
+  "sprites/snowcub.png": [
+    "63f850d79d95774f0568f1c642ebc4f0efc2bbb93133830d589a0711f9ee84fe"
+  ],
+  "sprites/solaflora-glitter.png": [
+    "c91c0626dc11b51ae6c847e6c134ebb1bcf7243e75a4c8d2bdd90fe4522505ff"
+  ],
+  "sprites/solaflora.png": [
+    "f84d99540ddddb4d54b6dc2a256a7912af3769c1d8049fb66448f45e5b18e5c2"
+  ],
+  "sprites/solpear.png": [
+    "c20863dc70539fd06cc1e3da081e543ca126a9f4dcf9ff5c9af83ded5058e015"
+  ],
+  "sprites/somnrayna-glitter.png": [
+    "2bc4cae7eca5aea1336de11ecd52882cb095859b0845b3041a68337dd51e97d2"
+  ],
+  "sprites/somnrayna.png": [
+    "01e88426a84072e8650e2341bb6b2b20846f71ca7265c320c4105322c942ec0b"
+  ],
+  "sprites/sonarbat-glitter.png": [
+    "ff95b3cc301873c1a8aa768787e97b4358d6b70b2f0c2820e5594e9967b06273"
+  ],
+  "sprites/sonarbat.png": [
+    "f838bcaf3ce874d2e0081aa93921e9cb3b30e692a62f6c70048eb1d004597fff"
+  ],
+  "sprites/souphog-glitter.png": [
+    "2846a9cc37f603e577b812f31c158577c9d50f0b86dc6b1b475e75ec43b4b346"
+  ],
+  "sprites/souphog.png": [
+    "393dd6da07e1977512bbfef4a607e11bb3abba9b93fc455d9032f2af7d7c27c7"
+  ],
+  "sprites/souverelle-glitter.png": [
+    "18dd47d34106fc18ac54cc483e6fe6a40335f8a7694dbe80c1ac45b69f82c717"
+  ],
+  "sprites/souverelle.png": [
+    "066017442a57e1580899803e1672b5a647a40d5fc978bce0c464587b2baf344f"
+  ],
+  "sprites/sparkdoe-glitter.png": [
+    "bbe8ce3614bd835ebbcc6bf9798dd7894f9bd3c6c7f87c7de225577e7b7918fc"
+  ],
+  "sprites/sparkdoe.png": [
+    "02b98f434431b56755ecbaedfed7581241efb178d197fc2cef4b778528cd2d49"
+  ],
+  "sprites/sparkeet-glitter.png": [
+    "45bca1829ebfbcccd9c88a4e274c630ac1ebc330c8041235b4a35380ecf72e05"
+  ],
+  "sprites/sparkeet.png": [
+    "dfda4f98fca6b1d8452154d739a1a3e63405532b0133c8041f6824a18a646ede"
+  ],
+  "sprites/sparkit-glitter.png": [
+    "b4ee26db4855546d3fc5898c691b19252a275717fec1cbedc38ff242ddb6cd83"
+  ],
+  "sprites/sparkit.png": [
+    "54fd3046798eaf45bf6b963407d87a98540279479070d02d7f2e302c02768903"
+  ],
+  "sprites/sparkrow.png": [
+    "4d63631c42e49627f8b5afe876f223ce079fb1730bd7e3456b004cfda005dd87"
+  ],
+  "sprites/stalkerix-glitter.png": [
+    "d2c4350740ec59460241246dad64ee554acab86fbca02e913b15111c645874e9"
+  ],
+  "sprites/stalkerix.png": [
+    "ec393734e0aed536c31340427440965c6330011b62aaf55068eb2a7317c9f976"
+  ],
+  "sprites/stoodbeak-glitter.png": [
+    "0cf7a61941ea73912a26a8c73b39080e4406c852984aca7b1f103832e2108a34"
+  ],
+  "sprites/stoodbeak.png": [
+    "b2a6ce9b3032da6fe6de94733128a258dd850531acd367cef3d9307c4270ce68"
+  ],
+  "sprites/stormlion-glitter.png": [
+    "b035b0e5ca2fa7d5596a0d9c47a63884a3df615c69c90275855f7972abd8ec3e"
+  ],
+  "sprites/stormlion.png": [
+    "fd43e309b8e9dbff184e18cf8b29ac936927360165a2432fb41c4c16aafa5fde"
+  ],
+  "sprites/sulfunk-glitter.png": [
+    "8f3bf5d195beb926f8b74ee46515f788e33247cc6025e618670b25f272b2a56d"
+  ],
+  "sprites/sulfunk.png": [
+    "1c3486ed92d1c7db711411734e636d7a29106bb6ad1947ab59b6910571fb6bbe"
+  ],
+  "sprites/sunfleur-glitter.png": [
+    "982adac8318128c1c2f91f3d700ebf49979789d1aba3e21b97f101fdceee4714"
+  ],
+  "sprites/sunfleur.png": [
+    "62c30ac159278384cebd663dfc8e3916b3c95e84b8964cb04625b4f53a3e76cc"
+  ],
+  "sprites/surgehoof-glitter.png": [
+    "f5fc4155ecea61790fd3e4c1ad53c706ed7246797fa7ce2a718febc2d9ef2cd7"
+  ],
+  "sprites/surgehoof.png": [
+    "672ec016f97e13b5911d355dcaed6dda70b2f90f2a094804334af3962666ccde"
+  ],
+  "sprites/swaystroll-glitter.png": [
+    "8c0f6a47e2e1d750e5c28d598a02c965b47bf6702dbdd2bcf5b3cc1dcd2151a4"
+  ],
+  "sprites/swaystroll.png": [
+    "bab38bb88fc338091c50b2dd5e1ad9583f9c8541de5984fedf52c53c8d54f02d"
+  ],
+  "sprites/synthhog-glitter.png": [
+    "96a7fba6ed3403083fa21b337c9284f53031036438ec9d00b17167fb2365cb44"
+  ],
+  "sprites/synthhog.png": [
+    "2985713c62781501fa178ff09045d348914a4341484b1cc099a8e2476b01bf62"
+  ],
+  "sprites/taiglow-glitter.png": [
+    "36de4550f4b2b4f31df7aa0627afa71cf986d5bc82b773c4caed2efe616c0e79"
+  ],
+  "sprites/taiglow.png": [
+    "40c687ae3e4b35c8f6722592e29a0f96007d5280fb9f29a61be364c999ca0d61"
+  ],
+  "sprites/taptail-glitter.png": [
+    "1b4c20829ec22bd528aab2893163f55bb09f1543d22943b740f871bca01d2ec8"
+  ],
+  "sprites/taptail.png": [
+    "6e61ae329d678ffdc004e816d0472945530359b9ef53653cd81c6d62f34122f5"
+  ],
+  "sprites/technocan-glitter.png": [
+    "8c4986a65776b947ed8ea6ade7a87d5216c1cf355d77f5c2023d2b82fa081f95"
+  ],
+  "sprites/technocan.png": [
+    "9fc274ab657023876d3d8dd043af7ede2008374fcf90c1fd641f5709a56f723e"
+  ],
+  "sprites/terracrawler-glitter.png": [
+    "8e9181ff71711a005556c7946c09e86c1eb4ed9f766397f5f9d01e74bb3a5859"
+  ],
+  "sprites/terracrawler.png": [
+    "ffd3863131611d18f10b9f89c22cc3dfab2b9ef154611dab92772be00d690cbb"
+  ],
+  "sprites/terraton-glitter.png": [
+    "c3e7a61610cb86e64eb6e953158097efd65a7f678c957d58d4afbb09f129c53d"
+  ],
+  "sprites/terraton.png": [
+    "d980b9ddbcd8080672743b8608dd71cdf84ae8c6a67a514c00849d9a2aa290ae"
+  ],
+  "sprites/thornwisp-glitter.png": [
+    "4a3fb59586b543c6ad687b9857947a3b92bb203b40e9e5e600092f050358bf27"
+  ],
+  "sprites/thornwisp.png": [
+    "fd488d427c0e6895e566cdacb809a09d07d46121e28951fa8dec81cca178cbf5"
+  ],
+  "sprites/thunderpaw.png": [
+    "46f3afc7c1fd3b675bc73c9ddb195755627bd8d2000a38ecb6cafe150af3d889"
+  ],
+  "sprites/tideon-glitter.png": [
+    "c515dc729640b81ac87b308f227f6f781c353a9eb7d254949443c8cd1fd5169d"
+  ],
+  "sprites/tideon.png": [
+    "374feed89842c2d96a2554cd736ac700882652e5806cad3188ca2570fe6f018f"
+  ],
+  "sprites/tikowl-glitter.png": [
+    "2f744914ec5b6b092e325fc3049579670e99952448c8862894c5adcedafbd993"
+  ],
+  "sprites/tikowl.png": [
+    "1c538902b20d14c6724bd5cc29077ca9f3dbe67030ce4c68db9e183c6f99d3d5"
+  ],
+  "sprites/tindercub-glitter.png": [
+    "781b23becfdbefb228139facf5fd0c2f9253ce76062f05dc1b5045b1642727c0"
+  ],
+  "sprites/tindercub.png": [
+    "022258e872563f5aecd7b7f19f2bdd7a6fb01573e542d8041febfd816f54b133"
+  ],
+  "sprites/toucanzam-glitter.png": [
+    "8c1f1697dc125a9f67f9a3d613a9ee6140a425b630fd6e6ef8a653bce32e2b4d"
+  ],
+  "sprites/toucanzam.png": [
+    "9af4cd06f2dbfccc3137b330710654770aae92901c0430a9a23b51bede681ea7"
+  ],
+  "sprites/trippet-glitter.png": [
+    "338446a0a99a5f82c2d271604dc31e568a8435c86ea2c8373872c5dd5539b1ef"
+  ],
+  "sprites/trippet.png": [
+    "f714b4f20d33c10111afef24ebb29ec2e94ac5739f39248200829bc68d638a29"
+  ],
+  "sprites/turtuff-glitter.png": [
+    "5f4882ae55b05e4cb2494f9847f5545312e1c0b7e3046d4c2f315c912ab17fba"
+  ],
+  "sprites/turtuff.png": [
+    "3c63ebaced535c2eee146f8cc58c82240d3061e7041577f41575ee24bdf6f7d4"
+  ],
+  "sprites/umbraveil-glitter.png": [
+    "90289ddaa1578e4782f3e01ecf9be42b110e9d544f82215d96a646365742a063"
+  ],
+  "sprites/umbraveil.png": [
+    "12668b48eb09b68f963e907f2800cb3c442eaef21f3f32c8f48a95797fa30a26"
+  ],
+  "sprites/voltazar-glitter.png": [
+    "e690d2ad2380f04826fa3811122b6aeca4de82637c0423034821004d5ffb7c84"
+  ],
+  "sprites/voltazar.png": [
+    "80c5c6ea0e077b60a9484653cb159d5437fd67597d653c42d595f9990ab5ea96"
+  ],
+  "sprites/voltfawn-glitter.png": [
+    "4135751af70d25672f29cd9602c610bc50b2bdd994a8c5bac91f8df6341f286e"
+  ],
+  "sprites/voltfawn.png": [
+    "48d394c1bd123f562ff480c338f319ba1304de460a5e439f1f5defd9a04ccdbf"
+  ],
+  "sprites/voltkit-glitter.png": [
+    "a9471d49cf500743b396cb9d42de7738d891e43ea20a8c1600be23def836eb3c"
+  ],
+  "sprites/voltkit.png": [
+    "e848d94796297105502b3d29348b8ec2ada6455eb1daca8f509f8872990246a8"
+  ],
+  "sprites/voltling-glitter.png": [
+    "79f0a8f3ec15bc9f520d38e1d5d9dde72e009ead2d93c405256d960a2dce722a"
+  ],
+  "sprites/voltling.png": [
+    "8e6054ffb3905475b7f1e4bc9133e958e14c074d0f6e42babd12cf971fa143e2"
+  ],
+  "sprites/voltmare-glitter.png": [
+    "f9d9de6ebfdab5ce5e94da84331d8d8e0c7573ced0a3928fb354870564659609"
+  ],
+  "sprites/voltmare.png": [
+    "aa9ce5950ed27032c449a329c88147d8514cc8ed5ff069da57a1c72566dbedff"
+  ],
+  "sprites/voltreaver-glitter.png": [
+    "53ada740b6baefcb73885ccaa6fcf71e5fd6fc298a3532230ef179130e76ca8a"
+  ],
+  "sprites/voltreaver.png": [
+    "dfcd73d8faa20181b6eb6adfe3bba9241dd8ed50c3c5eec4a31fe13673bf158e"
+  ],
+  "sprites/voltverine-glitter.png": [
+    "d76e517b9ef1b94650ffa3150c9223153437c6499f925a04edaf44a266f663f8"
+  ],
+  "sprites/voltverine.png": [
+    "cdf5da026a3943e00000b0a09df582ffba25a483415c31ed19ff3dd3d8b0fcdd"
+  ],
+  "sprites/waddledo-glitter.png": [
+    "4cf95750973a39124b87ca976068b33647986e393590d49bb37769450d7beaab"
+  ],
+  "sprites/waddledo.png": [
+    "4db8fc140a37d1d3b67bdc0f1b851d4e225f15f66fe89d4e2008fcb9a2ffdb8a"
+  ],
+  "sprites/watchroo-glitter.png": [
+    "8ffa192e6dca96495748201554e46a0ab9a230a1b77e0bc5bd7ac3cd0cbbf0f7"
+  ],
+  "sprites/watchroo.png": [
+    "7264ef434973e0afe33c052332be55d8ee394386fa6a12ea35be4f396e154e19"
+  ],
+  "sprites/waveflutter-glitter.png": [
+    "9d9df000503d051c40cfebe4b8d380c462b7ef137c25405709e0af1aa20a51f3"
+  ],
+  "sprites/waveflutter.png": [
+    "e3ed884aff5917302335986f853ef56329934e0211fa562964c6d49ef2234105"
+  ],
+  "sprites/weaverfang-glitter.png": [
+    "93770dac34fb6c686a6aa712a9f1f7a40d35240c228eb11feb67c6c177522103"
+  ],
+  "sprites/weaverfang.png": [
+    "628ea915a57395c6e8b4142a8dbe141f1827aebbf166750ac2ec1ee6b681b24e"
+  ],
+  "sprites/wheekroller-glitter.png": [
+    "547b4fc78bc797db8963e86e9b794f96aeb041c46220f05023c15535beadce68"
+  ],
+  "sprites/wheekroller.png": [
+    "e65be4f59f4e75c40460abb6e1402d5f53bd64afef6fef7eea56cd8165363abb"
+  ],
+  "sprites/wobbler.png": [
+    "d577a341e0915c2c562cc8e52d7ee8e14a135e10156ba59f6434bf9bc3477a79"
+  ],
+  "sprites/yawnelly-glitter.png": [
+    "1122d5e9fac89a977a262ded7e721274bef9d35ce0ef3f99621eda9aa2caa75e"
+  ],
+  "sprites/yawnelly.png": [
+    "86c5cd7ba9d66e8df0bf5f61576a84c8d09f18778e24b23da6bb1e92bb8936e6"
+  ],
+  "sprites/zapantler-glitter.png": [
+    "2baded7e9f68b0881e7eba7f86089715a7ff0a398a6a27d98e6a7463139a789f"
+  ],
+  "sprites/zapantler.png": [
+    "a500979dc08448fb612f92f794c85d46c749422b7382d9b9b1be034295c55a91"
+  ],
+  "sprites/zaplet-glitter.png": [
+    "92b759d3b6eb7254d43bfc252f55115806e7d14b28d24c345c6cc45468aee2c5"
+  ],
+  "sprites/zaplet.png": [
+    "62b1c74b0b88f2c7bee68b9138c2f3fee817b1cc5db011654eda3fa3bd5d8998"
+  ],
+  "sprites/zapooch.png": [
+    "27ae4819a4ce74e4512a277f1c55ee740d4b7ed5765c2fda5a20d750e99319b6"
+  ],
+  "sprites/zappur-glitter.png": [
+    "09375a959d8c90bc2dabd81e8d1660545a3ebd985fadbaf14b51d50e5913cca6"
+  ],
+  "sprites/zappur.png": [
+    "c8a79c8c1882b40c86acbe794072376735320b72614fd2bdd9b0e5964d7a4f93"
+  ],
+  "sprites/zapuni-glitter.png": [
+    "94c91870c129f897703b180f12c5713cf5b6351e2582fe11d65aff7d10ecf65c"
+  ],
+  "sprites/zapuni.png": [
+    "e7084916a24f00ca78381c380d61658ea4b78f8484a9d0b33672a489ebb1f1fb"
+  ],
+  "sprites/zapup.png": [
+    "a42cb5c98c1ea19a080ffefa655511c0b52e819f929f9c87b0ebaaf8cd824f0e"
+  ],
+  "sprites/zenscarab-glitter.png": [
+    "3fcc32dd4030517a1cfdf0866ad35f14b6f4a5dec24d53ebd62b6c15b335a11f"
+  ],
+  "sprites/zenscarab.png": [
+    "774b498a2da2c5605e0181103fb923182045573245e637434ade64abfcf90bc0"
+  ],
+  "sprites/zorrock-glitter.png": [
+    "8a094b1d8358fab12c5f87c522155fbd66b2fd5f26117c995525719bc2c5fbb5"
+  ],
+  "sprites/zorrock.png": [
+    "34921b7c41d9684831cba955bda55ba95ad6e7c2fadfebc39d32bcb76cab09e9"
+  ],
+  "tatadex/10-10.html": [
+    "c2c24e739a67985418c7dde60c2f62dbbbc4f2f295f588a25fcca5bef87e51e8"
+  ],
+  "tatadex/10-20.html": [
+    "2c8d00e9b9dfdfc42657ccb42b02024d3695251eed0d55c4068d3997ff285cd1"
+  ],
+  "tatadex/10-30.html": [
+    "1700c4413b451ffbdf8649a83fec1449e8fb48d0e5b6f54c5485c2cb81dab679"
+  ],
+  "tatadex/10-40.html": [
+    "a0766ff95038fffede1f77adbf80769ccb6212760c8e926c34aa506b4703efea"
+  ],
+  "tatadex/10-50.html": [
+    "f6685c1e39486b225af5050671b3d24b6220199afa0f2bd353312541ab264613"
+  ],
+  "tatadex/10-60.html": [
+    "f3ba3bea76cc7b2eb8aaeb11cdcd34f5b73b59a3bcf2cb755880ab29ff423ec0"
+  ],
+  "tatadex/10-70.html": [
+    "3860da4dd77f81bf6f680bd45075cd6fb88405c11948682bc37b00c57c94f66f"
+  ],
+  "tatadex/10-80.html": [
+    "0d5fd307c2ce3a0ceebea8b58a05d3ce516e1e527c6f0a61ff5cb4865c9d61b4"
+  ],
+  "tatadex/11-10.html": [
+    "eab7d754047d09a27995c737cf9c7506a08fd47eb257c52273d86e6cd17a093b"
+  ],
+  "tatadex/11-20.html": [
+    "84b24925dbe41ed80dac13ea3d8615bebea8828f9b6c722bbde8f2cfbe4553b1"
+  ],
+  "tatadex/11-30.html": [
+    "272c69e4da0c833085bc47d17b82714daee289b280af0bf12d40dd26b55d2f2e"
+  ],
+  "tatadex/11-40.html": [
+    "7635ac0d7f475d79387b4b3089f81e47c1b494124b924210f1437f57881cac71"
+  ],
+  "tatadex/11-50.html": [
+    "6ef4efd22b8316333cf616ec6f91da6ce630bee3efecd0665ad4026c909bac16"
+  ],
+  "tatadex/11-60.html": [
+    "eeea0d67468db516128c3c2d18a32e34d2f43c364e29bcc82a82eef987d02edc"
+  ],
+  "tatadex/11-70.html": [
+    "e7f472a55639456becfdc5c90288d5885c9582a9e8cfdb0179f3570ca1d52401"
+  ],
+  "tatadex/11-80.html": [
+    "6bc295ecbd49558942cc90ce406e4630aa441e042666720e077ef1d2bb35ad7e"
+  ],
+  "tatadex/12-10.html": [
+    "099ce862d3927ef7facba435c21d8fced98c1567d5a0433b6bcc6a5703c9eac4"
+  ],
+  "tatadex/12-20.html": [
+    "7050ce01dde71e143d2b5bd37bcecafcfd9a48c7e1c61605e13e98f13c8c1013"
+  ],
+  "tatadex/12-30.html": [
+    "21f2bd07dc314546b96d72dbf59cb896b1c4a6fd85d17ca9c0ada10930306bd1"
+  ],
+  "tatadex/12-40.html": [
+    "bf5eac1f31cb2945abfe6f8e34e2511c991d42a9f41e907f032f2a9762a6d8cf"
+  ],
+  "tatadex/12-50.html": [
+    "1d6e6a5ce8bfae7d33f9c296cc2a0921473f46ea2bf4f5dbd91ee0b568c5c488"
+  ],
+  "tatadex/12-60.html": [
+    "e088794d489183ceb92a287b11a2da8a1e2e6bb312283cf3c1d286e77361af19"
+  ],
+  "tatadex/12-70.html": [
+    "a5309e67f6da3ac09a2e64fbcd84453f2a66cbc50f3c1878dde2727eec4a3cc7"
+  ],
+  "tatadex/12-80.html": [
+    "4fad9a731872f8628c87b205c27ec66755c1450608b9541603a97f49b233f81b"
+  ],
+  "tatadex/13-10.html": [
+    "80ec2995e72055fdcad8b4ba6da23cb6f3ff8dda56f0b3772dbf2b2895aba231"
+  ],
+  "tatadex/13-20.html": [
+    "05894601f0ca41470c62eb7adde5a3ec069be8ef878ff55023e936df48017bbc"
+  ],
+  "tatadex/13-30.html": [
+    "04ef55a45ff56be8a9c3404241a696f39bb62af9c2d0578def119a877ee21bc8"
+  ],
+  "tatadex/13-40.html": [
+    "c458dee22cc5f90fd5cdcc828dbc09ac5742e86f087644d973c0e38ccfd18f5f"
+  ],
+  "tatadex/13-50.html": [
+    "5da57e0824a7d89a8fa42782cb0aff90916429572bb5422d6107f1412a41da99"
+  ],
+  "tatadex/13-60.html": [
+    "ff25b0a5b6455734eb04cb230da95860d4e2081abca600e72fbed76e04a59d3e"
+  ],
+  "tatadex/13-70.html": [
+    "9779e9bbeb75d9d1cac90764112f3bbc801aa4a9ab13e060feddadc03827ff14"
+  ],
+  "tatadex/13-80.html": [
+    "6dcdceb699888b9b1639ea31e7e412ac83c32609b03469ddd50ee4efb594264d"
+  ],
+  "tatadex/14-10.html": [
+    "5b3a515cf47eca7d6fb46404d554cdc902e9939001f782c511a075e63faa2af5"
+  ],
+  "tatadex/14-20.html": [
+    "5126739bd72240167e59b047271a93241698bd076722eab594496c0f2ec4de28"
+  ],
+  "tatadex/14-30.html": [
+    "85ecdf744b9f9fab390afb684cce6825b246fada6c7b943d964d4523668cca8d"
+  ],
+  "tatadex/14-40.html": [
+    "f954406d385ca557571315e830654a5d19900c1cf02706f42666ce66de2499bc"
+  ],
+  "tatadex/14-50.html": [
+    "4059e3ef01d1eee142551a892211770ba4353b8fd16fb07210ad2dcb5982ead7"
+  ],
+  "tatadex/14-60.html": [
+    "2b22d908679ba7c21b85cc90187fe31c01d8cbd62042f614fab76ab2e89698f4"
+  ],
+  "tatadex/14-70.html": [
+    "d4fb4b8233e7ba3d2f9ef5c46881f1b95293de245fd3d563c12881ca6cb686df"
+  ],
+  "tatadex/14-80.html": [
+    "38f0e016c868d90f51b7105bf37a8605ffe2848d2c550349cdf9fab32e17ac88"
+  ],
+  "tatadex/15-10.html": [
+    "728ecec56bac0229085a45b845926e123fe0ff1857ecd1e2d34188b229d7c5fa"
+  ],
+  "tatadex/15-20.html": [
+    "042f23f1a6ba700459de5ce0898c5a275bd2c74aa3255e1957ab8d17889492c0"
+  ],
+  "tatadex/15-30.html": [
+    "bea9130eb2f642c01cb1dc129c3e28ab0563566e7fc5f2f1d636676928e8bb96"
+  ],
+  "tatadex/15-40.html": [
+    "f09bb9067e880f39a82656303abb96eab0511f3f6288bb1b373ef8c45c65ea6b"
+  ],
+  "tatadex/15-50.html": [
+    "a7e292d394eb478220ecbcb6be25bc3b8928c83ec7cb5a70877d9eff656fde62"
+  ],
+  "tatadex/15-60.html": [
+    "059c56d8a3cada68e04a628f41512ae89ef9981b7f4fc543ae839fdc491ef319"
+  ],
+  "tatadex/15-70.html": [
+    "4428c59fd9fc1be63c5059bfa5d2cc1e822d222eff37dea5911ea294c75e9244"
+  ],
+  "tatadex/15-80.html": [
+    "12655d6b9d65ed929c110de71d751b7acda43b6c29b8a4b456bfeb3fb4ad8f9e"
+  ],
+  "tatadex/16-10.html": [
+    "7b9453fbc78e68415a0b0f43b46245d8ac2314d6473f25e6913bed77e054ec5f"
+  ],
+  "tatadex/16-20.html": [
+    "8a11ca272a9fd5b7cfeab5efcf1caa43637f31697410602535b89eeb86575909"
+  ],
+  "tatadex/16-30.html": [
+    "d30ab31115887e79aadaf13af52049d74754fbad6a700a0b55349095dad03d24"
+  ],
+  "tatadex/16-40.html": [
+    "0397055c871000a65a649d4d29f87274bee326c0628b9b3b3b5ccd0fcb58bd50"
+  ],
+  "tatadex/16-50.html": [
+    "092c6c083acafc0a4a33ff88a752bf09e1145248afae4c132a1485510a43cb2f"
+  ],
+  "tatadex/16-60.html": [
+    "d9a1c6f057ea686ff3f0667d36db514879381df7f33111de6508053520c2f27c"
+  ],
+  "tatadex/16-70.html": [
+    "bf1450f8e0973da6e790c168f8aa5044343987f413e6cd1b115dd79882ec5275"
+  ],
+  "tatadex/16-80.html": [
+    "54560834b050a01417fd9f0b5acbe53872a5dd10d55c0af1b95f10c0fa6d9d40"
+  ],
+  "tatadex/17-10.html": [
+    "eab08e5e2e30cc261862f13ee664d31382ecabb5e7eef13830cf55409086d764"
+  ],
+  "tatadex/17-20.html": [
+    "19d99558554c26a0eadf05318caf8c0bd98243c50c68cb7e251e0c7a732ba439"
+  ],
+  "tatadex/17-30.html": [
+    "0e895547e9a27eb29e078d8df1a15dc49ef3195551064ff55879cc5525e62b2a"
+  ],
+  "tatadex/17-40.html": [
+    "d07ee95e06291b00149745300a467c54e04e5ebdb33fcb70cb59cafe92bef779"
+  ],
+  "tatadex/17-50.html": [
+    "41a7272fac20b98c876145b5903c095aeb048f6bde0273edf1de8439880656ab"
+  ],
+  "tatadex/17-60.html": [
+    "199599f5dcae0f8b414167aacdc470d72fc0493c72a487629e5d2c320d203ea9"
+  ],
+  "tatadex/17-70.html": [
+    "c71a40d264c12974e08c26c121b630c287670655abdc20ff549ecaf7f3736bfc"
+  ],
+  "tatadex/17-80.html": [
+    "9b856d3483dde8d69bf1da9a38911aedf58684479e8fd79057eecb898c02da2f"
+  ],
+  "tatadex/18-20.html": [
+    "d2fb661e48549c0bb8733492aae696f03b531ca7b8eaa52c4a00181b2cce65c3"
+  ],
+  "tatadex/18-30.html": [
+    "de08e72662db6dbd6af3177ee199c5e5e24bdb6730cb3dd3b1a80d545bfa3e14"
+  ],
+  "tatadex/18-50.html": [
+    "d54326f1fe3bf6bf568c46d5456803b4d9b8e98fd25a20236bdabb25efb5bc77"
+  ],
+  "tatadex/18-60.html": [
+    "31e393c52316c2b01d24a53633ceac0eac87a2939cc2e41d935327788222cd58"
+  ],
+  "tatadex/18-70.html": [
+    "4dc2b6d50598604d6af359dc10de200c05d34e4cc4b2183b6685200c35204c40"
+  ],
+  "tatadex/18-80.html": [
+    "1b347875894adccd63bdcd40db888f6b99cd3d84cc36f7908bf27a6b494d51af"
+  ],
+  "tatadex/19-10.html": [
+    "b177d5b776184618ccbbe9098c1ec5f325addd70c1be8162d792a9ecc68489d2"
+  ],
+  "tatadex/19-20.html": [
+    "e935910eb38a5c400e894d31908f9e7deac69f902105048b87bf6a06f1a120c0"
+  ],
+  "tatadex/19-30.html": [
+    "29ca38dd944d6117677cc10ad8b2fb1d8e4eb0602dadde71022288925f5d689b"
+  ],
+  "tatadex/19-50.html": [
+    "5cd628333d86aae30be275a61808bd7ed852a76fb5e6eb46b79c893b5476e685"
+  ],
+  "tatadex/19-60.html": [
+    "a4d96c8fc0a6c1c7eab15703ea407a8081b9f23b66c48f687ccf0b684bcfa58a"
+  ],
+  "tatadex/19-70.html": [
+    "577d50675ad5327e4a0bb37a452d83c9afe3bf53a1ceb8f971ccf719f1ee7f11"
+  ],
+  "tatadex/19-80.html": [
+    "889f2e3eda15f96da632647ddd78ce0606084c309bbf7bb951d3cf7fe2d264ad"
+  ],
+  "tatadex/20-10.html": [
+    "9bdc349c7e138ca6d92eb581fa05dfb8dfee096b793574b260a2391189ac7694"
+  ],
+  "tatadex/20-20.html": [
+    "dbec6d1dd011927bedebf2ae2acf9e213c7e6b6c5f516a956e13fcf7d40cef1a"
+  ],
+  "tatadex/20-30.html": [
+    "d8fd3d7e633b13a9b3e0354dfe70be3bb5665a9c82c3d12e574153588256f312"
+  ],
+  "tatadex/20-40.html": [
+    "8f1927dddf39e8ed78875b03a1e75df645fd403e8dd221cf0e2186a6cd924724"
+  ],
+  "tatadex/20-50.html": [
+    "830e5d87026a917344aed527640b88cd308805dc3e932db3de5ab38dfea760ad"
+  ],
+  "tatadex/20-60.html": [
+    "2d62993719db329a5639d4a92dca52288a9fa6ecd5b3762ac58f78fdc7fc1d94"
+  ],
+  "tatadex/20-70.html": [
+    "5bf3ec506e98af46101100cda76964c33c95f08ab79c57a8a704f929e0bfa16f"
+  ],
+  "tatadex/20-80.html": [
+    "8de7fa87be0e7545adebb2607e6079fc6265502f85366a6cd25884e2b46e762c"
+  ],
+  "tatadex/21-20.html": [
+    "1638becd944f6e3c779f7d87163f38af730e6098aae81b8221fd6e995873f9b0"
+  ],
+  "tatadex/21-30.html": [
+    "715e057c4698d0ac79be6ffd99edd7f038f04619da59456f40b4f34ab4be07d7"
+  ],
+  "tatadex/21-40.html": [
+    "793b0835f54ac17b0301d2445a8168165b5942fad2c60202578054589ed3e846"
+  ],
+  "tatadex/21-50.html": [
+    "1e6f50297376564b31ab8bad5c8c9c780523d9296c3276ac866165262eda30ac"
+  ],
+  "tatadex/21-80.html": [
+    "246264523945de72b175b9487389b72d78d3e7ff226bfb02411f2fc933855b20"
+  ],
+  "tatadex/22-10.html": [
+    "e0b9ed57f76e5dd255843e7468d272954c251234da5dbc55c6471fa8bb7e44a8"
+  ],
+  "tatadex/22-20.html": [
+    "9d03ce370a7b8a98669e043e4a405f05da53b7c1b9fb0040e8362d9ddf7a538e"
+  ],
+  "tatadex/22-30.html": [
+    "fb56cfa78cf94b1cf06f7551470f35fe70d07070df9caf6b8a2d95fc860f1dd9"
+  ],
+  "tatadex/22-60.html": [
+    "c731b08baf73934a3c8310412c343c0f0b32ea5d06f6ebc8daab9d5b5842da32"
+  ],
+  "tatadex/22-70.html": [
+    "6079434927905f8edd42e7e8329273c1e5ef4e93601535158c911ee4ab1e4ccc"
+  ],
+  "tatadex/23-10.html": [
+    "058663c29887a630e46e3e5c28037ab06f22d73cebc32fb762a50213e3c82639"
+  ],
+  "tatadex/23-20.html": [
+    "2f68f131a7e4bc6b1a503b72c514182933d5057e68e34e88d4ccc6e338cf2754"
+  ],
+  "tatadex/23-30.html": [
+    "f57e32b68b7033c1a88c205551c77be154932986bdb77dacaa7e6dacdebceec3"
+  ],
+  "tatadex/23-50.html": [
+    "f06500bdec1e795d2942ec18df383777bfeefc9228bf47f64676a1b317e4d7f7"
+  ],
+  "tatadex/23-60.html": [
+    "2bb8d139e9b63ed85159e4c4917586cd52899fdbabe992f83ed1986b9b8417d0"
+  ],
+  "tatadex/23-70.html": [
+    "a0f911364e1de8fe635d7cb1682eb395d3d3b8632d926c1183060bc809569d8f"
+  ],
+  "tatadex/23-80.html": [
+    "09b17b4333505166951497e0d316ce65069efdcb3c1bc00679a3eb427359f3db"
+  ],
+  "tatadex/24-10.html": [
+    "d43bf2390ae73118df728ef3a7c862b030fde6be6ed44116a66369affd96c69e"
+  ],
+  "tatadex/24-20.html": [
+    "af1aa6dfe6ad295d22eb07ce2c49bc3db109f28608521c7c52725783a25c8212"
+  ],
+  "tatadex/24-30.html": [
+    "009e47b904799a3c96d6ec5731fb056189a955bfbe555630588455d17bc9eaa7"
+  ],
+  "tatadex/24-40.html": [
+    "0bbfc065a792bacc7aeac91edd9a9ba4b8b2a3267f021df76899a7580ad2bdbc"
+  ],
+  "tatadex/24-50.html": [
+    "7f81eb72c64099557bfe8f97665f0b1f5e4dff60b8841547217df3a5dfdf12aa"
+  ],
+  "tatadex/24-60.html": [
+    "7641caf0d40142f1378ff813f190235a25a20fc28b4fec00880291705f133d17"
+  ],
+  "tatadex/24-70.html": [
+    "7402487f15e55f4542d45ebed2bfbcbc4390408f325dd7fedfbac4a36f933a23"
+  ],
+  "tatadex/24-80.html": [
+    "f0d247d506b2821519ff3addceac100d9bea602e3b359a3f4b5fb3ea9e40e8fc"
+  ],
+  "tatadex/25-20.html": [
+    "9a71ee3bc33873b471812c0cd8a624e93468b2f2ec6d3408ed579505ebe0b852"
+  ],
+  "tatadex/25-30.html": [
+    "ed4271769b006d26aaa91346ffcc8700adda14d23030ef856a4bbf4eea2d66bf"
+  ],
+  "tatadex/25-40.html": [
+    "8b278b9a4ec492c5cb5f4e1f39ebbb27356e05ed306d34178d56b38a9044db4a"
+  ],
+  "tatadex/25-50.html": [
+    "9312fd9469017844c60e9fa9796b17172a87ff596c025219c074e373d65e427b"
+  ],
+  "tatadex/25-60.html": [
+    "e43b1e0bf7b40c5129c14c90e47f7d09efdea4d662ff9eacaaeff7e18697928e"
+  ],
+  "tatadex/25-70.html": [
+    "df901e6a0b029e55fe0351991c54aff0248344bfc6b61ae90bb1aa843c73b610"
+  ],
+  "tatadex/25-80.html": [
+    "d2eeca3b480dfa508b8d9362bcdd2bbbae70b6c8fdc5ae1305cf9da76f58107f"
+  ],
+  "tatadex/26-10.html": [
+    "5a0d7ee41f0f3918b4d9aaeaa796dc6901cf07693a44481f201472602b43c6ae"
+  ],
+  "tatadex/26-20.html": [
+    "d9d4a124b3c51893043f73030ddacf6fcc736eb7e8764df7e4f783c31e32ef3b"
+  ],
+  "tatadex/26-30.html": [
+    "93c3d5542fec8dca9c561cd67294ca79c1dc590b86b2daa5f5ea23c9a6818e48"
+  ],
+  "tatadex/26-40.html": [
+    "73bf135202e82069ad35003723e317d44c12d6869c5f0512e391473e3839265a"
+  ],
+  "tatadex/26-50.html": [
+    "684a4d4730d134d8fe3f2e36ab32542ed8577df8ca164e1f62e14485a9a468c1"
+  ],
+  "tatadex/26-60.html": [
+    "f34e775a0e05778363c39bcf939143ac6ba1c243de37eb098f68666c892daaf5"
+  ],
+  "tatadex/26-70.html": [
+    "6863ec770879a1e959716a50815657fcb70a63cb3216fbc7c4afaab0b8a13e07"
+  ],
+  "tatadex/26-80.html": [
+    "c86ef295ea9f3571cad460382dbfb09d89c1f8d1591699535bdf308e5c980160"
+  ],
+  "tatadex/27-10.html": [
+    "0f7fbba78540b17202f7ba640099d8a3868e7b84b02503569027577c2fba9d21"
+  ],
+  "tatadex/27-20.html": [
+    "6dba56da2ec22d4c3a96f395151afe1ba9d4161420cc5c1eda5e97581cc3afb1"
+  ],
+  "tatadex/27-30.html": [
+    "0bcb78e92e1386e4e24ad7af3da23d4e16b384ca13be1e3f4c9a973ac7bda99b"
+  ],
+  "tatadex/27-50.html": [
+    "8fe9ae3c6f196831989e47927cd523f91a8028866136aac434246b9f1f6d90ff"
+  ],
+  "tatadex/27-60.html": [
+    "ca25089362984fc7487eb96cf23ce44afddc046adaef6bb6454797f645781232"
+  ],
+  "tatadex/27-80.html": [
+    "45abf06df3d4452210023c61cd7604ff45ffafab838299967b132d7dc63823ea"
+  ],
+  "tatadex/28-10.html": [
+    "816736f849bd4c4c4f3a320e28061f6b8e4ab3757e523fe3e889d655c54c2cf4"
+  ],
+  "tatadex/28-20.html": [
+    "caffea8613de1b931674f3b50c681afcd100888ba63b6fdb66d462d9be54519b"
+  ],
+  "tatadex/28-30.html": [
+    "53c212cb1f4c09bc8bd203d1754cf3421b419c2c4602fc512ffee888df7a9482"
+  ],
+  "tatadex/28-40.html": [
+    "714fc6d3933eead3405af2fd3a7c992b9c8e08642661e5c8949a9b031898c2f2"
+  ],
+  "tatadex/28-50.html": [
+    "a252141e1046b69d0f5c90eb4dcce6ad768f4cb32b200c10b93e12f8763ab3dc"
+  ],
+  "tatadex/28-60.html": [
+    "aec6d6ebae238e4d04616c91067b30a46a6bbf3e52df7de2d135e78d6b690c23"
+  ],
+  "tatadex/28-70.html": [
+    "316f1f758ea124248ae2112986659d82632deeac7276269b33f28580655498b8"
+  ],
+  "tatadex/28-80.html": [
+    "6ba71c89f2031d9d1aa19a60c4e021c771e30fc0e7ba86c6f5f1d04e107aea83"
+  ],
+  "tatadex/29-10.html": [
+    "3af150cd18b7f5946ccacdbf4f42fb754d48a2c99dbde5b448a541978af0913d"
+  ],
+  "tatadex/29-20.html": [
+    "fadb6c3b30134c23839b060f793ea5ea1125d6971fd956771ce5a4784df3ad86"
+  ],
+  "tatadex/29-50.html": [
+    "1839ebcdcd1fcbbf36930fdbbd2dfff9b396c3fe61288ef12809803bac8e7dc5"
+  ],
+  "tatadex/29-60.html": [
+    "52b6d2dd02af1a2308b2aa0805d47d7c8ddd1afea0cefe59eaad9db6ccc36aff"
+  ],
+  "tatadex/29-80.html": [
+    "a877d4ac0eec238ec78dde33d8530d51e5e401cd3b44d3674ee8a7f29ab4afce"
+  ],
+  "tatadex/30-20.html": [
+    "0790c391e5fcd58b37ec66211fa5da850762e115d7fbb4b8d11904b446dc73cf"
+  ],
+  "tatadex/30-30.html": [
+    "fbb9ee9e59fa7762d69c66b9e782de12cdf81dc9907b8b805fa4e30626dd85ed"
+  ],
+  "tatadex/30-40.html": [
+    "5d7bd9cc8c086e8007744fc1bb3b42c012146b02f855280106765a9f7f27fae6"
+  ],
+  "tatadex/30-50.html": [
+    "0b4f4927f6ec9b852f1a0a7908ad4a4344562f62cad43511c73a58ff28f2e645"
+  ],
+  "tatadex/30-60.html": [
+    "0474aae194f9fbb9f9653c9238f04c8a081894fa137661f17263efa720470696"
+  ],
+  "tatadex/30-70.html": [
+    "a3bd7ee88e7040480e95a474ab42192cbca770f56933131f34572ed4ca9a87ee"
+  ],
+  "tatadex/30-80.html": [
+    "8ba172830b7c864906dce1a0ae9aad582b12c3045dfcce46868ef45db304106f"
+  ],
+  "tatadex/4-80.html": [
+    "c6a38d5a5d0b1e1168fff812be1624c02b2df0094ce38d2b740c3a9760eef588"
+  ],
+  "tatadex/5-10.html": [
+    "23513cc5dd2e076dce3b7d0e93b31815eb13df136a169c0b41cee20de6d1bd40"
+  ],
+  "tatadex/5-20.html": [
+    "fe97181147bbb18c4965540f6a9643c870d3511d6d345b2dc3f8f582276c598e"
+  ],
+  "tatadex/5-30.html": [
+    "b96faaea18df0bbc95872b9a2498b73669c65926d6082dec926d26974111df61"
+  ],
+  "tatadex/5-40.html": [
+    "9d5efbd7a8c0e6970fb1d67e59420265436f4d0ff7b31d2da84ea067aad40392"
+  ],
+  "tatadex/5-50.html": [
+    "1f3422e11cfac068850b0fd840134bfc134a41b2da4bfa19cd96173cb06f376d"
+  ],
+  "tatadex/5-60.html": [
+    "904a33094410d08d12caa2fd00d49d44068c2e5610984f58bbb8ac34e8c1bd03"
+  ],
+  "tatadex/5-70.html": [
+    "06b66a98c2edae413a761c57055f0de618f96d74c21b6bc443d18f8dfcf7c372"
+  ],
+  "tatadex/5-80.html": [
+    "0c3d9a9cd2d4a6399e80a62d0726c7f129eff1b3a6dde5b955ace652813c9df4"
+  ],
+  "tatadex/6-10.html": [
+    "3fe46143947650c78a5b9cc89171f41fa28ceb1e997f73b4c610f2923b66f417"
+  ],
+  "tatadex/6-20.html": [
+    "a517a5227484504ec1be36c7d4f8e7b5d20c9410c72ec95fe7279692a58f42ab"
+  ],
+  "tatadex/6-30.html": [
+    "656a04e304266a8de78a2a52f9b0e8a63eae3be219d4c398816ee34d5f54c452"
+  ],
+  "tatadex/6-40.html": [
+    "b0b560775b0daa3063dd0d5423713ca6b9597bf007070a2ecc1a74271d01b931"
+  ],
+  "tatadex/6-50.html": [
+    "a54797c02a7691c03f77ce10454ad4c2c3e9f7a28ff5a0d97309057c87d61cb0"
+  ],
+  "tatadex/6-60.html": [
+    "69866a7bf255f32b731199a83adf01ca3810691e7700512e5cdbf65770b4f8a5"
+  ],
+  "tatadex/6-70.html": [
+    "d70444958cfe9abd85f2af2f2ae080f178001dc41aa7791479930625a40dc0ea"
+  ],
+  "tatadex/6-80.html": [
+    "24936b049a306bd4bfc004f8de11a723030af47702a9a62ca8bd55fe81788c4f"
+  ],
+  "tatadex/7-10.html": [
+    "4714c7e60df139c56b82ae207b3e7289aecd0f7828f3a206f517364b5232257f"
+  ],
+  "tatadex/7-20.html": [
+    "524d2c5f50655272e6cb8fbc4edfa5031c29c98922b52732281a59554ae881cc"
+  ],
+  "tatadex/7-30.html": [
+    "aeb73c57ff9eac7cea5926fe287b39333d6ec2012d7b9de7302be30e312a911b"
+  ],
+  "tatadex/7-40.html": [
+    "4ad43c1508b6e039e52b6ff6f807e3e69f4faad1a761cbf14c63304786b99b39"
+  ],
+  "tatadex/7-50.html": [
+    "baeec14ef1eb5c3a989a0ea272ffd1b14104c0f8e2b86b30b624a82527320279"
+  ],
+  "tatadex/7-60.html": [
+    "0db164453ca0930b3b0dd3fd45bd9e735475a81236740210cc4162283b6809af"
+  ],
+  "tatadex/7-70.html": [
+    "dde8aa8c8c4783fe8bb3126d333d328dcb44dbae1751e779db2f0925e51f02ff"
+  ],
+  "tatadex/7-80.html": [
+    "2c8dbf4f12e0ef565a51ab0040d1f15de21fc9ab545f2980bd9daca6339f31da"
+  ],
+  "tatadex/8-10.html": [
+    "fbd2ff595cf56276d593373b924e63c017f049bd226aa634a922d6b61c8f9615"
+  ],
+  "tatadex/8-20.html": [
+    "330caa0015552c1ae2ece335705c8ae5b8912d6133e4df6c59b4a8665525a28e"
+  ],
+  "tatadex/8-30.html": [
+    "4237a482e31a734c9bb3d677b5e69f55d6a628cb4b04c240ab255836700387a1"
+  ],
+  "tatadex/8-40.html": [
+    "7989810afce0552b3e8b8083620d8494211c6bd134f4397b079d911611c74158"
+  ],
+  "tatadex/8-50.html": [
+    "fc4fb12167833884e56766e4e6fd5bd3eb0018379717c5cc843d762f6d18e902"
+  ],
+  "tatadex/8-60.html": [
+    "9bd395ab2c7c1fb1682296f634680810d7b82610992546202310bc8275b50c46"
+  ],
+  "tatadex/8-70.html": [
+    "7240ad1d01579cdfac17843ca2746be96be37c922bd0ae4e2c5753421d7bcad8"
+  ],
+  "tatadex/8-80.html": [
+    "f6ea06b64eba38a08a289c7925fa24168594d7497acf0d3dcbfec9af146d8210"
+  ],
+  "tatadex/9-10.html": [
+    "c616e96ca18ab1fb26eee2b106f9489994e5c3a91a6ede1cf850f713ef8cf1a1"
+  ],
+  "tatadex/9-20.html": [
+    "e06e770d23657c629634216ffcf74879a7cfc8433775f1b9da7b1629d37844e7"
+  ],
+  "tatadex/9-30.html": [
+    "874170c4129deb86abc18c2a1405bd91c6ac09c1f9bc51d03f0dafeb78865d5c"
+  ],
+  "tatadex/9-40.html": [
+    "47a963e37c594faad83ca9c998b08eed613cdde5969d8b67f04edfbd7246ace7"
+  ],
+  "tatadex/9-50.html": [
+    "6262c3b4abce6d75fa252c1dc00582ed32795ab33e61b702ccdd99e972277e96"
+  ],
+  "tatadex/9-60.html": [
+    "cc03e1593ca73514cb8ea640c7349a2dfe15e09be82afe663338584f62c0b04d"
+  ],
+  "tatadex/9-70.html": [
+    "4ccd99c66d32bee71a2ef9e778dc1dd65fa9ecc18cbd44ebb6841a7deb50df2f"
+  ],
+  "tatadex/9-80.html": [
+    "9b86c900354357c097ec9bfe88c58340a842515490d7dbe7c27fbe456424cb2f"
+  ]
+}
