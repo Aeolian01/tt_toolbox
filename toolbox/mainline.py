@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Run main-stage progression through the shared, foreground-checked ADB device."""
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 import threading
 import time
@@ -27,10 +28,19 @@ LABELS = {"unknown": "主线画面待识别", "home": "游戏主页", "formation
           "map": "主线地图", "defeat": "挑战失败", "victory": "挑战胜利",
           "unlock": "里程碑待解锁", "milestone": "里程碑奖励", "confirm-short": "少一只上阵确认"}
 TRANSITION_SECONDS = 8
+CHAPTER_SETTLE_SECONDS = 3
+MAX_START_RETRIES = 2
 RECOVERY_SECONDS = 60
 UNLOCK_SECONDS = 16
 UNLOCK_ANIMATION_START = 2
 RECOGNITION_RETRY_SECONDS = .2
+
+
+@dataclass
+class PendingStart:
+    scene: Scene
+    verify: Callable | None
+    retries: int = 0
 
 
 @dataclass(frozen=True)
@@ -222,9 +232,14 @@ class Runtime:
         self.detector = None
         self.native_frame = None
         self.size = None
+        self.reset_transitions()
+
+    def reset_transitions(self):
         self.previous = None
         self.transition = None
         self.pending_guide = None
+        self.pending_start = None
+        self.chapter_ready_at = None
         self.deadline = 0.
         self.unknown_since = None
 
@@ -256,7 +271,7 @@ class Runtime:
         self.roster.reset()
         self.verified_board = None
         self.resume_until = now + RECOVERY_SECONDS
-        self.previous = self.transition = self.pending_guide = self.unknown_since = None
+        self.reset_transitions()
         self.watch.reset()
 
     def capture(self):
@@ -387,6 +402,7 @@ class Runtime:
             if scene.count == sum(family is not None for family in key) and prior_verify(frame, self.native_frame):
                 attempt = None, key
                 verify = prior_verify
+        self.pending_start = PendingStart(scene, verify)
         if scene.count == 14:
             if self.click(epoch, frame, scene, "confirm-short", verify=verify):
                 self.pending_guide = attempt
@@ -407,7 +423,20 @@ class Runtime:
             raise
         if started:
             self.record_fight(attempt)
-            self.publish(frame, scene, "已开始挑战，等待游戏确认战斗。")
+            self.publish(frame, scene, "已点击开战，等待游戏确认战斗。")
+
+    def retry_start(self, epoch, frame, scene):
+        pending = self.pending_start
+        if pending is None or scene != pending.scene or scene.stage != self.session.stage:
+            self.halt(epoch, frame, scene, "开战前的关卡、上阵人数或按钮已变化，请核对后按 F8。")
+            return
+        if pending.retries >= MAX_START_RETRIES:
+            self.halt(epoch, frame, scene, f"已补点开战 {MAX_START_RETRIES} 次仍未进入战斗，请核对后按 F8。")
+            return
+        # Repeat only the guarded start tap, without choosing or charging another lineup.
+        if self.click(epoch, frame, scene, self.transition, verify=pending.verify):
+            pending.retries += 1
+            self.publish(frame, scene, f"已补点开战 {pending.retries}/{MAX_START_RETRIES} 次，等待游戏确认。")
 
     def lane_guide(self, epoch, editor, scene, lanes, *, cached_only=False):
         cache_key = scene.stage, lanes
@@ -650,8 +679,14 @@ class Runtime:
         self.halt(epoch, self.status.frame, scene, message)
 
     def step(self, epoch, frame, scene, now):
+        if not self.live(epoch):
+            return
         stable = scene == self.previous
         self.previous = scene
+        if not stable:
+            self.chapter_ready_at = None
+        if scene.kind in {"battle", "victory", "defeat"}:
+            self.pending_start = None
         if self.resume_until is not None and now >= self.resume_until:
             issue = RecognitionWait("游戏重开后仍未确认主线，请回到主线地图后按 F8。")
             hint = self.watch.observe(issue, now, frame)
@@ -676,6 +711,15 @@ class Runtime:
         self.unknown_since = None
         if not stable:
             return
+        # The chapter introduction can still block input after the button becomes visible.
+        if scene.kind == "formation" and self.transition not in {"fight", "confirm-short"}:
+            previous = self.session.stage
+            if (previous and scene.stage[0] > previous[0]) or (previous is None and scene.stage[1] == 1):
+                if self.chapter_ready_at is None:
+                    self.chapter_ready_at = now + CHAPTER_SETTLE_SECONDS
+                    self.publish(frame, scene, f"已进入第 {scene.stage[0]} 章，等待上阵页稳定后开战。")
+                if now < self.chapter_ready_at:
+                    return
         if self.transition:
             waiting = ((self.transition in {"fight", "confirm-short"} and scene.kind == "formation")
                        or (self.transition == "fight" and scene.kind == "confirm-short")
@@ -688,9 +732,13 @@ class Runtime:
                        or (self.transition == "milestone" and scene.kind == "milestone"))
             if waiting:
                 if now >= self.deadline:
-                    self.halt(epoch, frame, scene, "游戏未确认上一次操作，请核对画面后按 F8。")
+                    if scene.kind == "formation" and self.pending_start is not None:
+                        self.retry_start(epoch, frame, scene)
+                    else:
+                        self.halt(epoch, frame, scene, "游戏未确认上一次操作，请核对画面后按 F8。")
                 return
             transition, self.transition = self.transition, None
+            self.pending_start = None
             if transition == "confirm-short":
                 attempt, self.pending_guide = self.pending_guide, None
                 if scene.kind == "confirm-short":
@@ -792,7 +840,7 @@ class Runtime:
                     self.game.reset()
                     self.resume_until = None
                 seen_epoch = epoch
-                self.previous = self.transition = self.pending_guide = self.unknown_since = None
+                self.reset_transitions()
                 if self.enabled.is_set():
                     self.message = "正在核对主线画面。"
                 self.watch.reset()

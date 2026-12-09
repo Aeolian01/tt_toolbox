@@ -51,10 +51,17 @@ class Detector:
     def stage(self, gray, *, fight=False):
         left = 165 if fight else 151
         data = gray[9:37, left:left + 76]
-        text = self.ocr.read([("en-US", data)])[0]
-        match = STAGE.fullmatch("".join(text.split()))
-        if match:
-            return int(match[1]), int(match[2])
+        # Windows OCR can consistently read 37-3 as 31-3 on the original gray crop.
+        digits = 255 - cv2.inRange(data, 150, 255)
+        padded = gray[7:39, left - 2:left + 78]
+        seen = set()
+        for text in self.ocr.read([("en-US", crop) for crop in (data, digits, padded)]):
+            match = STAGE.fullmatch("".join(text.split()))
+            if match:
+                stage = int(match[1]), int(match[2])
+                if stage in seen:
+                    return stage
+                seen.add(stage)
         return None
 
     def formation_count(self, gray):

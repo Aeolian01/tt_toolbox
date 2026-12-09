@@ -11,7 +11,8 @@ import numpy as np
 
 from fisher.vision import read_image
 from toolbox.android import AdbUnavailable, InputGate, PACKAGE
-from toolbox.mainline import BoardInput, Cancelled, Runtime, Session, UNLOCK_SECONDS
+from toolbox.mainline import (CHAPTER_SETTLE_SECONDS, TRANSITION_SECONDS, UNLOCK_SECONDS,
+                              BoardInput, Cancelled, Runtime, Session)
 from toolbox.mainline_formation import (RECOGNITION_ATTEMPTS, Card, Editor, FormationError, LEFT, Portraits, RIGHT,
                                        RosterCache, RosterChanged, board_patch, card_patch)
 from toolbox.mainline_guides import Guide, Unit, candidates, parse_chapter
@@ -98,9 +99,108 @@ class ReplayTests(unittest.TestCase):
         self.worker.begin()
         self.frame = np.zeros((960, 432, 3), np.uint8)
 
-    def observe(self, scene):
+    def observe(self, scene, now=None):
         for _ in range(2):
-            self.worker.step(self.worker.epoch, self.frame, scene, time.monotonic())
+            self.worker.step(self.worker.epoch, self.frame, scene, time.monotonic() if now is None else now)
+
+    def test_new_chapter_waits_for_continuous_stable_formation(self):
+        self.session.stage = (36, 80)
+        self.worker.transition = "victory"
+        first = replace(PREP, stage=(37, 1))
+        self.observe(first, 10)
+        self.assertEqual(self.worker.status.stage, first.stage)
+        self.observe(Scene(), 11)
+        self.observe(first, 12)
+        self.observe(first, 12 + CHAPTER_SETTLE_SECONDS - .01)
+        self.worker.send.assert_not_called()
+        self.observe(first, 12 + CHAPTER_SETTLE_SECONDS)
+        self.worker.send.assert_called_once()
+        self.assertEqual(self.session.stage, first.stage)
+        self.observe(replace(FIGHT, stage=first.stage))
+        self.observe(replace(first, stage=(37, 2)))
+        self.assertEqual(self.worker.send.call_count, 2)
+
+    def test_pause_during_chapter_delay_cancels_start(self):
+        first = replace(PREP, stage=(37, 1))
+        self.observe(first, 10)
+        epoch = self.worker.epoch
+        self.worker.pause()
+        self.worker.begin()
+        self.worker.step(epoch, self.frame, first, 20)
+        self.worker.send.assert_not_called()
+
+    @patch("toolbox.mainline.time")
+    def test_start_retries_twice_at_separate_deadlines_without_charging_another_lineup(self, clock):
+        guide = lineup()
+        clock.monotonic.return_value = 10
+        with patch.object(self.session, "record_attempt", wraps=self.session.record_attempt) as record:
+            self.worker.start_fight(self.worker.epoch, self.frame, PREP, attempt=(guide, guide.key))
+            for n in (1, 2, 3):
+                deadline = 10 + n * TRANSITION_SECONDS
+                self.observe(PREP, deadline - .01)
+                self.assertEqual(self.worker.send.call_count, n)
+                self.assertTrue(self.worker.enabled.is_set())
+                clock.monotonic.return_value = deadline
+                self.observe(PREP, deadline)
+            record.assert_called_once_with((guide, guide.key))
+        self.assertEqual(self.worker.send.call_count, 3)
+        self.assertFalse(self.worker.enabled.is_set())
+        self.assertIn("已补点开战 2 次", self.worker.message)
+
+    def test_entering_battle_after_retry_stops_further_start_taps(self):
+        self.observe(PREP)
+        self.observe(PREP, self.worker.deadline)
+        self.assertIn("1/2", self.worker.message)
+        self.observe(FIGHT, self.worker.deadline + 1)
+        self.assertIsNone(self.worker.pending_start)
+        self.assertIsNone(self.worker.transition)
+        self.assertTrue(self.worker.enabled.is_set())
+        self.assertEqual(self.worker.send.call_count, 2)
+
+    def test_retry_requires_same_stage_count_and_button(self):
+        for changed in (replace(PREP, stage=(30, 16)), replace(PREP, count=14, full=False),
+                        replace(PREP, point=(320, 910)), replace(PREP, boss=True)):
+            with self.subTest(changed=changed):
+                self.worker.begin()
+                self.worker.send.reset_mock()
+                self.worker.start_fight(self.worker.epoch, self.frame, PREP)
+                self.observe(changed, self.worker.deadline)
+                self.worker.send.assert_called_once()
+                self.assertFalse(self.worker.enabled.is_set())
+
+    def test_retry_rechecks_verified_placement_on_fresh_frame(self):
+        verify = Mock(return_value=False)
+        self.worker.start_fight(self.worker.epoch, self.frame, PREP, verify=verify)
+        self.worker.send = Runtime.send.__get__(self.worker)
+        self.worker.capture = Mock(return_value=(self.frame, PREP))
+        self.worker.retry_recognition = Mock()
+        self.device.tap.side_effect = lambda point, cancelled, guard: guard() and not cancelled()
+        self.observe(PREP, self.worker.deadline)
+        self.assertEqual(verify.call_count, RECOGNITION_ATTEMPTS)
+        self.assertFalse(self.worker.enabled.is_set())
+        self.assertIn("仍未确认站位", self.worker.message)
+
+    def test_disconnect_or_game_exit_discards_a_pending_start(self):
+        self.observe(PREP)
+        self.worker.disconnect()
+        self.observe(PREP, self.worker.deadline)
+        self.worker.send.assert_called_once()
+        self.worker.game_exited(100)
+        self.assertIsNone(self.worker.pending_start)
+        self.assertIsNone(self.worker.transition)
+
+    def test_short_lineup_retries_only_the_formation_button(self):
+        short = replace(PREP, count=14, full=False)
+        guide = lineup(count=14)
+        self.worker.start_fight(self.worker.epoch, self.frame, short, attempt=(guide, guide.key))
+        self.observe(short, self.worker.deadline)
+        self.assertFalse(self.session.tried)
+        self.observe(SHORT_LINEUP)
+        self.assertEqual(self.session.tried, {PREP.stage: {guide.key}})
+        self.observe(SHORT_LINEUP, self.worker.deadline)
+        self.assertEqual([call.args[1] for call in self.worker.send.call_args_list],
+                         [short.point, short.point, SHORT_LINEUP.point])
+        self.assertFalse(self.worker.enabled.is_set())
 
     @patch("toolbox.mainline.fetch_chapter")
     def test_original_lineup_then_native_win_advances_to_boss(self, fetch):
@@ -597,6 +697,22 @@ class ReplayTests(unittest.TestCase):
 
 
 class ScreenTests(unittest.TestCase):
+    def test_stage_needs_two_matching_crops_and_distinguishes_seven_from_one(self):
+        gray = np.zeros((960, 432), np.uint8)
+        gray[15:26, 188:193] = 220
+        detector = Detector(Mock())
+        for readings, expected in ((["31-3", "37-3", "37–3"], (37, 3)),
+                                   (["31-3", "37-3", "31-3"], (31, 3)),
+                                   (["31-3", "37-3", ""], None),
+                                   (["37-3", "", ""], None)):
+            with self.subTest(readings=readings):
+                detector.ocr.read.return_value = readings
+                self.assertEqual(detector.stage(gray), expected)
+        original, binary, padded = [crop for _, crop in detector.ocr.read.call_args.args[0]]
+        self.assertEqual(original.shape, (28, 76))
+        self.assertEqual(set(np.unique(binary)), {0, 255})
+        self.assertEqual(padded.shape, (32, 80))
+
     def test_uses_both_home_controls_to_recognize_the_battle_entry(self):
         detector = Detector(Mock())
         frame = read_image(ASSETS / "mainline-home.jpg")
@@ -605,8 +721,8 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(detector.read(frame), Scene())
 
     def test_distinguishes_boss_formation_from_ordinary_formation(self):
-        detector = Detector(Mock(read=Mock(side_effect=[["30-60"], ["14/15", ""],
-                                                        ["30-15"], ["15/15", ""]])))
+        detector = Detector(Mock(read=Mock(side_effect=[["30-60"] * 3, ["14/15", ""],
+                                                        ["30-15"] * 3, ["15/15", ""]])))
         boss = detector.read(read_image(ASSETS / "mainline-boss-formation.jpg"))
         self.assertEqual(boss, Scene("formation", (30, 60), (339, 914), count=14, boss=True))
         self.assertEqual(detector.read(read_image(ASSETS / "mainline-formation.jpg")), PREP)
@@ -642,7 +758,8 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(detector.read(frame), Scene())
 
     def test_mainline_screens_from_mumu_capture(self):
-        detector = Detector(Mock(read=Mock(return_value=["30-15", "15/15"])))
+        detector = Detector(Mock(read=Mock(side_effect=lambda crops: ["30-15"] * 3 if len(crops) == 3
+                                           else ["15/15", ""])))
         for name, kind in (("formation", "formation"), ("battle", "battle"), ("boss", "battle"),
                            ("map", "map"), ("defeat", "defeat")):
             with self.subTest(name=name):
@@ -650,7 +767,7 @@ class ScreenTests(unittest.TestCase):
                 self.assertEqual(image.shape[1::-1], SIZE)
                 self.assertEqual(detector.read(image).kind, kind)
         self.assertTrue(detector.read(read_image(ASSETS / "mainline-formation.jpg")).full)
-        detector.ocr.read.side_effect = [["30-20"], ["14/15", ""]]
+        detector.ocr.read.side_effect = [["30-20"] * 3, ["14/15", ""]]
         partial = detector.read(read_image(ASSETS / "mainline-partial.jpg"))
         self.assertEqual(partial.count, 14)
         self.assertFalse(partial.full)
@@ -659,11 +776,11 @@ class ScreenTests(unittest.TestCase):
     def test_deployed_count_uses_digits_and_rejects_conflicting_reads(self):
         frame = read_image(ASSETS / "mainline-formation.jpg")
         detector = Detector(Mock())
-        detector.ocr.read.side_effect = [["30-15"], ["13/15", ""]]
+        detector.ocr.read.side_effect = [["30-15"] * 3, ["13/15", ""]]
         scene = detector.read(frame)
         self.assertEqual(scene.count, 13)
         self.assertFalse(scene.full)
-        detector.ocr.read.side_effect = [["30-15"], ["13/15", "15/15"]]
+        detector.ocr.read.side_effect = [["30-15"] * 3, ["13/15", "15/15"]]
         scene = detector.read(frame)
         self.assertIsNone(scene.count)
         self.assertFalse(scene.full)
