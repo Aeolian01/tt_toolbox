@@ -67,10 +67,12 @@ class TileGrid(tk.Canvas):
 
 
 class BackupDialog(tk.Toplevel):
+    TITLE = "通用阵容设置"
+
     def __init__(self, app):
         super().__init__(app.root)
         self.app = app
-        self.title("备用塔塔设置")
+        self.title(self.TITLE)
         self.transient(app.root)
         self.draft = deepcopy(app.settings["mainline"])
         self.history = []
@@ -485,7 +487,7 @@ class BackupDialog(tk.Toplevel):
         current = self.app.coordinator.current
         if current and current.mode == "mainline":
             current.runtime.configure_backup(**settings)
-        self.app.note.set(f"已保存 {len(self.chosen)} 只备用塔塔，下次按 F8 生效。")
+        self.app.note.set(f"已保存通用阵容，黄框候选 {len(self.chosen)} 只，下次按 F8 生效。")
         self.destroy()
 
     def destroy(self):

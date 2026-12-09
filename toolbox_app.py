@@ -185,7 +185,7 @@ class App:
             self.guide_button.pack(side="left")
             ttk.Button(actions, text="打开主线缓存文件夹", command=lambda: self.open_directory("mainline-cache")).pack(
                 side="left", padx=(5, 0))
-            self.backup_button = ttk.Button(actions, text="备用塔塔设置", command=self.edit_backup_candidates)
+            self.backup_button = ttk.Button(actions, text=BackupDialog.TITLE, command=self.edit_backup_candidates)
             self.backup_button.pack(side="left", padx=(5, 0))
             self.missing_rows = ()
             self.missing_images = []
@@ -296,7 +296,7 @@ class App:
             return
         current = self.coordinator.current
         if self.coordinator.resume_from or (current and current.mode == "mainline" and current.status().running):
-            self.note.set("请按 F9 暂停主线后修改备用名单。")
+            self.note.set("请按 F9 暂停主线后修改通用阵容。")
             return
         self.backup_dialog = BackupDialog(self)
         self.backup_dialog.show()
