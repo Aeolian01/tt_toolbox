@@ -50,17 +50,18 @@ class TeamParser(HTMLParser):
             self.in_team = False
 
 
-def boss_guides(chapter, stage, *, cache_dir=None):
-    def parse(content):
-        parser = TeamParser(chapter, stage)
-        parser.feed(content.decode("utf-8"))
-        parser.close()
-        return tuple(parser.guides)
+def parse_boss(chapter, stage, content):
+    parser = TeamParser(chapter, stage)
+    parser.feed(content.decode("utf-8"))
+    parser.close()
+    return tuple(parser.guides)
 
+
+def boss_guides(chapter, stage, *, cache_dir=None):
     local = cache_dir / "tatadex" / f"{chapter}-{stage}.html" if cache_dir is not None else None
     try:
         return load_guides(lambda: fetch(f"/en/campaign/{chapter}-{stage}", 1_000_000, origin=TATADEX),
-                           parse, local)
+                           lambda data: parse_boss(chapter, stage, data), local)
     except HTTPError as exc:
         if exc.code == 404:
             return ()

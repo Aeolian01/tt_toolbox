@@ -208,10 +208,14 @@ def load_guides(download, parse, cache_file):
     return ()
 
 
+def reviewed_path(chapter):
+    return f"/qaz6209031/clash-critters-formations/main/stage-{chapter}/reviewed-formations.json"
+
+
 def fetch_chapter(chapter, *, cache_dir=None):
     if type(chapter) is not int or not 1 <= chapter <= 999:
         raise ValueError("章节号无效")
-    path = f"/qaz6209031/clash-critters-formations/main/stage-{chapter}/reviewed-formations.json"
+    path = reviewed_path(chapter)
     reviewed = cache_dir / "critter-formations" / f"{chapter}.json" if cache_dir is not None else None
     published_page = reviewed.with_suffix(".html") if reviewed is not None else None
     try:

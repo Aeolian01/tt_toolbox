@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Settings and one-time migration. Player data stays outside the source tree."""
 from copy import deepcopy
+from hashlib import sha256
 import json
 import math
 import os
@@ -62,14 +63,39 @@ def write_json(path, data):
     write_bytes(path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
+def cache_history(source):
+    path = source.parent / "mainline-cache-history.json"
+    if not path.exists():
+        return {}
+    history = read_json(path)
+    if any(not isinstance(values, list) or not values or
+           any(not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value) for value in values)
+           for values in history.values()):
+        raise ValueError("主线缓存校验记录格式无效")
+    return history
+
+
 def install_mainline_cache(target, source=ROOT / "extras/mainline-cache"):
+    try:
+        history = cache_history(source)
+    except (OSError, ValueError):
+        history = {}  # Missing files can still be installed without a trusted upgrade history.
     for shipped in source.glob("*/*"):
-        destination = target / shipped.relative_to(source)
-        if shipped.is_file() and not destination.exists():
+        if not shipped.is_file():
+            continue
+        relative = shipped.relative_to(source)
+        destination = target / relative
+        if not destination.exists():
             try:
                 write_bytes(destination, shipped.read_bytes(), overwrite=False)
             except FileExistsError:
                 pass  # Another instance or an online refresh won the race.
+        elif len(versions := history.get(relative.as_posix(), ())) > 1 and destination.is_file():
+            # The final digest is the shipped revision. Never overwrite an unknown local edit.
+            if sha256(destination.read_bytes()).hexdigest() in versions[:-1]:
+                data = shipped.read_bytes()
+                if sha256(data).hexdigest() == versions[-1]:
+                    write_bytes(destination, data)
 
 
 def write_png(path, image):

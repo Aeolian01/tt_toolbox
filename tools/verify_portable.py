@@ -2,6 +2,7 @@
 """Exercise both release assets under a disposable Windows user-data path."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -92,9 +93,20 @@ def check_gui_launch(root, data, env, command):
     profile.write_bytes(custom)
     snapshot = Path(__file__).resolve().parents[1] / "extras/mainline-cache"
     cache = data / "mainline-cache"
+    history = snapshot.parent / "mainline-cache-history.json"
+    hashes = None
+    if history.exists():
+        if (root / "extras" / history.name).read_bytes() != history.read_bytes():
+            raise ValueError("The cache upgrade history differs from the release snapshot")
+        hashes = json.loads(history.read_bytes())
+        for directory in (snapshot, root / "extras/mainline-cache", cache):
+            if {p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()} != hashes.keys():
+                raise ValueError(f"Unexpected or missing mainline cache files in {directory}")
     for source in snapshot.glob("*/*"):
         relative = source.relative_to(snapshot)
         expected = source.read_bytes()
+        if hashes is not None and hashes[relative.as_posix()][-1] != hashlib.sha256(expected).hexdigest():
+            raise ValueError(f"Stale cache upgrade history: {relative}")
         shipped = root / "extras/mainline-cache" / relative
         if shipped.read_bytes() != expected or (cache / relative).read_bytes() != expected:
             raise ValueError(f"Mainline cache differs from the release snapshot: {relative}")
