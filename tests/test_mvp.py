@@ -423,13 +423,21 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(journey.step(self.run, cleared_results, 4)[0], Input(search, next_stage="results"))
 
 
+def read_fixture(path, flags=cv2.IMREAD_COLOR):
+    # The Windows portable verifier extracts into a path containing Chinese characters.
+    image = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), flags)
+    if image is None:
+        raise ValueError(f"Cannot decode replay fixture: {path}")
+    return image
+
+
 class ReplayTests(unittest.TestCase):
     def test_original_aspect_gifts_across_camp_at_five_sizes(self):
         assets = Path(__file__).with_name("assets")
         # Only the annotated bubble is composited; its original building stays behind.
-        source = cv2.imread(str(assets / "mvp-camp-gift.png"), cv2.IMREAD_UNCHANGED)
+        source = read_fixture(assets / "mvp-camp-gift.png", cv2.IMREAD_UNCHANGED)
         source[source[:, :, 3] == 0] = 0
-        camp = cv2.imread(str(assets / "mvp-visitor-camp.jpg"))
+        camp = read_fixture(assets / "mvp-visitor-camp.jpg")
         detector = Detector(Mock())
         self.assertEqual(detector.read(camp, looking_for_gift=True), Scene("visitor", back=(216, 932)))
         cases = ((.50, 50, 190), (.67, 335, 260), (1., 215, 490), (1.33, 90, 680), (2., 345, 735))
@@ -457,8 +465,8 @@ class ReplayTests(unittest.TestCase):
     def test_highest_scoring_color_valid_gift_wins(self):
         assets = Path(__file__).with_name("assets")
         detector = Detector(Mock())
-        camp = cv2.imread(str(assets / "mvp-visitor-camp.jpg"))
-        gift = cv2.imread(str(assets / "mvp-camp-gift.png"))
+        camp = read_fixture(assets / "mvp-visitor-camp.jpg")
+        gift = read_fixture(assets / "mvp-camp-gift.png")
         gray = cv2.cvtColor(gift, cv2.COLOR_BGR2GRAY)
         camp[190:268, 40:120] = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
         self.assertIsNone(detector.read(camp, looking_for_gift=True).point)
@@ -470,8 +478,8 @@ class ReplayTests(unittest.TestCase):
 
     def test_gift_matches_independently_of_its_building(self):
         assets = Path(__file__).with_name("assets")
-        source = cv2.imread(str(assets / "mvp-camp-gift.png"), cv2.IMREAD_UNCHANGED)
-        camp = cv2.imread(str(assets / "mvp-visitor-camp.jpg"))
+        source = read_fixture(assets / "mvp-camp-gift.png", cv2.IMREAD_UNCHANGED)
+        camp = read_fixture(assets / "mvp-visitor-camp.jpg")
         detector = Detector(Mock())
         bubble = source[:, :, 3] != 0
         region = camp[420:498, 170:250]
@@ -521,10 +529,10 @@ class ReplayTests(unittest.TestCase):
 
     def test_gift_controls_follow_moved_buttons_and_reward_at_five_sizes(self):
         assets = Path(__file__).with_name("assets")
-        source = cv2.imread(str(assets / "mvp-gift-controls.png"))
+        source = read_fixture(assets / "mvp-gift-controls.png")
         blessing, choose, recorded_ok, title, orb = np.vsplit(source, [32, 68, 110, 166])
         # The video player covers the bottom of the label in the recorded button.
-        clean_ok = cv2.imread(str(assets / "popup-okay-button.png"))
+        clean_ok = read_fixture(assets / "popup-okay-button.png")
         ocr = Mock()
         ocr.read_lines.return_value = [[]]
         detector = Detector(ocr)
@@ -564,9 +572,9 @@ class ReplayTests(unittest.TestCase):
         ocr.read_lines.return_value = [[]]
         detector = Detector(ocr)
         assets = Path(__file__).with_name("assets")
-        ok = cv2.imread(str(assets / "popup-okay-button.png"))
-        choose = cv2.imread(str(assets / "mvp-gift-controls.png"))[32:68]
-        confirm = cv2.imread(str(assets.parents[1] / "assets/rally/result-confirm.png"))
+        ok = read_fixture(assets / "popup-okay-button.png")
+        choose = read_fixture(assets / "mvp-gift-controls.png")[32:68]
+        confirm = read_fixture(assets.parents[1] / "assets/rally/result-confirm.png")
         for control, opened in ((ok, False), (choose, True), (confirm, True)):
             frame = np.zeros((SIZE[1], SIZE[0], 3), np.uint8)
             h, w = control.shape[:2]
@@ -576,7 +584,7 @@ class ReplayTests(unittest.TestCase):
 
     def test_public_recording_claim_and_confirmation_without_upper_labels(self):
         source = Path(__file__).with_name("assets") / "mvp-gift-replay.jpg"
-        frames = np.hsplit(cv2.imdecode(np.frombuffer(source.read_bytes(), np.uint8), cv2.IMREAD_COLOR), 4)
+        frames = np.hsplit(read_fixture(source), 4)
         detector = Detector(Mock())
         for size in ((1080, 2400), (720, 1600)):
             with self.subTest(size=size):
