@@ -20,7 +20,7 @@ from .recognition import RecognitionWatch
 ACTIONS_WAIT = 2.0
 VISIT_WAIT = 18.0
 SEARCH_RESULT_WAIT = 4.0
-GIFT_FOCUS_WAIT = 1.0
+GIFT_FOCUS_WAIT = 1.5
 RECEIPT_WAIT = 2.5
 FAST_LEAD_SECONDS = 10
 FAST_FRAME_DELAY = .08
@@ -344,7 +344,7 @@ class Runtime:
                         if action.android_back:
                             journey.can_go_back = False
                     elif action.next_stage == "gift":
-                        last_action = None  # Recheck a moving marker within the one-second visit window.
+                        last_action = None  # Recheck a moving marker before the visit deadline.
                     previous = None
                 else:
                     previous = None if popup else scene

@@ -158,6 +158,9 @@ class Detector:
                    for _, template in scaled_templates(self.templates[reference])]
             for name in ("gift-blessing", "gift-choose", "gift-ok", "gift-receipt")
         }
+        # The recording's progress bar obscures the bottom of 好的. Include the full game label.
+        self.gift_templates["gift-ok"].extend(
+            template for _, template in scaled_templates(self.templates["gift-ok-clean"]))
 
     def find(self, gray, name, bounds, threshold=.88, *, lit=False):
         template = self.templates[name]

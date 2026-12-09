@@ -277,9 +277,9 @@ class ScheduleTests(unittest.TestCase):
         scene = Scene("visitor", back=(216, 932))
         arrived = 8
         self.assertIsNone(journey.step(self.run, scene, arrived)[0])
-        self.assertIsNone(journey.step(self.run, scene, arrived + GIFT_FOCUS_WAIT - .1)[0])
+        self.assertIsNone(journey.step(self.run, scene, arrived + 1.49)[0])
         self.assertEqual(self.run.target, self.uids[0])
-        self.assertEqual(journey.step(self.run, scene, arrived + GIFT_FOCUS_WAIT)[0], Input(scene.back))
+        self.assertEqual(journey.step(self.run, scene, arrived + 1.5)[0], Input(scene.back))
         self.assertEqual(self.run.target, self.uids[1])
         self.assertEqual(journey.stage, "return")
 
@@ -290,7 +290,7 @@ class ScheduleTests(unittest.TestCase):
         journey.stage = "visitor"
         self.assertIsNone(journey.step(self.run, Scene("visitor", back=(216, 932)), 8)[0])
         focused = Scene("visitor", (205, 471), back=(216, 932))
-        self.assertEqual(journey.step(self.run, focused, 9)[0], Input(focused.point, next_stage="gift"))
+        self.assertEqual(journey.step(self.run, focused, 9.25)[0], Input(focused.point, next_stage="gift"))
 
     def test_moving_gift_is_rechecked_before_tap_and_logged_after_opening(self):
         self.run.advance(self.end, self.uids)
@@ -520,9 +520,14 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(detector.read(frame).kind, "visitor")
 
     def test_gift_controls_follow_moved_buttons_and_reward_at_five_sizes(self):
-        source = cv2.imread(str(Path(__file__).with_name("assets") / "mvp-gift-controls.png"))
-        blessing, choose, ok, title, orb = np.vsplit(source, [32, 68, 110, 166])
-        detector = Detector(Mock())
+        assets = Path(__file__).with_name("assets")
+        source = cv2.imread(str(assets / "mvp-gift-controls.png"))
+        blessing, choose, recorded_ok, title, orb = np.vsplit(source, [32, 68, 110, 166])
+        # The video player covers the bottom of the label in the recorded button.
+        clean_ok = cv2.imread(str(assets / "popup-okay-button.png"))
+        ocr = Mock()
+        ocr.read_lines.return_value = [[]]
+        detector = Detector(ocr)
 
         def place(frame, control, scale, cx, cy):
             interpolation = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
@@ -531,11 +536,12 @@ class ReplayTests(unittest.TestCase):
             x, y = cx - w//2, cy - h//2
             frame[y:y+h, x:x+w] = patch
 
-        cases = ((.50, 56, 187), (.67, 353, 678), (1., 120, 396), (1.33, 310, 810), (2., 186, 556))
+        cases = ((.50, 56, 187), (.67, 353, 678), (1., 120, 396), (1.33, 304, 810), (2., 186, 556))
         for scale, x, y in cases:
-            for heading, control, kind in ((blessing, choose, "claim"), (None, ok, "confirm_gift"),
+            for heading, control, kind in ((blessing, choose, "claim"), (None, recorded_ok, "confirm_gift"),
+                                           (None, clean_ok, "confirm_gift"),
                                            (title, orb, "claimed")):
-                with self.subTest(scale=scale, point=(x, y), kind=kind):
+                with self.subTest(scale=scale, point=(x, y), kind=kind, clean_ok=control is clean_ok):
                     frame = np.full((SIZE[1], SIZE[0], 3), 20, np.uint8)
                     # Shift the label separately so it cannot serve as a fixed offset for taps.
                     if heading is not None:
@@ -552,6 +558,21 @@ class ReplayTests(unittest.TestCase):
                         self.assertLessEqual(replay[ty, tx].max(), 45)
                     else:
                         self.assertLessEqual(np.hypot(tx - x, ty - y), 2)
+
+    def test_gift_ok_requires_the_correct_label_and_an_open_gift(self):
+        ocr = Mock()
+        ocr.read_lines.return_value = [[]]
+        detector = Detector(ocr)
+        assets = Path(__file__).with_name("assets")
+        ok = cv2.imread(str(assets / "popup-okay-button.png"))
+        choose = cv2.imread(str(assets / "mvp-gift-controls.png"))[32:68]
+        confirm = cv2.imread(str(assets.parents[1] / "assets/rally/result-confirm.png"))
+        for control, opened in ((ok, False), (choose, True), (confirm, True)):
+            frame = np.zeros((SIZE[1], SIZE[0], 3), np.uint8)
+            h, w = control.shape[:2]
+            frame[328:328+h, 77:77+w] = control
+            scene = detector.read(frame, looking_for_gift=True, gift_open=opened)
+            self.assertEqual(scene, Scene())
 
     def test_public_recording_claim_and_confirmation_without_upper_labels(self):
         source = Path(__file__).with_name("assets") / "mvp-gift-replay.jpg"
