@@ -58,7 +58,7 @@ jobs:
           else
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m "更新主线章节、首领攻略和图标缓存" -- extras/mainline-cache/ extras/mainline-cache-history.json
+            git commit -m "更新主线攻略和图标缓存" -- extras/mainline-cache/ extras/mainline-cache-history.json
             git push origin "HEAD:$GITHUB_REF"
           fi
           sha=$(git rev-parse HEAD)

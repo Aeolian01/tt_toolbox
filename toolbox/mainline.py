@@ -13,12 +13,12 @@ from .android import AdbUnavailable, PACKAGE
 from .game import GameRecovery, WAIT_FOR_GAME
 from .mainline_formation import (RECOGNITION_ATTEMPTS, Editor, FormationError, Portraits, RosterCache, RosterChanged,
                                  UnrecognizedUnits)
-from .mainline_guides import (LANE_GUIDE, LINEUP_SIZES, MAX_RETRIES, SITE, TATADEX, Unit,
-                              candidates, chapter_url, family_by_sprite, fetch_chapter, sprite_tiers)
+from .mainline_guides import (LINEUP_SIZES, MAX_RETRIES, MONSABA, SITE, Unit,
+                              candidates, chapter_url, family_by_sprite, fetch_chapter)
 from .mainline_catalog import (BACKUP_POOL, CORE_CELLS, DEFAULT_BACKUP_CORE, backup_limit, backup_name,
                                backup_template, can_fill_yellow, yellow_vacancies)
-from .mainline_lanes import best_backup, enemy_lanes, recommend
-from .mainline_tatadex import boss_guides
+from .mainline_lanes import best_backup, enemy_lanes
+from .mainline_monsaba import MONSABA_START, PAGE as MONSABA_PAGE, fetch_monsaba
 from .mainline_vision import Detector, Scene, SIZE
 from .ocr import WindowsOcr
 from .recognition import RecognitionWait, RecognitionWatch
@@ -55,6 +55,7 @@ class Session:
     stage: tuple[int, int] | None = None
     failed: tuple[int, int] | None = None
     tried: dict = field(default_factory=dict)
+    tried_sources: dict = field(default_factory=dict)
     guide_url: str = ""
     guide_cached: bool = False
     shortened_boards: dict = field(default_factory=dict)
@@ -76,6 +77,8 @@ class Session:
             self.backups.setdefault(self.stage, {})[deployed] = None
         else:
             self.attempt_keys().add(guide.key)
+            source = MONSABA if guide.url.startswith(MONSABA + "/") else SITE
+            self.tried_sources.setdefault(self.stage, set()).add(source)
             if guide.key != deployed:
                 self.shortened_boards.setdefault(self.stage, set()).add(deployed)
 
@@ -90,7 +93,7 @@ class Session:
             self.unrecognized.pop(family, None)
 
     def note_missing(self, guide, families):
-        entry = "通用推荐" if guide.source_url == LANE_GUIDE else f"{guide.chapter}-{guide.stages[0]}"
+        entry = f"{guide.chapter}-{guide.stages[0]}"
         if guide.backup_names:
             entry = "通用备用"
         for cell, unit in enumerate(guide.board):
@@ -124,10 +127,6 @@ class Cancelled(Exception):
 def check_lanes(frame, expected):
     if expected is not None and enemy_lanes(frame) != expected:
         raise FormationError("敌方五路预览已变化，请核对后按 F8。")
-
-
-def offline_chapter(guides):
-    return guides is None or (bool(guides) and all(guide.cached for guide in guides))
 
 
 class BoardInput:
@@ -221,8 +220,7 @@ class Runtime:
         self.status = Status()
         self.message = self.status.message
         self.chapter_cache = {}
-        self.boss_cache = {}
-        self.lane_cache = {}
+        self.monsaba_index = None
         self.backup_issue = ""
         self.configure_backup(**(backup_options or {}))
         self.portraits = Portraits(cache_dir)
@@ -439,42 +437,24 @@ class Runtime:
             pending.retries += 1
             self.publish(frame, scene, f"已补点开战 {pending.retries}/{MAX_START_RETRIES} 次，等待游戏确认。")
 
-    def lane_guide(self, epoch, editor, scene, lanes, *, cached_only=False):
-        cache_key = scene.stage, lanes
-        if cache_key not in self.lane_cache:
-            catalog = family_by_sprite()
-            tiers = sprite_tiers()
-            t2 = {sprite: family for sprite, family in catalog.items() if tiers[sprite] == 2}
-            for sprites in (t2, catalog):
-                if not self.live(epoch):
-                    raise Cancelled
-                try:
-                    self.portraits.load(sprites, cached_only=cached_only)
-                except (OSError, ValueError, cv2.error) as exc:
-                    raise FormationError("通用推荐所需的塔塔图标无法读取，已暂停。") from exc
-                present = editor.scan(sprites)
-                self.session.recognized(present)
-                guide = recommend(*scene.stage, lanes, present)
-                if guide is not None:
-                    self.lane_cache[cache_key] = guide
-                    break
-        return self.lane_cache.get(cache_key)
-
     def exact_guides(self, epoch, frame, scene, ranked):
         chapter, stage = scene.stage
-        yield from (guide for guide in ranked if stage in guide.stages)
+        sources = self.session.tried_sources.get(scene.stage, ())
+        if chapter < MONSABA_START or SITE not in sources:
+            yield from (guide for guide in ranked if stage in guide.stages)
+        if chapter < MONSABA_START or MONSABA in sources:
+            return
         if not self.live(epoch):
             raise Cancelled
-        if scene.boss:
-            self.session.select_source(f"{TATADEX}/en/campaign/{chapter}-{stage}")
-            self.publish(frame, scene, "正在查询 Tatadex 的本关首领站位。")
-            if scene.stage not in self.boss_cache:
-                try:
-                    self.boss_cache[scene.stage] = boss_guides(chapter, stage, cache_dir=self.cache_dir)
-                except (OSError, ValueError):
-                    self.publish(frame, scene, "Tatadex 本关攻略暂时无法读取，正在检查其他阵容。")
-                    return
-            yield from self.boss_cache[scene.stage]
+        if self.monsaba_index is None:
+            self.session.select_source(MONSABA + MONSABA_PAGE)
+            self.publish(frame, scene, "正在查询 Monsaba 本关站位。")
+            try:
+                self.monsaba_index = fetch_monsaba(self.cache_dir)
+            except (OSError, ValueError):
+                self.publish(frame, scene, "Monsaba 攻略暂时无法读取，正在检查通用备用阵容。")
+                return
+        yield from self.monsaba_index.get(scene.stage, ())
 
     def backup_guide(self, epoch, editor, frame, scene, lanes, played):
         rows, template = self.backup_rows, self.backup_template
@@ -516,12 +496,12 @@ class Runtime:
         return None
 
     def guide_candidates(self, epoch, editor, frame, scene, guides, tried):
-        stage = scene.stage[1]
+        chapter, stage = scene.stage
         ranked = list(candidates(guides or (), stage, tried))
         attempts = self.session.tried.get(scene.stage, ())
         backups = self.session.backups.get(scene.stage, ())
         first = not attempts and not backups
-        if first:
+        if (first or chapter >= MONSABA_START) and len(attempts) < MAX_RETRIES:
             yield from self.exact_guides(epoch, frame, scene, ranked)
         if not self.live(epoch):
             raise Cancelled
@@ -534,19 +514,12 @@ class Runtime:
                     editor.io.expected_lanes = None
             else:
                 self.backup_issue = "未能识别完整的五路敌人属性，已跳过通用备用站位。"
-        if len(attempts) >= MAX_RETRIES:
+        if chapter >= MONSABA_START or len(attempts) >= MAX_RETRIES:
             return
         if not first:
             yield from self.exact_guides(epoch, frame, scene, ranked)
-        if scene.boss:
-            return
-        yield from (guide for guide in ranked if stage not in guide.stages)
-        if lanes:
-            self.session.select_source(LANE_GUIDE)
-            self.publish(frame, scene, "正在按五路敌人元素核对可用的前排、输出和辅助。")
-            guide = self.lane_guide(epoch, editor, scene, lanes, cached_only=offline_chapter(guides))
-            if guide is not None:
-                yield guide
+        if not scene.boss:
+            yield from (guide for guide in ranked if stage not in guide.stages)
 
     def fight_with_guide(self, epoch, frame, scene):
         self.set_stage(scene.stage)
@@ -570,7 +543,7 @@ class Runtime:
             if guides is None and len(tried) < MAX_RETRIES:
                 guides = self.chapter_cache[chapter] = fetch_chapter(chapter, cache_dir=self.cache_dir)
         except (OSError, ValueError):
-            if not scene.boss and not enemy_lanes(frame):
+            if chapter < MONSABA_START and not scene.boss and not enemy_lanes(frame):
                 self.halt(epoch, frame, scene, "攻略站暂时无法读取，本地也没有可用缓存。按 F8 可重新查询。")
                 return
             guides = None
@@ -582,7 +555,6 @@ class Runtime:
             frame, scene = editor.io.read()
             editor.io.expected_lanes = None
             self.roster.reset()
-            self.lane_cache.pop((scene.stage, enemy_lanes(frame)), None)
             editor.verify_all = True
             self.publish(frame, scene, "正在用当前待上阵列表复核缓存结果。")
             self.arrange_from_guides(epoch, editor, frame, scene, guides)
@@ -604,8 +576,6 @@ class Runtime:
                 verify = self.verified_board[1]
                 fresh, current = editor.io.read()
                 if current.count == expected_count and verify(fresh, editor.io.native_frame):
-                    if guide.source_url == LANE_GUIDE and enemy_lanes(fresh) != enemy_lanes(frame):
-                        raise FormationError("敌方五路预览已变化，请核对后按 F8。")
                     self.session.recognized(unit.family for unit in guide.units)
                     self.publish(fresh, current, "当前站位与攻略一致，沿用已上阵的塔塔。")
                     self.start_fight(epoch, fresh, current, verify=verify, attempt=(guide, guide.key),
@@ -618,8 +588,7 @@ class Runtime:
             if not guide.backup_names:
                 self.publish(frame, scene, f"本关攻略使用 {expected_count} 只塔塔。")
                 try:
-                    cached_only = guide.cached or (guide.source_url == LANE_GUIDE and offline_chapter(guides))
-                    self.portraits.load(sprites, cached_only=cached_only)
+                    self.portraits.load(sprites, cached_only=guide.cached)
                 except (OSError, ValueError, cv2.error):
                     self.publish(frame, scene, "攻略塔塔图标暂时无法读取，正在检查其他阵容。")
                     continue
@@ -644,7 +613,7 @@ class Runtime:
                 continue
             if guide.backup_names:
                 message = "通用备用站位已核齐，正在逐格布阵。"
-            lanes = enemy_lanes(frame) if guide.backup_names or guide.source_url == LANE_GUIDE else None
+            lanes = enemy_lanes(frame) if guide.backup_names else None
             if lanes:
                 check_lanes(editor.io.read()[0], lanes)
             self.publish(self.status.frame, scene, message)

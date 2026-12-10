@@ -11,7 +11,7 @@ import numpy as np
 
 from .mainline_catalog import (BACKUP_POOL, BACKUP_TEMPLATE, CORE_CELLS, YELLOW_CELLS, YELLOW_GROUP_BY_CELL,
                                backup_name, can_fill_yellow)
-from .mainline_guides import Guide, LANE_GUIDE, Unit
+from .mainline_guides import Guide, Unit
 
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "mainline"
@@ -144,42 +144,3 @@ def best_backup(chapter, stage, lanes, present, played, previous=None, *, candid
         chosen = [board[cell] for cell in YELLOW_CELLS]
     units = tuple(Unit(family, backup_name(family), "") if family else None for family in board)
     return Guide(chapter, (stage,), "", "", units, backup_names=tuple(backup_name(family) for family in chosen))
-
-
-def recommend(chapter, stage, lanes, present):
-    roles = family_roles()
-    available = set(present).intersection(roles)
-    board = [None] * 25
-
-    def place(row, lane, allowed):
-        pool = [family for family in available if roles[family][1] in allowed]
-        if not pool:
-            return False
-        enemies = lanes[lane]
-
-        def rank(family):
-            element = roles[family][0]
-            advantage = net_advantage(element, enemies)
-            return -advantage, family
-
-        family = min(pool, key=rank)
-        board[row * 5 + lane] = Unit(family, family.capitalize(), "")
-        available.remove(family)
-        return True
-
-    pressure = sorted(range(5), key=lambda lane: -len(lanes[lane]))
-    for lane in pressure:
-        if not place(1, lane, {"Tank", "Guardian"}) or not place(3, lane, {"DPS"}):
-            return None
-    # Keep a healer or support beside the densest group of three neighbouring lanes.
-    support_lane = max((2, 1, 3), key=lambda i: sum(len(lane) for lane in lanes[i - 1:i + 2]))
-    if not place(2, support_lane, {"Healer"}) and not place(2, support_lane, {"Support"}):
-        return None
-    for lane in pressure:
-        if lane == support_lane:
-            continue
-        if not place(2, lane, {"DPS", "Specialist"}):
-            place(2, lane, {"Healer", "Support", "Guardian", "Tank"})
-    if sum(unit is not None for unit in board) < 14:
-        return None
-    return Guide(chapter, (stage,), "", "", tuple(board), LANE_GUIDE)

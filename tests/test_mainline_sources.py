@@ -16,11 +16,11 @@ from toolbox.mainline import BoardInput, Cancelled, MissingPlacement, Runtime
 from toolbox.mainline_catalog import (BACKUP_CORE, BACKUP_POOL, CORE_CELLS, DEFAULT_BACKUP_CORE, FRONT_ROW, REAR_ROW,
                                       YELLOW_CELLS, YELLOW_GROUP_BY_CELL, backup_catalog, backup_limit)
 from toolbox.mainline_formation import FormationError, Portraits, UnrecognizedUnits
-from toolbox.mainline_guides import (Guide, LANE_GUIDE, TATADEX, family_by_sprite, fetch_chapter, reviewed_chapter,
+from toolbox.mainline_guides import (Guide, MONSABA, family_by_sprite, fetch_chapter, reviewed_chapter,
                                    source_board, source_label)
 from toolbox.mainline_lanes import (BACKUP_TEMPLATE, BEATS, best_backup,
-                                    enemy_lanes, family_roles, net_advantage, recommend)
-from toolbox.mainline_tatadex import TeamParser, boss_guides
+                                    enemy_lanes, family_roles, net_advantage)
+from toolbox.mainline_monsaba import PAGE, fetch_monsaba, normalize_monsaba, parse_monsaba_cache
 from toolbox.mainline_vision import Scene
 from toolbox.modes import ModeRuntime
 
@@ -40,11 +40,8 @@ def chapter_guide(stage, cells):
     return Guide(30, (stage,), f"stage-30-{stage}", "", source_board(cells))
 
 
-def tatadex_team(stage, cells):
-    slots = ['<li class="fcell-e"></li>' if cell is None else
-             f'<li class="fcell"><img src="/tatari/{cell}.webp?v=4"></li>' for cell in cells]
-    return (f'<div role="img" aria-label="Team for stage 30-{stage}, top row faces the enemy: units">'
-            '<ul class="grid grid-cols-5">' + "".join(slots) + '</ul></div>')
+def monsaba_script(stages):
+    return ("window.STAGE_DATA=" + json.dumps({"stages": stages}) + ";").encode()
 
 
 def critter_article(stage, cells):
@@ -78,16 +75,19 @@ class SourceTests(unittest.TestCase):
             self.assertEqual(fetch_chapter(30, cache_dir=cache_dir),
                              tuple(replace(guide, cached=True) for guide in mixed))
 
-    @patch("toolbox.mainline_tatadex.fetch")
-    def test_tatadex_cache_is_reused_only_for_the_requested_boss(self, fetch):
-        fetch.side_effect = (tatadex_team(60, grid()).encode(), OSError("offline"), OSError("offline"))
+    @patch("toolbox.mainline_monsaba.fetch")
+    def test_monsaba_reuses_cached_ordinary_and_boss_boards(self, fetch):
+        positions = {str(i): family for i, family in enumerate(grid()) if family}
+        data = monsaba_script({"31-9": [{"b": positions}], "31-10": [{"b": positions}]})
+        fetch.side_effect = (b'<script src="../../wiki/assets/stages-data.js?v=test"></script>', data,
+                             OSError("offline"))
         with TemporaryDirectory() as directory:
-            cache_dir = Path(directory)
-            online, = boss_guides(30, 60, cache_dir=cache_dir)
-            offline, = boss_guides(30, 60, cache_dir=cache_dir)
-            self.assertEqual(offline, replace(online, cached=True))
-            with self.assertRaises(OSError):
-                boss_guides(30, 70, cache_dir=cache_dir)
+            local = Path(directory)
+            online = fetch_monsaba(local)
+            cached = fetch_monsaba(local)
+        self.assertEqual(set(cached), {(31, 9), (31, 10)})
+        self.assertEqual(cached, {stage: [replace(g, cached=True) for g in guides] for stage, guides in online.items()})
+        self.assertIn("Monsaba", source_label(cached[(31, 10)][0].url))
 
     def test_portrait_cache_is_read_after_restart_without_network(self):
         frame = np.random.default_rng(13).integers(0, 256, (96, 96, 4), dtype=np.uint8)
@@ -151,17 +151,14 @@ class SourceTests(unittest.TestCase):
                          [("stage-31-40", 14), ("stage-31-40-alt", 15)])
         self.assertEqual(fetch_chapter(31)[0].key, guides[0].key)
 
-    def test_tatadex_requires_same_stage_and_known_shapes_on_all_25_squares(self):
-        parser = TeamParser(30, 50)
-        cells = grid()
-        damaged = tatadex_team(50, cells).replace('/tatari/ashlarva.webp', '/unknown.webp', 1)
-        parser.feed(tatadex_team(40, cells) + tatadex_team(50, grid(13)) +
-                    tatadex_team(50, cells[:-1]) + damaged + tatadex_team(50, grid(14)) +
-                    tatadex_team(50, cells))
-        parser.close()
-        self.assertEqual([len(g.units) for g in parser.guides], [14, 15])
-        self.assertEqual(parser.guides[-1].key, tuple(cells))
-        self.assertEqual(parser.guides[-1].url, TATADEX + "/en/campaign/30-50")
+    def test_monsaba_converts_glitter_and_rejects_unknown_board_positions(self):
+        b = {str(i): family for i, family in enumerate(grid(14)) if family}
+        raw = monsaba_script({"30-10": [{"b": b}], "31-9": [{"b": b}, {"b": b | {"25": "zappur"}}],
+                              "31-10": [{"b": b | {"24": "blitzmane:glitter"}},
+                                        {"b": b | {"24": "unrecognized"}}]})
+        guides = parse_monsaba_cache(normalize_monsaba(raw))
+        self.assertEqual([(g.chapter, g.stages, len(g.units)) for g in guides], [(31, (9,), 14), (31, (10,), 15)])
+        self.assertEqual(guides[-1].board[24].sprite, "blitzmane-glitter")
 
     def test_all_five_lanes_required_and_board_icons_excluded(self):
         frame = read_image(ASSETS / "mainline-formation.jpg")
@@ -169,28 +166,6 @@ class SourceTests(unittest.TestCase):
         frame[:, 275:300] = 255
         self.assertIsNone(enemy_lanes(frame))
         self.assertIsNone(enemy_lanes(np.zeros_like(frame)))
-
-    def test_recommend_matches_elements_roles_and_verified_families(self):
-        roles = family_roles()
-        lanes = tuple((element,) for element in BEATS)
-        guide = recommend(30, 53, lanes, roles)
-        self.assertEqual(guide.stages, (53,))
-        self.assertEqual(guide.url, LANE_GUIDE)
-        self.assertIn("通用推荐", source_label(guide.url))
-        self.assertEqual(len(set(u.family for u in guide.units)), 15)
-        for lane, (enemy,) in enumerate(lanes):
-            front = roles[guide.board[5 + lane].family]
-            damage = roles[guide.board[15 + lane].family]
-            self.assertIn(front[1], {"Tank", "Guardian"})
-            self.assertEqual(damage[1], "DPS")
-            self.assertEqual((BEATS[front[0]], BEATS[damage[0]]), (enemy, enemy))
-        self.assertEqual(roles[guide.board[12].family][1], "Healer")
-        roster = {u.family for u in guide.units} - {guide.board[14].family}
-        short = recommend(30, 53, lanes, roster)
-        self.assertEqual({u.family for u in short.units}, roster)
-        self.assertEqual(recommend(30, 53, lanes, sorted(roster)).key, short.key)
-        self.assertIsNone(recommend(30, 53, lanes, {u for u in roles if roles[u][1] == "DPS"}))
-
 
 class BackupTests(unittest.TestCase):
     def test_custom_candidate_catalog_matches_roles_and_bundled_portraits(self):
@@ -387,6 +362,7 @@ class BackupTests(unittest.TestCase):
 
 class GuideRoutingTests(unittest.TestCase):
     def setUp(self):
+        self.fetch_monsaba = self.enterContext(patch("toolbox.mainline.fetch_monsaba", return_value={}))
         self.worker = Runtime(Mock())
         self.worker.begin()
         self.worker.portraits.load = Mock()
@@ -432,15 +408,16 @@ class GuideRoutingTests(unittest.TestCase):
         self.assertFalse(self.worker.status.backup_names)
 
     @patch("toolbox.mainline.fetch_chapter", side_effect=OSError("offline"))
-    @patch("toolbox.mainline.boss_guides", side_effect=OSError("offline"))
     @patch("toolbox.mainline.Editor")
-    def test_offline_boss_uses_only_local_backup_and_shows_both_counters(self, edit, boss, chapter):
+    def test_offline_boss_uses_only_local_backup_and_shows_both_counters(self, edit, chapter):
+        self.scene = replace(self.scene, stage=(31, 50))
+        self.fetch_monsaba.side_effect = OSError("offline")
         editor = edit.return_value
         editor.scan.side_effect = lambda sprites: set(sprites.values())
         editor.io.read.return_value = self.frame, self.scene
         editor.apply.return_value = lambda frame, native: True
         self.observe(self.scene)
-        boss.assert_called_once()
+        self.fetch_monsaba.assert_called_once()
         self.assertTrue(self.worker.portraits.load.call_args.kwargs["cached_only"])
         self.assertEqual(set(editor.scan.call_args.args[0].values()), BACKUP_CORE.keys() | BACKUP_POOL.keys())
         self.assertEqual(editor.scan.call_count, 1)
@@ -549,76 +526,61 @@ class GuideRoutingTests(unittest.TestCase):
         with self.assertRaisesRegex(FormationError, "五路预览已变化"):
             board.swipe((10, 10), (20, 20), guard=lambda frame, scene: True)
 
-    @patch("toolbox.mainline.boss_guides")
     @patch("toolbox.mainline.Editor")
-    def test_boss_uses_guide_before_first_fight_then_tries_distinct_secondary_and_stops(self, edit, fetch_boss):
-        self.worker.begin(backup_candidates=tuple(BACKUP_POOL)[:4])
-        primary = chapter_guide(50, grid())
-        duplicate = replace(primary, source_url=TATADEX + "/en/campaign/30-50")
-        swapped = list(duplicate.board)
-        swapped[0], swapped[1] = swapped[1], swapped[0]
-        alternate = replace(duplicate, board=tuple(swapped))
-        fetch_boss.return_value = (duplicate, alternate)
-        self.worker.chapter_cache[30] = (primary,)
-        editor = edit.return_value
-        editor.scan.side_effect = lambda sprites: set(sprites.values())
-        editor.io.read.return_value = self.frame, self.scene
-        editor.apply.return_value = lambda frame, native: True
+    def test_new_chapters_try_both_sources_before_using_backup(self, edit):
+        for is_boss in (False, True):
+            with self.subTest(boss=is_boss):
+                self.worker = Runtime(Mock(), backup_options={"backup_candidates": tuple(BACKUP_POOL)[:4]})
+                self.worker.portraits.load = Mock()
+                self.worker.send = Mock(return_value=True)
+                self.worker.begin()
+                self.fetch_monsaba.reset_mock()
+                editor = edit.return_value
+                editor.reset_mock()
+                scene = replace(self.scene, stage=(31, 50 if is_boss else 51), boss=is_boss)
+                level = scene.stage[1]
+                primary = replace(chapter_guide(level, grid()), chapter=31)
+                swapped = list(primary.board)
+                swapped[0], swapped[1] = swapped[1], swapped[0]
+                alternate = replace(primary, board=tuple(swapped), source_url=MONSABA + PAGE, cached=True)
+                duplicate = replace(alternate, board=primary.board)
+                self.worker.chapter_cache[31] = (primary, replace(primary, board=tuple(swapped), anchor="alt"))
+                self.fetch_monsaba.return_value = {scene.stage: [duplicate, alternate]}
+                editor.scan.side_effect = lambda sprites: set(sprites.values())
+                editor.io.read.return_value = self.frame, scene
+                editor.apply.return_value = lambda *_: True
 
-        def retry():
-            self.observe(Scene("battle", self.scene.stage))
-            self.observe(Scene("defeat", point=(173, 857)))
-            self.observe(self.scene)
+                def retry():
+                    self.observe(Scene("battle", scene.stage))
+                    self.observe(Scene("defeat", point=(173, 857)))
+                    self.observe(scene)
 
-        self.observe(self.scene)
-        fetch_boss.assert_not_called()
-        self.assertEqual(self.worker.session.stage, self.scene.stage)
-        self.assertEqual(editor.apply.call_args.args[0], primary)
-        self.assertEqual(self.worker.session.attempt_keys(), {primary.key})
-        retry()
-        first = editor.apply.call_args.args[0]
-        self.assertTrue(first.backup_names)
-        self.assertEqual(self.worker.status.backup_attempts, 1)
-        self.assertEqual(self.worker.status.attempts, 1)
-        self.assertEqual(self.worker.status.guide_url, "")
-        retry()
-        second = editor.apply.call_args.args[0]
-        self.assertTrue(second.backup_names)
-        self.assertEqual(list(self.worker.session.backups[self.scene.stage]), [first.key, second.key])
-        self.assertNotEqual(first.key, second.key)
-        fetch_boss.assert_not_called()
-        retry()
-        fetch_boss.assert_called_once_with(30, 50, cache_dir=None)
-        self.assertEqual(editor.apply.call_args.args[0], alternate)
-        self.assertEqual(self.worker.session.attempt_keys(), {primary.key, alternate.key})
-        retry()
-        self.assertEqual(self.worker.status.guide_url, alternate.url)
-        self.assertIn("已尝试两套", self.worker.status.message)
-        self.assertEqual(self.worker.status.backup_attempts, 2)
-        self.assertEqual(self.worker.send.call_count, 8)
-        self.assertEqual(editor.scan.call_count, 4)
-        self.assertFalse(self.worker.enabled.is_set())
+                self.observe(scene)
+                if not is_boss:
+                    editor.apply.assert_not_called()
+                    retry()
+                self.fetch_monsaba.assert_not_called()
+                self.assertEqual(editor.apply.call_args.args[0], primary)
+                retry()
+                self.fetch_monsaba.assert_called_once_with(None)
+                self.assertEqual(editor.apply.call_args.args[0], alternate)
+                self.assertTrue(self.worker.status.guide_cached)
+                retry()
+                self.assertTrue(editor.apply.call_args.args[0].backup_names)
+                self.assertEqual(self.worker.status.attempts, 2)
+                self.assertEqual(self.worker.status.backup_attempts, 1)
 
-    @patch("toolbox.mainline.boss_guides")
-    def test_ordinary_sources_evaluated_in_order(self, boss):
-        exact = chapter_guide(53, grid(14))
-        near = chapter_guide(55, grid())
-        scene = replace(self.scene, stage=(30, 53), boss=False)
-        generic = recommend(30, 53, LANES, family_roles())
-        self.worker.lane_guide = Mock(return_value=generic)
+    def test_duplicate_or_nearby_guides_do_not_get_a_new_attempt(self):
+        scene = replace(self.scene, stage=(31, 53), boss=False)
+        exact = replace(chapter_guide(53, grid()), chapter=31)
+        near = replace(exact, stages=(54,))
+        self.worker.set_stage(scene.stage)
+        self.worker.record_fight((exact, exact.key))
+        self.fetch_monsaba.return_value = {scene.stage: [replace(exact, source_url=MONSABA + PAGE)]}
+        self.worker.backup_guide = Mock(return_value=best_backup(31, 53, LANES, family_roles(), set()))
         editor = Mock()
-        editor.scan.return_value = set(family_roles())
-        order = self.worker.guide_candidates(self.worker.epoch, editor, self.frame, scene, (near, exact), set())
-        self.assertEqual(next(order), exact)
-        self.assertTrue(next(order).backup_names)
-        self.assertEqual(next(order), near)
-        self.worker.lane_guide.assert_not_called()
-        self.assertEqual(list(order), [generic])
-        self.worker.lane_guide.return_value = None
-        editor.scan.return_value = set()
-        self.assertEqual(list(self.worker.guide_candidates(
-            self.worker.epoch, editor, self.frame, scene, (near, exact), {exact.key})), [near])
-        boss.assert_not_called()
+        order = list(self.worker.guide_candidates(self.worker.epoch, editor, self.frame, scene, (near,), {exact.key}))
+        self.assertEqual([g.key for g in order if g.key != exact.key], [self.worker.backup_guide.return_value.key])
 
     @patch("toolbox.mainline.Editor")
     def test_31_9_keeps_critter_positions_with_one_unconfirmed_and_skips_repeat(self, edit):
@@ -631,14 +593,13 @@ class GuideRoutingTests(unittest.TestCase):
         same_board = replace(short, stages=(8,), anchor="stage-31-8")
         near_cells = cells.copy()
         near_cells[2], near_cells[3] = near_cells[3], near_cells[2]
-        near = Guide(31, (11,), "stage-31-11", "", source_board(near_cells))
-        self.worker.chapter_cache[31] = (same_board, near, exact)
+        secondary = Guide(31, (9,), "", "", source_board(near_cells), MONSABA + PAGE)
+        self.worker.chapter_cache[31] = (same_board, exact)
+        self.fetch_monsaba.return_value = {scene.stage: [replace(short, source_url=MONSABA + PAGE), secondary]}
         self.worker.set_stage(scene.stage)
         self.worker.session.failed = scene.stage
-        self.worker.lane_guide = Mock(side_effect=AssertionError("unexpected generic formation"))
         editor = edit.return_value
-        editor.scan.side_effect = [{unit.family for unit in short.units}, set(BACKUP_CORE),
-                                   {unit.family for unit in near.units}]
+        editor.scan.side_effect = [{unit.family for unit in short.units}, {unit.family for unit in secondary.units}]
         editor.io.read.return_value = self.frame, replace(scene, full=False, count=14)
         editor.apply.return_value = lambda frame, native: True
 
@@ -655,9 +616,9 @@ class GuideRoutingTests(unittest.TestCase):
         self.observe(Scene("defeat", point=(173, 857)))
         editor.io.read.return_value = self.frame, scene
         self.observe(scene)
-        self.assertEqual(editor.apply.call_args.args[0], near)
-        self.assertEqual(self.worker.session.attempt_keys(), {exact.key, near.key})
-        self.assertEqual(editor.scan.call_count, 3)
+        self.assertEqual(editor.apply.call_args.args[0], secondary)
+        self.assertEqual(self.worker.session.attempt_keys(), {exact.key, secondary.key})
+        self.assertEqual(editor.scan.call_count, 2)
         self.assertEqual(self.worker.status.unrecognized, ())
 
     @patch("toolbox.mainline.Editor")
@@ -697,7 +658,6 @@ class GuideRoutingTests(unittest.TestCase):
         exact = chapter_guide(9, grid(14))
         scene = replace(self.scene, stage=(30, 9), boss=False)
         self.worker.chapter_cache[30] = (exact,)
-        self.worker.lane_guide = Mock(return_value=None)
         edit.return_value.scan.return_value = {u.family for u in exact.units[:-1]}
         self.worker.fight_with_guide(self.worker.epoch, self.frame, scene)
         edit.return_value.apply.assert_not_called()
@@ -709,24 +669,21 @@ class GuideRoutingTests(unittest.TestCase):
         scene = replace(self.scene, stage=(30, 53), boss=False)
         self.worker.set_stage(scene.stage)
         self.worker.chapter_cache[30] = ()
-        generic = recommend(30, 53, LANES, family_roles())
-        self.worker.lane_guide = Mock(return_value=generic)
         editor = edit.return_value
-        editor.scan.return_value = {u.family for u in generic.units}
+        editor.scan.return_value = set(family_roles())
         editor.io.read.return_value = np.zeros_like(self.frame), scene
         with self.assertRaisesRegex(FormationError, "五路预览已变化"):
             self.worker.fight_with_guide(self.worker.epoch, self.frame, scene)
         editor.apply.assert_not_called()
         self.worker.send.assert_not_called()
 
-    @patch("toolbox.mainline.boss_guides", return_value=())
     @patch("toolbox.mainline.Editor")
-    def test_boss_without_same_stage_guide_pauses_before_board_input(self, edit, fetch_boss):
+    def test_boss_without_same_stage_guide_pauses_before_board_input(self, edit):
         scene = replace(self.scene, stage=(30, 55))
         edit.return_value.scan.return_value = set()
         self.worker.chapter_cache[30] = (chapter_guide(56, grid()),)
         self.observe(scene)
-        fetch_boss.assert_called_once_with(30, 55, cache_dir=None)
+        self.fetch_monsaba.assert_not_called()
         edit.return_value.apply.assert_not_called()
         self.worker.send.assert_not_called()
         self.assertFalse(self.worker.enabled.is_set())

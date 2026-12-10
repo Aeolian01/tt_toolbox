@@ -8,7 +8,8 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from toolbox.local import ROOT, cache_history, install_mainline_cache
-from toolbox.mainline_guides import SITE, TATADEX, family_by_sprite, reviewed_path
+from toolbox.mainline_guides import MONSABA, SITE, family_by_sprite, reviewed_path
+from toolbox.mainline_monsaba import CACHE_FILE, DATA_PATH, PAGE, normalize_monsaba
 from tools.update_mainline_cache import Downloads, Refresh
 
 
@@ -24,11 +25,10 @@ def article(chapter, stage=10):
             f'data-stages="{stage}">{cells}</article>').encode()
 
 
-def boss(chapter, stage):
-    cells = "".join(f'<li class="fcell"><img src="/tatari/{name}.webp"></li>'
-                    if name else '<li class="fcell-e"></li>' for name in team())
-    return (f'<div role="img" aria-label="Team for stage {chapter}-{stage}, top row faces the enemy:">'
-            f'<ul class="grid-cols-5">{cells}</ul></div>').encode()
+def monsaba(*levels):
+    board = {str(i): family for i, family in enumerate(team()) if family}
+    stages = {level: [{"b": board}] for level in levels}
+    return ("window.STAGE_DATA=" + json.dumps({"stages": stages}) + ";").encode()
 
 
 class CacheTests(unittest.TestCase):
@@ -37,20 +37,20 @@ class CacheTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.cache = Path(tmp.name) / "extras/mainline-cache"
         self.local = Path(tmp.name) / "user"
-        for folder in ("sprites", "critter-formations", "tatadex"):
+        for folder in ("sprites", "critter-formations", "monsaba"):
             (self.cache / folder).mkdir(parents=True)
         self.page = self.cache / "critter-formations/30.html"
         self.page.write_bytes(article(30))
-        self.boss = self.cache / "tatadex/30-50.html"
-        self.boss.write_bytes(boss(30, 50))
+        self.monsaba = self.cache / CACHE_FILE
+        self.monsaba.write_bytes(normalize_monsaba(monsaba("31-10")))
         self.sprite = self.cache / "sprites/bubbit.png"
         self.png = (ROOT / "extras/mainline-cache/sprites/bubbit.png").read_bytes()
         self.sprite.write_bytes(self.png)
         self.pages = {
             "/": b'<a href="/chapter/30/"></a><a class="is-empty" href="/chapter/31/"></a>',
-            "/en/campaign": b'<a href="/en/campaign/30-50"></a>',
             "/chapter/30/": article(30),
-            "/en/campaign/30-50": boss(30, 50),
+            PAGE: b'<script src="../../wiki/assets/stages-data.js?v=test"></script>',
+            DATA_PATH + "?v=test": monsaba("31-10"),
         }
         self.requests = []
         catalog = {name: name for name in team() if name} | {"bubbit": "bubbit"}
@@ -75,11 +75,10 @@ class CacheTests(unittest.TestCase):
         updater.run()
         return updater
 
-    def test_index_discovers_chapters_bosses_and_reviewed_json_once(self):
+    def test_index_discovers_chapters_and_refreshes_monsaba_once(self):
         self.pages["/"] += b'<a href="/chapter/77/"></a>' * 2 + b'<a href="https://elsewhere/chapter/78/"></a>'
         self.pages["/chapter/77/"] = article(77)
-        self.pages["/en/campaign"] += b'<a href="/en/campaign/31-20"></a><a href="/en/campaign/31-21"></a>'
-        self.pages["/en/campaign/31-20"] = boss(31, 20)
+        self.pages[DATA_PATH + "?v=test"] = monsaba("31-10", "31-11")
         cells = team()
         record = dict(selected_for_website=True, website_stage_numbers=[10],
                       board=[cells[i:i+5] for i in range(0, 25, 5)])
@@ -87,11 +86,12 @@ class CacheTests(unittest.TestCase):
         first = self.refresh()
         self.assertEqual(first.new_chapters, {77})
         self.assertEqual(set(first.changed), {"critter-formations/77.html", "critter-formations/77.json",
-                                              "tatadex/31-20.html"})
+                                              CACHE_FILE})
         self.assertEqual(self.requests.count((SITE, "/chapter/77/")), 1)
         self.assertNotIn((SITE, "/chapter/31/"), self.requests)
         self.assertNotIn((SITE, "/chapter/78/"), self.requests)
-        self.assertNotIn((TATADEX, "/en/campaign/31-21"), self.requests)
+        self.assertEqual(self.requests.count((MONSABA, DATA_PATH + "?v=test")), 1)
+        self.assertEqual(first.monsaba_stages, {(31, 10), (31, 11)})
         previous = cache_history(self.cache)
         self.pages["/chapter/77/"] += b"<!-- volatile metadata -->"
         self.assertFalse(self.refresh().changed)
@@ -101,15 +101,15 @@ class CacheTests(unittest.TestCase):
     def test_offline_bad_and_partial_pages_preserve_previous_snapshot(self):
         for path in list(self.pages):
             self.pages[path] = TimeoutError()
-        self.assertEqual(len(self.refresh().kept), 4)
+        self.assertEqual(len(self.refresh().kept), 3)
         self.assertEqual(self.page.read_bytes(), article(30))
-        self.assertEqual(self.boss.read_bytes(), boss(30, 50))
+        self.assertEqual(self.monsaba.read_bytes(), normalize_monsaba(monsaba("31-10")))
         self.pages["/chapter/30/"] = article(30, 20)
-        self.pages["/en/campaign/30-50"] = boss(30, 60)
+        self.pages[DATA_PATH + "?v=test"] = monsaba("32-10")
         self.pages[reviewed_path(30)] = b"{broken"
         self.assertFalse(self.refresh().changed)
         self.assertEqual(self.page.read_bytes(), article(30))
-        self.assertEqual(self.boss.read_bytes(), boss(30, 50))
+        self.assertEqual(self.monsaba.read_bytes(), normalize_monsaba(monsaba("31-10")))
 
     def test_retries_transient_errors_but_not_404(self):
         for code, count in [(429, 3), (503, 3), (404, 1)]:
@@ -139,10 +139,10 @@ class CacheTests(unittest.TestCase):
         original = self.page.read_bytes()
         install_mainline_cache(self.local, self.cache)
         local_page = self.local / "critter-formations/30.html"
-        custom = self.local / "tatadex/30-50.html"
+        custom = self.local / CACHE_FILE
         custom.write_bytes(b"newer local data")
         self.pages["/chapter/30/"] += article(30, 20)
-        self.pages["/en/campaign/30-50"] += boss(30, 50)
+        self.pages[DATA_PATH + "?v=test"] = monsaba("31-10", "31-11")
         self.refresh()
         intermediate = self.page.read_bytes()
         self.pages["/chapter/30/"] += article(30, 30)

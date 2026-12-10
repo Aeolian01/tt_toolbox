@@ -16,9 +16,9 @@ import cv2
 
 from toolbox.local import ROOT, cache_history, write_bytes
 from toolbox.mainline_formation import Portraits, SPRITE_LIMIT
-from toolbox.mainline_guides import (REVIEWED, SITE, TATADEX, family_by_sprite, fetch,
+from toolbox.mainline_guides import (MONSABA, REVIEWED, SITE, family_by_sprite, fetch,
                                       parse_chapter, reviewed_chapter, reviewed_path)
-from toolbox.mainline_tatadex import parse_boss
+from toolbox.mainline_monsaba import CACHE_FILE, PAGE, download_monsaba, parse_monsaba_cache
 
 
 class Index(HTMLParser):
@@ -87,7 +87,7 @@ def valid_sprite(content):
 
 
 def stages(guides):
-    return {stage for guide in guides for stage in guide.stages}
+    return {(guide.chapter, stage) for guide in guides for stage in guide.stages}
 
 
 class Refresh:
@@ -101,7 +101,7 @@ class Refresh:
         self.errors = []
         self.chapters = set()
         self.existing_chapters = set()
-        self.bosses = set()
+        self.monsaba_stages = set()
 
     def index(self, origin, path, pattern):
         try:
@@ -123,16 +123,10 @@ class Refresh:
                     if (m := re.fullmatch(r"critter-formations/([1-9]\d{0,2})\.(?:html|json)", name))}
         self.existing_chapters = chapters.copy()
         chapters.update(n for n, in self.index(SITE, "/", r"/chapter/([1-9]\d{0,2})/"))
-        bosses = {tuple(map(int, m.groups())) for name in known
-                  if (m := re.fullmatch(r"tatadex/([1-9]\d{0,2})-([1-9]\d{0,2})\.html", name))}
-        bosses.update((c, s) for c, s in self.index(TATADEX, "/en/campaign",
-                                                    r"/en/campaign/([1-9]\d{0,2})-([1-9]\d{0,2})")
-                      if s % 10 == 0)
         for c in sorted(chapters):
             yield (f"critter-formations/{c}.html", SITE, f"/chapter/{c}/", partial(chapter_html, c))
             yield (f"critter-formations/{c}.json", REVIEWED, reviewed_path(c), partial(chapter_json, c))
-        for c, s in sorted(bosses):
-            yield (f"tatadex/{c}-{s}.html", TATADEX, f"/en/campaign/{c}-{s}", partial(parse_boss, c, s))
+        yield (CACHE_FILE, MONSABA, PAGE, parse_monsaba_cache)
 
     def guide(self, source):
         name, origin, path, parse = source
@@ -144,7 +138,11 @@ class Refresh:
             previous = ()
         try:
             limit = 2_000_000 if origin == REVIEWED else 1_000_000
-            fresh = self.downloads.get(origin, lambda: fetch(path, limit, origin=origin))
+            if origin == MONSABA:
+                fresh = download_monsaba(lambda path, limit, *, origin: self.downloads.get(
+                    origin, lambda: fetch(path, limit, origin=origin)))
+            else:
+                fresh = self.downloads.get(origin, lambda: fetch(path, limit, origin=origin))
             guides = parse(fresh)
             if not guides:
                 return name, before, None, bool(previous), "没有可用阵容"
@@ -202,13 +200,13 @@ class Refresh:
                         self.skipped.append(note)
                         continue
                 self.record(name, before, data, valid)
-                if name.startswith("tatadex/"):
-                    self.bosses.add(Path(name).stem)
+                if name == CACHE_FILE:
+                    self.monsaba_stages = stages(parse_monsaba_cache(data))
                 else:
                     self.chapters.add(int(Path(name).stem))
         self.sprites()
-        if not self.chapters or not self.bosses:
-            self.errors.append("缺少可用章节或首领攻略")
+        if not self.chapters:
+            self.errors.append("缺少可用的主线章节攻略")
         if self.errors:
             raise ValueError("必要的离线缓存不完整，停止提交和打包")
         history = self.root.parent / "mainline-cache-history.json"
@@ -225,7 +223,7 @@ class Refresh:
         lines = ["## 主线攻略缓存更新", "",
                  f"- 章节数 {len(chapters)}，最高章节 {max(chapters, default=0)}",
                  "- 新增章节 " + ("、".join(map(str, sorted(self.new_chapters))) or "无"),
-                 f"- 首领关 {len(self.bosses)} 个",
+                 f"- Monsaba 主线关卡 {len(self.monsaba_stages)} 个",
                  f"- 新增或更新攻略文件 {sum(not p.startswith('sprites/') for p in self.changed)} 个",
                  f"- 补齐图标 {sum(p.startswith('sprites/') for p in self.changed)} 张"]
         for title, entries in (("更新文件", self.changed), ("保留已有缓存", self.kept),

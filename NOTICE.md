@@ -18,7 +18,7 @@ AOSP 的 ADB 主程序采用 Apache-2.0，第三方组件按各自的许可分�
 
 ## 主线攻略和图标
 
-主线缓存中的章节攻略来自 Critter Formations，首领攻略来自 Tatadex，塔塔图标来自 Critter Formations 及其参考配阵工具。随包保留原始攻略和图标文件。[Critter Formations](https://critterformations.com/) · [Tatadex](https://tatadex.site/) · [配阵工具](https://jeremycanlas.github.io/clash-of-critters-horde-planner/)
+主线攻略缓存来自 Critter Formations 和 Monsaba。塔塔图标来自 Critter Formations 及其参考配阵工具。[Critter Formations](https://critterformations.com/) · [Monsaba](https://monsaba.com/en/wiki/stages) · [配阵工具](https://jeremycanlas.github.io/clash-of-critters-horde-planner/)
 
 ## 便携版 Python 和依赖
 

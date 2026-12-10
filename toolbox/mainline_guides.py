@@ -16,8 +16,7 @@ from .local import write_bytes
 
 SITE = "https://critterformations.com"
 REVIEWED = "https://raw.githubusercontent.com"
-TATADEX = "https://tatadex.site"
-LANE_GUIDE = "https://clashcritters.com/guides/best-chapter-tatari-formations/"
+MONSABA = "https://monsaba.com"
 MAX_DISTANCE = 5
 MAX_RETRIES = 2
 LINEUP_SIZES = (14, 15)
@@ -45,10 +44,8 @@ def sprite_tiers():
 
 
 def source_label(url):
-    if url == LANE_GUIDE:
-        return "通用推荐 · 五路元素与站位"
-    if url.startswith(TATADEX + "/"):
-        return "攻略来源 · Tatadex"
+    if url.startswith(MONSABA + "/"):
+        return "攻略来源 · Monsaba"
     return "攻略来源 · Critter Formations" if url else ""
 
 
