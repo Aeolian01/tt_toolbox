@@ -13,7 +13,7 @@ import webbrowser
 from PIL import Image, ImageTk
 
 from toolbox.android import saved_adb_path
-from toolbox.backup_dialog import BackupDialog, t2_icon
+from toolbox.backup_dialog import t2_icon
 from toolbox.connections import ConnectionMonitor
 from toolbox.desktop_lock import SingleInstance
 from toolbox.local import (DATA, DEFAULTS, MAINLINE_CLEAR_DIRECTORY, install_mainline_cache, load_settings,
@@ -57,7 +57,7 @@ class App:
         try:
             install_mainline_cache(data / "mainline-cache")
         except OSError as exc:
-            notices.append(f"内置主线缓存未能补齐 · {exc}")
+            notices.append(f"主线识别图标或旧攻略清理失败 · {exc}")
         device = self.settings["device"]
         self.adb = tk.StringVar(value=saved_adb_path(device["adb"]))
         self.serial = tk.StringVar(value=device["serial"])
@@ -176,7 +176,7 @@ class App:
             return
         if mode == "mainline":
             ttk.Label(tab, text="开始前请先卸下物品。塔塔建议使用 T1 或 T2 外观，方便识别。\n"
-                                "在主线地图或上阵页按 F8。首领战前按攻略布阵，普通关先用现有阵容。",
+                                "在主线地图或上阵页按 F8。按塔塔鱼本关阵容开战，覆盖第 39 至 53 章。",
                       wraplength=440, justify="left").pack(anchor="w")
             self.guide_url = ""
             actions = ttk.Frame(tab)
@@ -184,10 +184,8 @@ class App:
             self.guide_button = ttk.Button(actions, text="打开攻略", state="disabled",
                                            command=lambda: webbrowser.open(self.guide_url))
             self.guide_button.pack(side="left")
-            ttk.Button(actions, text="打开主线缓存文件夹", command=lambda: self.open_directory("mainline-cache")).pack(
+            ttk.Button(actions, text="打开主线图标文件夹", command=lambda: self.open_directory("mainline-cache/sprites")).pack(
                 side="left", padx=(5, 0))
-            self.backup_button = ttk.Button(actions, text=BackupDialog.TITLE, command=self.edit_backup_candidates)
-            self.backup_button.pack(side="left", padx=(5, 0))
             clear_actions = ttk.Frame(tab)
             clear_actions.pack(anchor="w", pady=(5, 0))
             self.save_clear_screenshots = tk.BooleanVar(value=self.settings[mode]["save_clear_screenshots"])
@@ -331,17 +329,6 @@ class App:
         current = self.coordinator.current
         if current and current.mode == "mainline":
             current.runtime.configure_clear_screenshots(enabled, folder)
-
-    def edit_backup_candidates(self):
-        if self.backup_dialog is not None:
-            self.backup_dialog.lift()
-            return
-        current = self.coordinator.current
-        if self.coordinator.resume_from or (current and current.mode == "mainline" and current.status().running):
-            self.note.set("请按 F9 暂停主线后修改通用阵容。")
-            return
-        self.backup_dialog = BackupDialog(self)
-        self.backup_dialog.show()
 
     def save_frame(self):
         if self.frame is None:
@@ -533,8 +520,6 @@ class App:
             button.configure(state="normal" if ready_now else "disabled")
         self.guide_url = status.guide_url if self.mode == "mainline" else ""
         self.guide_button.configure(state="normal" if self.guide_url else "disabled")
-        busy = self.mode == "mainline" and (status.running or self.coordinator.resume_from)
-        self.backup_button.configure(state="disabled" if busy else "normal")
         self.show_unrecognized(status.unrecognized if self.mode == "mainline" else ())
         if status.frame is not self.frame:
             self.frame = status.frame

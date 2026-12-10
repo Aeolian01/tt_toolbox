@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import re
+from shutil import rmtree
 from tempfile import NamedTemporaryFile
 
 import cv2
@@ -66,23 +67,37 @@ def write_json(path, data):
 
 
 def cache_history(source):
-    path = source.parent / "mainline-cache-history.json"
+    path = source.parent / "mainline-portrait-history.json"
     if not path.exists():
         return {}
     history = read_json(path)
     if any(not isinstance(values, list) or not values or
            any(not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value) for value in values)
            for values in history.values()):
-        raise ValueError("主线缓存校验记录格式无效")
+        raise ValueError("主线识别图标校验记录格式无效")
     return history
 
 
 def install_mainline_cache(target, source=ROOT / "extras/mainline-cache"):
+    target = target.resolve()
+    for name in ("critter-formations", "monsaba"):
+        legacy = target / name
+        try:
+            if legacy.is_symlink():
+                legacy.unlink()
+            elif legacy.is_junction():
+                legacy.rmdir()
+            elif legacy.is_dir() and legacy.resolve().parent == target:
+                rmtree(legacy)
+            elif legacy.is_file():
+                legacy.unlink()
+        except FileNotFoundError:
+            pass  # Another instance already cleaned the old cache.
     try:
         history = cache_history(source)
     except (OSError, ValueError):
         history = {}  # Missing files can still be installed without a trusted upgrade history.
-    for shipped in source.glob("*/*"):
+    for shipped in (source / "sprites").glob("*.png"):
         if not shipped.is_file():
             continue
         relative = shipped.relative_to(source)
@@ -91,7 +106,7 @@ def install_mainline_cache(target, source=ROOT / "extras/mainline-cache"):
             try:
                 write_bytes(destination, shipped.read_bytes(), overwrite=False)
             except FileExistsError:
-                pass  # Another instance or an online refresh won the race.
+                pass  # Another instance installed the same portrait.
         elif len(versions := history.get(relative.as_posix(), ())) > 1 and destination.is_file():
             # The final digest is the shipped revision. Never overwrite an unknown local edit.
             if sha256(destination.read_bytes()).hexdigest() in versions[:-1]:

@@ -15,7 +15,7 @@ from toolbox.mainline import (CHAPTER_SETTLE_SECONDS, TRANSITION_SECONDS, UNLOCK
                               BoardInput, Cancelled, Runtime, Session)
 from toolbox.mainline_formation import (RECOGNITION_ATTEMPTS, Card, Editor, FormationError, LEFT, Portraits, RIGHT,
                                        RosterCache, RosterChanged, board_patch, card_patch)
-from toolbox.mainline_guides import Guide, Unit, candidates, parse_chapter
+from toolbox.mainline_guides import Guide, Unit
 from toolbox.mainline_vision import BOARD_POINTS, Detector, Scene, SIZE
 
 
@@ -28,7 +28,8 @@ SHORT_LINEUP = Scene("confirm-short", point=(318, 541))
 
 def lineup(stages=(15,), *, name="current", offset=0, count=15):
     units = tuple(Unit(f"unit-{n + offset}", f"塔塔 {n + offset}", "T3") for n in range(count))
-    return Guide(30, stages, f"stage-30-{name}", "2026-11-28", units + (None,) * (25 - count))
+    return Guide(30, stages, f"stage-30-{name}", "2026-11-28", units + (None,) * (25 - count),
+                 source_url="https://www.bilibili.com/video/BV1i11YzSE5M/?t=9")
 
 
 class GuideTests(unittest.TestCase):
@@ -42,49 +43,6 @@ class GuideTests(unittest.TestCase):
         second = replace(guide, board=(heliabloom,) + guide.board[1:])
         self.assertEqual(first.key, second.key)
         self.assertEqual(first.matching_sprites["solaflora-glitter"], "buddi")
-        self.assertEqual(list(candidates((first, second), 15)), [first])
-
-    def test_parses_explicit_placements_for_fourteen_or_fifteen_units(self):
-        def article(count):
-            cells = "".join(
-                f'<div class="cell occupied"><img src="/sprites/unit-{i}.png" '
-                f'alt="Unit {i} · T3 · row {i // 5 + 1}, column {i % 5 + 1}"></div>'
-                for i in range(count)
-            ) + '<div class="cell"></div>' * (25 - count)
-            return ('<article class="stage" id="stage-30-15" data-chapter="30" '
-                    f'data-stages="15,16,19">{cells}</article>')
-
-        for count in (14, 15):
-            (guide,) = parse_chapter(30, article(count))
-            self.assertEqual(guide.stages, (15, 16, 19))
-            self.assertEqual(len(guide.units), count)
-            self.assertIsNone(guide.board[count])
-            self.assertTrue(guide.url.endswith("#stage-30-15"))
-        self.assertEqual(parse_chapter(30, article(13)), ())
-        html = article(15)
-        for damaged in (html.replace("column 1", "column 2", 1), html.replace("unit-1.png", "unit-0.png"),
-                        html.replace('data-stages="15,16,19"', 'data-stages=""'),
-                        html.replace("<img", "<span", 1)):
-            self.assertEqual(parse_chapter(30, damaged), ())
-        duplicate_family = html.replace("unit-0.png", "solaflora.png").replace("unit-1.png", "heliabloom.png")
-        self.assertEqual(parse_chapter(30, duplicate_family), ())
-
-    def test_exact_then_nearest_same_type_skips_tried_and_duplicate_boards(self):
-        exact = lineup((15, 16), name="15")
-        near = lineup((12, 13, 14), name="12", offset=15)
-        dup = replace(near, anchor="stage-30-14")
-        too_far = lineup((21,), name="21", offset=30)
-        boss = lineup((10, 20), name="20", offset=45)
-        self.assertEqual(list(candidates((boss, near, too_far, exact, dup), 15)), [exact, near])
-        self.assertEqual(list(candidates((boss, exact, near), 15, {exact.key})), [near])
-        self.assertEqual(list(candidates((boss, near), 20)), [boss])
-
-    def test_explicit_fourteen_unit_guide_ranks_before_nearby_full_guide(self):
-        direct = lineup((51, 52, 53, 54), name="51", count=14)
-        nearby = lineup((55, 56, 57, 58, 59), name="55", offset=15)
-        self.assertEqual(list(candidates((nearby, direct), 53)), [direct, nearby])
-        full = replace(nearby, stages=(53,))
-        self.assertEqual(list(candidates((direct, full), 53)), [full, direct])
 
 
 class ReplayTests(unittest.TestCase):
@@ -103,7 +61,15 @@ class ReplayTests(unittest.TestCase):
         for _ in range(2):
             self.worker.step(self.worker.epoch, self.frame, scene, time.monotonic() if now is None else now)
 
+    def prepare_guided_starts(self):
+        self.enterContext(patch("toolbox.mainline.tatafish_guide", return_value=lineup()))
+        self.enterContext(patch.object(
+            self.worker, "arrange_guide",
+            side_effect=lambda epoch, editor, frame, scene, guide: self.worker.start_fight(epoch, frame, scene),
+        ))
+
     def test_new_chapter_waits_for_continuous_stable_formation(self):
+        self.prepare_guided_starts()
         self.session.stage = (36, 80)
         self.worker.transition = "victory"
         first = replace(PREP, stage=(37, 1))
@@ -148,6 +114,7 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("已补点开战 2 次", self.worker.message)
 
     def test_entering_battle_after_retry_stops_further_start_taps(self):
+        self.prepare_guided_starts()
         self.observe(PREP)
         self.observe(PREP, self.worker.deadline)
         self.assertIn("1/2", self.worker.message)
@@ -181,6 +148,7 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("仍未确认站位", self.worker.message)
 
     def test_disconnect_or_game_exit_discards_a_pending_start(self):
+        self.prepare_guided_starts()
         self.observe(PREP)
         self.worker.disconnect()
         self.observe(PREP, self.worker.deadline)
@@ -202,22 +170,8 @@ class ReplayTests(unittest.TestCase):
                          [short.point, short.point, SHORT_LINEUP.point])
         self.assertFalse(self.worker.enabled.is_set())
 
-    @patch("toolbox.mainline.fetch_chapter")
-    def test_original_lineup_then_native_win_advances_to_boss(self, fetch):
-        self.observe(PREP)
-        self.worker.send.assert_called_once()
-        self.observe(FIGHT)
-        self.observe(Scene("map"))
-        self.observe(Scene("battle", (30, 19)))
-        self.observe(Scene("map", point=(214, 868)))
-        boss = replace(PREP, stage=(30, 20), boss=True)
-        with patch.object(self.worker, "fight_with_guide") as arrange:
-            self.observe(boss)
-        arrange.assert_called_once_with(self.worker.epoch, self.frame, boss)
-        self.assertEqual(self.worker.send.call_count, 2)
-        fetch.assert_not_called()
-
     def test_map_that_closes_by_itself_still_advances_to_next_stage(self):
+        self.prepare_guided_starts()
         self.session.stage = (30, 20)
         self.worker.transition = "victory"
         self.worker.send.side_effect = (False, True)
@@ -302,6 +256,7 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("正在重连", self.worker.status.message)
 
     def test_exit_during_opening_click_keeps_recovery_armed(self):
+        self.prepare_guided_starts()
         self.worker.send.return_value = False
         self.device.foreground.return_value = False
         self.observe(PREP)
@@ -318,6 +273,7 @@ class ReplayTests(unittest.TestCase):
         self.assertTrue(self.worker.game.interrupted)
 
     def test_map_retry_can_open_the_same_stage(self):
+        self.prepare_guided_starts()
         self.session.stage = (30, 75)
         retry = Scene("map", point=(215, 868), map_retry=True)
         self.observe(retry)
@@ -346,6 +302,7 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(self.session.failed, (30, 75))
 
     def test_unlocks_once_waits_for_reward_and_returns_to_mainline(self):
+        self.prepare_guided_starts()
         self.session.stage = (30, 20)
         unlock = Scene("unlock", point=(331, 648))
         reward = Scene("milestone", point=(215, 931))
@@ -372,34 +329,10 @@ class ReplayTests(unittest.TestCase):
         self.assertFalse(self.session.tried)
 
     @patch("toolbox.mainline.Editor")
-    @patch("toolbox.mainline.fetch_chapter")
-    def test_defeat_checks_roster_then_tries_adjacent_guide(self, fetch, editor):
-        exact = lineup()
-        other = lineup((14,), name="14", offset=15)
-        fetch.return_value = (exact, other)
-        self.worker.portraits.load = Mock()
-        edit = editor.return_value
-        edit.scan.side_effect = [set(), {unit.sprite for unit in other.units}]
-        edit.apply.return_value = Mock(return_value=True)
-        edit.io.read.return_value = self.frame, PREP
-        self.observe(PREP)
-        self.observe(FIGHT)
-        self.observe(DEFEAT)
-        fetch.assert_not_called()
-        self.observe(PREP)
-        fetch.assert_called_once_with(30, cache_dir=None)
-        edit.apply.assert_called_once_with(other, other.matching_sprites)
-        self.assertEqual(self.session.tried, {(30, 15): {other.key}})
-        self.assertEqual(self.worker.status.guide_url, other.url)
-        check = self.worker.send.call_args.args[2]
-        self.assertFalse(check(self.frame, replace(PREP, full=False, count=14)))
-        self.assertTrue(check(self.frame, PREP))
-
-    @patch("toolbox.mainline.Editor")
-    @patch("toolbox.mainline.fetch_chapter")
-    def test_defeat_switches_to_fourteen_at_current_stage_then_reuses_it(self, fetch, editor):
+    @patch("toolbox.mainline.tatafish_guide")
+    def test_exact_fourteen_unit_guide_confirms_and_can_be_reused(self, fetch, editor):
         direct = lineup((51, 52, 53, 54), name="51", count=14)
-        fetch.return_value = (lineup((55,), name="55", offset=15), direct)
+        fetch.return_value = direct
         initial = replace(PREP, stage=(30, 53))
         placed = replace(initial, count=14, full=False)
         edit = editor.return_value
@@ -428,10 +361,12 @@ class ReplayTests(unittest.TestCase):
         self.observe(SHORT_LINEUP)
         self.assertEqual(self.worker.send.call_count, 2)
         self.observe(Scene("battle", initial.stage))
+        verify.return_value = True
+        edit.io.read.return_value = self.frame, replace(placed, stage=(30, 54))
         self.observe(replace(placed, stage=(30, 54)))
         self.assertEqual(self.session.stage, (30, 54))
         self.assertEqual(self.worker.send.call_count, 3)
-        fetch.assert_called_once_with(30, cache_dir=None)
+        self.assertEqual([call.args for call in fetch.call_args_list], [(30, 53), (30, 54)])
 
     def test_existing_short_lineup_prompt_requires_a_fresh_start(self):
         self.observe(SHORT_LINEUP)
@@ -500,7 +435,7 @@ class ReplayTests(unittest.TestCase):
     @patch("toolbox.mainline.Editor")
     def test_unchanged_guide_board_skips_roster_and_drags_until_a_cell_changes(self, edit):
         guide = lineup(stages=(15, 16, 17))
-        self.worker.chapter_cache[30] = (guide,)
+        self.enterContext(patch("toolbox.mainline.tatafish_guide", return_value=guide))
         self.worker.portraits.load = Mock()
         editor = edit.return_value
         editor.scan.return_value = set(guide.matching_sprites.values())
@@ -535,9 +470,8 @@ class ReplayTests(unittest.TestCase):
         guide = lineup()
         families = {unit.family for unit in guide.units}
         missing = {guide.units[0].family, guide.units[1].family}
-        self.worker.chapter_cache[30] = (guide,)
+        self.enterContext(patch("toolbox.mainline.tatafish_guide", return_value=guide))
         self.worker.portraits.load = Mock()
-        self.worker.guide_candidates = Mock(return_value=(guide,))
         editor = edit.return_value
         editor.cached_missing = missing
         editor.verify_all = False
@@ -552,11 +486,11 @@ class ReplayTests(unittest.TestCase):
         self.worker.send.assert_called_once()
 
     @patch("toolbox.mainline.Editor")
-    def test_stale_roster_rescans_before_starting_with_fourteen(self, edit):
+    def test_stale_roster_rescans_and_pauses_if_a_guide_unit_is_missing(self, edit):
         guide = lineup()
         families = {unit.family for unit in guide.units}
         lost = {guide.units[-1].family}
-        self.worker.chapter_cache[30] = (guide,)
+        self.enterContext(patch("toolbox.mainline.tatafish_guide", return_value=guide))
         self.worker.portraits.load = Mock()
         editor = edit.return_value
         editor.scan.side_effect = (families, families - lost)
@@ -566,26 +500,15 @@ class ReplayTests(unittest.TestCase):
         self.worker.fight_with_guide(self.worker.epoch, self.frame, PREP)
         self.assertEqual(editor.scan.call_count, 2)
         self.assertIs(editor.verify_all, True)
-        self.assertEqual(len(editor.apply.call_args.args[0].units), 14)
-        self.assertEqual(self.worker.transition, "confirm-short")
-        self.worker.send.assert_called_once()
-
-    @patch("toolbox.mainline.Editor")
-    @patch("toolbox.mainline.fetch_chapter", return_value=())
-    def test_two_distinct_retries_pause_before_any_more_inputs(self, fetch, editor):
-        self.session.stage = self.session.failed = PREP.stage
-        self.session.tried[PREP.stage] = {lineup().key, lineup(offset=15).key}
-        self.observe(PREP)
+        editor.apply.assert_called_once()
         self.assertFalse(self.worker.enabled.is_set())
-        self.assertIn("已尝试两套", self.worker.status.message)
-        fetch.assert_not_called()
-        editor.assert_not_called()
+        self.assertIn(guide.units[-1].family, self.session.unrecognized)
         self.worker.send.assert_not_called()
 
     @patch("toolbox.mainline.Editor")
-    @patch("toolbox.mainline.fetch_chapter")
+    @patch("toolbox.mainline.tatafish_guide")
     def test_no_verified_lineup_skips_placement_and_lists_missing_units(self, fetch, editor):
-        fetch.return_value = (lineup(),)
+        fetch.return_value = lineup()
         self.session.stage = self.session.failed = PREP.stage
         self.worker.portraits.load = Mock()
         edit = editor.return_value
@@ -595,14 +518,6 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("塔塔 14", self.worker.status.message)
         self.assertEqual(self.worker.status.guide_url, lineup().url)
         edit.apply.assert_not_called()
-        self.worker.send.assert_not_called()
-
-    @patch("toolbox.mainline.fetch_chapter", side_effect=OSError)
-    def test_unavailable_source_pauses_without_a_board_input(self, fetch):
-        self.session.stage = self.session.failed = PREP.stage
-        self.observe(PREP)
-        self.assertFalse(self.worker.enabled.is_set())
-        self.assertIn("攻略站暂时无法读取", self.worker.status.message)
         self.worker.send.assert_not_called()
 
     def test_pause_or_disconnect_during_fresh_drag_guard_prevents_dispatch(self):

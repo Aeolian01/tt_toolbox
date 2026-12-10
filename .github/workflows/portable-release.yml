@@ -47,21 +47,15 @@ jobs:
             throw "标签 $env:RELEASE_TAG 已存在，请检查版本号。"
           }
 
-  cache:
-    needs: preflight
-    permissions:
-      contents: write
-    uses: ./.github/workflows/update-mainline-cache.yml
-
   build:
-    needs: cache
+    needs: preflight
     runs-on: windows-latest
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.cache.outputs.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-python@v7
@@ -76,7 +70,7 @@ jobs:
           Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
           gh release download hunt-calibration-1080x2400 --repo $env:GITHUB_REPOSITORY --pattern hunt-calibration-1080x2400-r3.zip --dir $env:RUNNER_TEMP
 
-      - name: 构建含主线缓存的便携 ZIP 和自解压 EXE
+      - name: 构建含塔塔鱼攻略的便携 ZIP 和自解压 EXE
         run: |
           python tools/build_portable.py --runtime "$env:RUNNER_TEMP/python.zip" --calibration "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip" --output "$env:RUNNER_TEMP/$env:ZIP_NAME"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -96,7 +90,7 @@ jobs:
           compression-level: 0
 
   verify:
-    needs: [cache, build]
+    needs: build
     runs-on: windows-latest
     outputs:
       exe_hash: ${{ steps.scan.outputs.exe_hash }}
@@ -105,7 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.cache.outputs.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -127,24 +121,24 @@ jobs:
         with:
           python-version: '3.13'
           architecture: x64
-      - name: 验证首次解压、离线主线缓存和重复启动
+      - name: 验证首次解压、离线塔塔鱼攻略和重复启动
         run: |
           python tools/verify_portable.py --zip "$env:RUNNER_TEMP/reviewed/$env:ZIP_NAME" --exe "$env:RUNNER_TEMP/reviewed/tt_toolbox.exe" --version $env:RELEASE_TAG
 
   publish:
-    needs: [cache, build, verify]
+    needs: [build, verify]
     runs-on: windows-latest
     permissions:
       contents: write
     env:
-      RELEASE_SHA: ${{ needs.cache.outputs.sha }}
+      RELEASE_SHA: ${{ github.sha }}
       EXE_HASH: ${{ needs.verify.outputs.exe_hash }}
       EXE_ZIP_HASH: ${{ needs.verify.outputs.exe_zip_hash }}
       ZIP_HASH: ${{ needs.verify.outputs.zip_hash }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.cache.outputs.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -170,7 +164,7 @@ jobs:
               $announcement.TrimEnd()
               ""
             }
-            "Windows x64。两个版本均内置 Python、ADB、1080×2400 围猎 r3 校准和主线攻略与图标缓存。", "",
+            "Windows x64。两个版本均内置 Python、ADB、1080×2400 围猎 r3 校准和塔塔鱼攻略和主线识别图标。", "",
             "- 启动版：解压 $env:EXE_ZIP_NAME，双击 tt_toolbox.exe。",
             "- 目录版：完整解压 $env:ZIP_NAME，双击 start-toolbox.bat。", "",
             "SHA-256", "", "- $env:EXE_ZIP_NAME — $env:EXE_ZIP_HASH", "- 包内 tt_toolbox.exe — $env:EXE_HASH",

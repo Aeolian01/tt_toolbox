@@ -141,12 +141,6 @@ class Portraits:
 
     @staticmethod
     def download(sprite):
-        try:
-            return fetch(f"/sprites/{sprite}.png", SPRITE_LIMIT)
-        except HTTPError as exc:
-            if exc.code != 404:
-                raise
-        # The formation site serves only the forms it uses. Its reference planner has the others.
         base = sprite.removesuffix("-glitter")
         folder = "glitter" if base != sprite else "tatari"
         path = f"/clash-of-critters-horde-planner/data/images/{folder}/{base}.png"

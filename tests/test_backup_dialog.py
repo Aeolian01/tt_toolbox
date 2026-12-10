@@ -279,13 +279,7 @@ class BackupDialogTests(unittest.TestCase):
         self.assertEqual(self.app.settings, DEFAULTS)
         self.app.coordinator.current.runtime.configure_backup.assert_not_called()
 
-    def test_pending_recovery_blocks_editing_and_dialog_blocks_f8(self):
+    def test_open_dialog_blocks_f8(self):
         self.app.closing = False
         self.app.start()
         self.app.coordinator.start.assert_not_called()
-        self.dialog.destroy()
-        self.app.coordinator.resume_from = object()
-        with patch("toolbox_app.BackupDialog") as create:
-            self.app.edit_backup_candidates()
-            create.assert_not_called()
-        self.assertIn("F9", self.app.note.set.call_args.args[0])

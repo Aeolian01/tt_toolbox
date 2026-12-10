@@ -41,8 +41,7 @@ def check_gui_launch(root, data, env, command):
         "from hunt.vision import Profile\n"
         "from toolbox.local import DATA\n"
         "from toolbox.mainline_formation import Portraits\n"
-        "from toolbox.mainline_guides import fetch_chapter\n"
-        "from toolbox.mainline_monsaba import CACHE_FILE, fetch_monsaba, parse_monsaba_cache\n"
+        "from toolbox.mainline_guides import tatafish_guide\n"
         "root = tk.Tk()\n"
         "root.withdraw()\n"
         "with patch('packaged_app.ConnectionMonitor.start'):\n"
@@ -57,13 +56,10 @@ def check_gui_launch(root, data, env, command):
         "profile = Profile(DATA / 'hunt/profile.json')\n"
         "assert profile.size == (1080, 2400) and profile.verified and profile.verified_1x\n"
         "cache = DATA / 'mainline-cache'\n"
-        "monsaba_snapshot = parse_monsaba_cache((Path('extras/mainline-cache') / CACHE_FILE).read_bytes())\n"
-        "expected_monsaba = {(g.chapter, g.stages[0], g.key) for g in monsaba_snapshot}\n"
+        "assert not any((cache / name).exists() for name in ('critter-formations', 'monsaba'))\n"
         "with patch('urllib.request.OpenerDirector.open', side_effect=OSError('offline')):\n"
-        "    assert any(g.cached and 50 in g.stages for g in fetch_chapter(35, cache_dir=cache))\n"
-        "    cached_monsaba = {(chapter, stage, g.key) for (chapter, stage), guides in fetch_monsaba(cache).items()\n"
-        "                      for g in guides if g.cached}\n"
-        "    assert cached_monsaba == expected_monsaba\n"
+        "    assert tatafish_guide(42, 8).key[8] == 'goonbug'\n"
+        "    assert tatafish_guide(38, 8) is None\n"
         "    portraits = Portraits(cache)\n"
         "    portraits.load(['nekoflare', 'surgehoof', 'bubbit'], cached_only=True)\n"
         "    assert all(portraits.references[s][1] is not None for s in ('nekoflare', 'surgehoof', 'bubbit'))\n"
@@ -97,7 +93,7 @@ def check_gui_launch(root, data, env, command):
     profile.write_bytes(custom)
     snapshot = Path(__file__).resolve().parents[1] / "extras/mainline-cache"
     cache = data / "mainline-cache"
-    history = snapshot.parent / "mainline-cache-history.json"
+    history = snapshot.parent / "mainline-portrait-history.json"
     hashes = None
     if history.exists():
         if (root / "extras" / history.name).read_bytes() != history.read_bytes():
@@ -114,16 +110,20 @@ def check_gui_launch(root, data, env, command):
         shipped = root / "extras/mainline-cache" / relative
         if shipped.read_bytes() != expected or (cache / relative).read_bytes() != expected:
             raise ValueError(f"Mainline cache differs from the release snapshot: {relative}")
-    chapter = cache / "critter-formations/35.html"
-    updated = chapter.read_bytes() + b"\n"
-    chapter.write_bytes(updated)
+    for name in ("critter-formations", "monsaba"):
+        legacy = cache / name
+        legacy.mkdir()
+        (legacy / "old.json").write_text("{}", encoding="utf-8")
     missing = cache / "sprites/bubbit.png"
     missing.unlink()
+    custom_sprite = cache / "sprites/nekoflare.png"
+    customized = custom_sprite.read_bytes() + b"\n"
+    custom_sprite.write_bytes(customized)
     launch()
     if profile.read_bytes() != custom:
         raise ValueError("Relaunch replaced the user profile")
-    if chapter.read_bytes() != updated or missing.read_bytes() != (snapshot / "sprites/bubbit.png").read_bytes():
-        raise ValueError("Relaunch failed to preserve or refill the mainline cache")
+    if custom_sprite.read_bytes() != customized or missing.read_bytes() != (snapshot / "sprites/bubbit.png").read_bytes():
+        raise ValueError("Relaunch failed to preserve or refill the mainline portraits")
 
 
 def verify_zip(archive):

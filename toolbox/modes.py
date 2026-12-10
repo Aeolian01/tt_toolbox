@@ -15,8 +15,7 @@ from .android import AdbDevice, InputGate
 from .connections import DeviceChoice
 from .local import DEFAULTS, MAINLINE_CLEAR_DIRECTORY
 from .mainline import LABELS as MAINLINE_LABELS, Runtime as MainlineRuntime, Session as MainlineSession
-from .mainline_catalog import backup_limit
-from .mainline_guides import MAX_RETRIES, source_label
+from .mainline_guides import source_label
 from .mvp_runtime import Runtime as MvpRuntime
 from .wave import LABELS as WAVE_LABELS, current_slot
 from .wave_runtime import Runtime as WaveRuntime
@@ -255,12 +254,7 @@ class ModeRuntime:
                 chapter, stage = status.stage
                 phase = f"{chapter}-{stage} · {phase}"
             source = source_label(status.guide_url)
-            if status.backup_names:
-                source = "通用备用站位 · 黄框塔塔 " + "、".join(status.backup_names)
-            elif status.guide_cached:
-                source += "（本地缓存）"
-            counts = (f"攻略阵容 {status.attempts}/{MAX_RETRIES}    "
-                      f"通用备用 {status.backup_attempts}/{backup_limit(runtime.backup_candidates)}")
+            counts = "本关阵容已使用" if source and status.attempts else ""
             return Status(phase, status.message, counts, status.frame,
                           runtime.enabled.is_set(), source, status.guide_url, status.unrecognized)
         if self.mode == "wave":
