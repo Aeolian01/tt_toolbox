@@ -215,24 +215,7 @@ class Portraits:
         source = frame if native is None else native
         sy, sx = (length / base for length, base in zip(source.shape[:2], frame.shape[:2], strict=True))
         for y in (667, 746):
-            # The carousel can stop at any horizontal offset. Locate the paired vertical borders.
-            strip = (gray[y + 7:y + 70, 8:417] < 65).mean(axis=0) >= .84
-            edges = np.diff(np.r_[False, strip, False].astype(int))
-            starts = np.flatnonzero(edges == 1) + 8
-            ends = np.flatnonzero(edges == -1) + 8
-            borders = [left for left, right in zip(starts, ends, strict=True) if right - left <= 4]
-            spans = [(left, right) for left, right in zip(borders, borders[1:])
-                     if 61 <= right - left <= 64 and right < 398]
-            if spans:
-                # A dark line inside the artwork can split a full card. Require both visible
-                # borders and the expected gap to a neighbour before accepting such a card.
-                neighbors = tuple(spans)
-                for left, right in combinations(borders, 2):
-                    if (61 <= right - left <= 64 and right < 398 and (left, right) not in neighbors
-                            and any(8 <= left - end <= 11 or 8 <= start - right <= 11
-                                    for start, end in neighbors)):
-                        spans.append((left, right))
-            for x, right in spans:
+            for x, right in rack_card_spans(gray, y):
                 # Use the original pixels for the covered artwork on dimmed, deployed cards.
                 crop = source[round((y + 14) * sy):round((y + 64) * sy),
                               round((x + 4) * sx):round((right - 2) * sx)]
@@ -244,6 +227,25 @@ class Portraits:
                 if family not in results or results[family][0] < score:
                     results[family] = score, Card(family, point, card_selected(frame, point))
         return {family: card for family, (_, card) in results.items()}
+
+
+def rack_card_spans(gray, y):
+    # The carousel can stop at any horizontal offset. Locate the paired vertical borders.
+    strip = (gray[y + 7:y + 70, 8:417] < 65).mean(axis=0) >= .84
+    edges = np.diff(np.r_[False, strip, False].astype(int))
+    starts = np.flatnonzero(edges == 1) + 8
+    ends = np.flatnonzero(edges == -1) + 8
+    borders = [left for left, right in zip(starts, ends, strict=True) if right - left <= 4]
+    spans = [(left, right) for left, right in zip(borders, borders[1:])
+             if 61 <= right - left <= 64 and right < 398]
+    if spans:
+        # A dark line inside the artwork can split a full card. Check for a neighbouring card.
+        neighbors = tuple(spans)
+        for left, right in combinations(borders, 2):
+            if (61 <= right - left <= 64 and right < 398 and (left, right) not in neighbors
+                    and any(8 <= left - end <= 11 or 8 <= start - right <= 11 for start, end in neighbors)):
+                spans.append((left, right))
+    return spans
 
 
 def card_selected(frame, point):

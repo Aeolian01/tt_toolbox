@@ -8,12 +8,14 @@ from tkinter import ttk
 import unittest
 from unittest.mock import Mock, patch
 
+import cv2
 import numpy as np
 
 from fisher.vision import read_image
 from toolbox.android import InputGate
 from toolbox.local import MAINLINE_CLEAR_DIRECTORY, load_settings, write_png
 from toolbox.mainline import Runtime
+from toolbox.mainline_clears import read_player_level
 from toolbox.mainline_vision import Detector, Scene
 from toolbox_app import App
 
@@ -68,7 +70,9 @@ class ClearReplayTests(unittest.TestCase):
 
     def assert_board(self, path, original):
         expected = np.repeat(np.repeat(original[200:662], 2, axis=0), 2, axis=1)
-        np.testing.assert_array_equal(read_image(path), expected)
+        saved = read_image(path)
+        self.assertGreater(saved.shape[0], expected.shape[0])
+        np.testing.assert_array_equal(saved[-len(expected):], expected)
 
     def test_auto_battle_writes_completed_stages_and_refreshes_on_new_formation(self):
         self.worker.configure_clear_screenshots(True, "")
@@ -80,12 +84,40 @@ class ClearReplayTests(unittest.TestCase):
         self.assert_board(self.directory / "30-15.png", self.formation)
         self.assertFalse((self.directory / "30-16.png").exists())
         changed_board = self.formation.copy()
-        changed_board[350:370, 80:120] = 0
+        changed_board[342:370, 80:120] = 0
         self.replay(replace(self.ordinary_prep, stage=(30, 17)), changed_board)
-        self.assert_board(self.directory / "30-16.png", self.formation)
+        self.assertFalse((self.directory / "30-16.png").exists())
+        self.assertEqual(self.worker.clear_screenshots.group.levels[-1][0], (30, 16))
         self.replay(replace(self.battle, stage=(30, 17)), self.battle_image)
         self.replay(replace(self.battle, stage=(30, 18)), self.battle_image)
         self.assert_board(self.directory / "30-17.png", changed_board)
+
+    def test_same_formation_through_five_stages_saves_one_image_with_level_ranges(self):
+        self.worker.configure_clear_screenshots(True, "")
+        self.worker.clear_player_level = Mock(side_effect=[831, 832])
+        opening = replace(self.ordinary_prep, stage=(34, 35))
+        with patch("toolbox.mainline_clears.cv2.putText", wraps=cv2.putText) as draw:
+            self.replay(opening, self.formation)
+            for stage in range(35, 38):
+                self.replay(replace(self.battle, stage=(34, stage)), self.battle_image)
+            # A fresh, slightly different frame of the same formation must still extend the record.
+            animated = cv2.convertScaleAbs(self.formation, alpha=.97)
+            self.replay(replace(opening, stage=(34, 38)), animated)
+            for stage in range(38, 41):
+                self.replay(replace(self.battle, stage=(34, stage)), self.battle_image)
+        self.assertEqual([name.name for name in self.directory.glob("*.png")], ["34-35.png"])
+        self.assert_board(self.directory / "34-35.png", self.formation)
+        self.assertEqual([call.args[1] for call in draw.call_args_list[-2:]],
+                         ["34-35 ~ 34-37    Lv.831", "34-38 ~ 34-39    Lv.832"])
+
+    def test_reads_level_again_if_roster_is_showing_favourites_before_opening(self):
+        self.worker.configure_clear_screenshots(True, "")
+        self.worker.detector = Mock()
+        with patch("toolbox.mainline.read_player_level", side_effect=[None, 831]) as read:
+            self.replay(self.ordinary_prep, self.formation)
+        self.assertEqual(read.call_count, 2)
+        self.replay(self.victory, self.victory_image)
+        self.assertEqual(self.worker.clear_screenshots.group.levels, (((30, 15), 831),))
 
     def test_short_boss_confirmation_saves_the_formation_once_in_selected_folder(self):
         self.worker.configure_clear_screenshots(True, "")
@@ -178,6 +210,20 @@ class ClearReplayTests(unittest.TestCase):
         self.replay(replace(self.battle, stage=(30, 17)), self.battle_image)
         self.assert_board(self.directory / "30-16.png", self.formation)
         self.assertNotIn("保存通关阵容截图失败", self.worker.status.message)
+
+
+class PlayerLevelTests(unittest.TestCase):
+    def test_requires_a_majority_of_labelled_card_reads(self):
+        frame = read_image(ASSETS / "mainline-partial.jpg")
+        ocr = Mock()
+        for readings, expected in (
+            ([") Lvi 810", "Lv.810", "LVI 810", "Lv.818", "999"], 810),
+            (["Lv.810", "Lv.810", "Lv.818", "Lv.818"], None),
+            (["", "Lv.810", "810"], None),
+        ):
+            with self.subTest(readings=readings):
+                ocr.read.return_value = readings
+                self.assertEqual(read_player_level(frame, frame, ocr), expected)
 
 
 class ClearSettingsTests(unittest.TestCase):

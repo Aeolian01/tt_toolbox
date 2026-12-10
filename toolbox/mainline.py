@@ -12,7 +12,7 @@ from hunt.touch import HeldTouch
 
 from .android import AdbUnavailable, PACKAGE
 from .game import GameRecovery, WAIT_FOR_GAME
-from .mainline_clears import ClearScreenshots
+from .mainline_clears import ClearScreenshots, read_player_level
 from .mainline_formation import (RECOGNITION_ATTEMPTS, Editor, FormationError, Portraits, RosterCache, RosterChanged,
                                  UnrecognizedUnits)
 from .mainline_guides import (LINEUP_SIZES, MAX_RETRIES, MONSABA, SITE, Unit,
@@ -36,6 +36,7 @@ RECOVERY_SECONDS = 60
 UNLOCK_SECONDS = 16
 UNLOCK_ANIMATION_START = 2
 RECOGNITION_RETRY_SECONDS = .2
+CLEAR_LEVEL_ATTEMPTS = 6
 
 
 @dataclass
@@ -43,6 +44,7 @@ class PendingStart:
     scene: Scene
     verify: Callable | None
     retries: int = 0
+    player_level: int | None = None
 
 
 @dataclass(frozen=True)
@@ -377,7 +379,9 @@ class Runtime:
 
         sent = self.send(epoch, scene.point, check)
         if sent and self.live(epoch) and transition in {"fight", "confirm-short"}:
+            level = self.pending_start.player_level if self.pending_start is not None else None
             self.clear_screenshots.opening(scene, self.native_frame,
+                                           level=level,
                                            awaiting_confirmation=transition == "confirm-short")
         # The map can disappear by itself as the next formation screen opens.
         if sent or (transition == "map" and self.live(epoch)):
@@ -403,6 +407,27 @@ class Runtime:
             self.session.select_source("")
             self.session.unrecognized.clear()
 
+    def clear_player_level(self, epoch, frame, scene):
+        if self.clear_screenshots.folder is None or self.detector is None:
+            return None
+        level = None
+
+        def check(fresh, current):
+            nonlocal level
+            if self.clear_screenshots.folder is None:
+                return True
+            if current.kind == "formation" and current.stage == scene.stage:
+                level = read_player_level(fresh, self.native_frame, self.detector.ocr)
+            return level is not None
+
+        try:
+            if not check(frame, scene):
+                # The roster alternates between level and favourite labels.
+                self.confirm_frame(epoch, check, attempts=CLEAR_LEVEL_ATTEMPTS)
+        except (OSError, ValueError, cv2.error):
+            return None
+        return level
+
     def start_fight(self, epoch, frame, scene, *, verify=None, attempt=None, expected_count=None):
         allowed = LINEUP_SIZES if expected_count is None else (expected_count,)
         if scene.count not in allowed:
@@ -421,7 +446,10 @@ class Runtime:
             if scene.count == sum(family is not None for family in key) and prior_verify(frame, self.native_frame):
                 attempt = None, key
                 verify = prior_verify
-        self.pending_start = PendingStart(scene, verify)
+        level = self.clear_player_level(epoch, frame, scene)
+        if not self.live(epoch):
+            return
+        self.pending_start = PendingStart(scene, verify, player_level=level)
         if scene.count == 14:
             if self.click(epoch, frame, scene, "confirm-short", verify=verify):
                 self.pending_guide = attempt
