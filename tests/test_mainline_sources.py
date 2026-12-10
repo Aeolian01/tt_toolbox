@@ -16,8 +16,8 @@ from toolbox.mainline import BoardInput, Cancelled, MissingPlacement, Runtime
 from toolbox.mainline_catalog import (BACKUP_CORE, BACKUP_POOL, CORE_CELLS, DEFAULT_BACKUP_CORE, FRONT_ROW, REAR_ROW,
                                       YELLOW_CELLS, YELLOW_GROUP_BY_CELL, backup_catalog, backup_limit)
 from toolbox.mainline_formation import FormationError, Portraits, UnrecognizedUnits
-from toolbox.mainline_guides import (Guide, MONSABA, family_by_sprite, fetch_chapter, reviewed_chapter,
-                                   source_board, source_label)
+from toolbox.mainline_guides import (Guide, MONSABA, SITE, TATAFISH, family_by_sprite, fetch_chapter,
+                                   reviewed_chapter, source_board, source_label, tatafish_chapter)
 from toolbox.mainline_lanes import (BACKUP_TEMPLATE, BEATS, best_backup,
                                     enemy_lanes, family_roles, net_advantage)
 from toolbox.mainline_monsaba import PAGE, fetch_monsaba, normalize_monsaba, parse_monsaba_cache
@@ -53,6 +53,26 @@ def critter_article(stage, cells):
 
 
 class SourceTests(unittest.TestCase):
+    def test_tatafish_covers_chapters_39_through_53_with_bundled_portraits(self):
+        self.assertEqual(tatafish_chapter(38), ())
+        portraits = ASSETS.parents[1] / "extras" / "mainline-cache" / "sprites"
+        bundled_families = {family_by_sprite()[path.stem] for path in portraits.glob("*.png")
+                            if path.stem in family_by_sprite()}
+        for chapter in range(39, 54):
+            with self.subTest(chapter=chapter):
+                guides = tatafish_chapter(chapter)
+                self.assertEqual(sorted(stage for guide in guides for stage in guide.stages), list(range(1, 81)))
+                self.assertTrue(all(len(guide.board) == 25 and len(guide.units) in (14, 15) and guide.cached
+                                    for guide in guides))
+                self.assertLessEqual({unit.family for guide in guides for unit in guide.units}, bundled_families)
+        guides = tatafish_chapter(39)
+        first = guides[0]
+        self.assertEqual(first.stages, (1, 2, 3, 4))
+        self.assertEqual(first.key[:5], ("maskfry", None, "manteeny", "zappur", "pyropup"))
+        self.assertEqual(first.key[15:20], (None, "buddi", None, None, None))
+        self.assertIn("塔塔鱼（国服）", source_label(first.url))
+        self.assertIn((20, 21, 22, 23, 24), [guide.stages for guide in guides])
+
     @patch("toolbox.mainline_guides.fetch")
     def test_chapter_preserves_each_source_and_prefers_new_valid_live_data(self, fetch):
         cells = grid(14)
@@ -581,6 +601,30 @@ class GuideRoutingTests(unittest.TestCase):
         editor = Mock()
         order = list(self.worker.guide_candidates(self.worker.epoch, editor, self.frame, scene, (near,), {exact.key}))
         self.assertEqual([g.key for g in order if g.key != exact.key], [self.worker.backup_guide.return_value.key])
+
+    @patch("toolbox.mainline.Editor")
+    def test_chapter_39_tries_tatafish_after_critter_before_monsaba(self, edit):
+        scene = replace(self.scene, stage=(39, 40))
+        primary = replace(chapter_guide(40, grid()), chapter=39)
+        self.worker.chapter_cache[39] = (primary,)
+        editor = edit.return_value
+        editor.scan.side_effect = lambda sprites: set(sprites.values())
+        editor.io.read.return_value = self.frame, scene
+        editor.apply.return_value = lambda *_: True
+
+        self.observe(scene)
+        self.assertEqual(editor.apply.call_args.args[0], primary)
+        self.observe(Scene("battle", scene.stage))
+        self.observe(Scene("defeat", point=(173, 857)))
+        self.observe(scene)
+
+        deployed = editor.apply.call_args.args[0]
+        self.assertEqual(deployed.stages, (40,))
+        self.assertEqual(deployed.key, next(guide.key for guide in tatafish_chapter(39) if 40 in guide.stages))
+        self.assertEqual(self.worker.status.guide_url, deployed.url)
+        self.assertEqual(self.worker.session.tried_sources[scene.stage], {SITE, TATAFISH})
+        self.assertTrue(self.worker.portraits.load.call_args.kwargs["cached_only"])
+        self.fetch_monsaba.assert_not_called()
 
     @patch("toolbox.mainline.Editor")
     def test_31_9_keeps_critter_positions_with_one_unconfirmed_and_skips_repeat(self, edit):

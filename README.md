@@ -92,7 +92,7 @@ Windows 10/11 x64 用户可任选一种便携包。两种包都内置 Python 和
 
 从**主线地图或 5×5 上阵页**按 **F8**。普通关先用现有阵容，战败后再找攻略。首领关在首战前就查本关攻略。每关最多用 2 次攻略。通用备用次数按候选数除以 2 向下取整，最少 1 次，默认 10 只可试 5 次。
 
-- **选择阵容。** 第 31 章起，普通关和首领关依次尝试 Critter Formations、Monsaba 的本关阵容。每个来源最多试一套，重复站位只试一次。两站没有可用阵容或都战败后，进入通用备用站位。第 1 至 30 章使用 Critter Formations，普通关仍可尝试同章前后 5 关的攻略。[Critter Formations](https://critterformations.com/zh-hant/) · [Monsaba](https://monsaba.com/en/wiki/stages)
+- **选择阵容。** 第 31 章起，普通关和首领关依次查找 Critter Formations、塔塔鱼（国服，内置第 39 至 53 章）和 Monsaba 的本关阵容。每关最多试两套攻略，每个来源最多试一套，重复站位只试一次。没有可用的攻略时，使用通用备用站位。第 1 至 30 章使用 Critter Formations，普通关仍可尝试同章前后 5 关的攻略。[Critter Formations](https://critterformations.com/zh-hant/) · [塔塔鱼主线合集](https://space.bilibili.com/3707003878771563/channel/collectiondetail?sid=9067038) · [Monsaba](https://monsaba.com/en/wiki/stages)
 - **通用阵容。** 暂停主线后打开「通用阵容设置」。可按名字或属性查找塔塔，拖到棋盘换人，或拖动两个头像互换位置。按 Esc 取消拖动，按 Ctrl+Z 撤销修改。保存后下次按 F8 生效。通用阵容可离线使用，须核齐 15 只不同的塔塔。
 - **红格和蓝格。** 红格固定人选和位置。蓝格只和同一行的另一只蓝格塔塔换位。红格和蓝格都要填满。
 - **黄格。** 第 1 行第 3 列和第 2 行第 1、2、4、5 列组成前排五格。第 3 行第 1、3、5 列组成后排三格。留空会自动选人，填入的塔塔必上阵，并在所在组内按敌方属性换位。将黄格里的头像拖回候选区或点格内「×」，即可恢复自动选人。八格全填时可以清空候选。

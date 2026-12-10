@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Read the public Critter Formations chapter pages without executing their scripts."""
+"""Read Critter Formations pages and bundled Tatafish formations."""
 from dataclasses import dataclass, replace
 from functools import cache
 from http.client import HTTPException
@@ -12,11 +12,14 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from .local import write_bytes
+from .mainline_catalog import backup_name
 
 
 SITE = "https://critterformations.com"
 REVIEWED = "https://raw.githubusercontent.com"
 MONSABA = "https://monsaba.com"
+TATAFISH = "https://www.bilibili.com"
+TATAFISH_START_CHAPTER = 39
 MAX_DISTANCE = 5
 MAX_RETRIES = 2
 LINEUP_SIZES = (14, 15)
@@ -43,10 +46,19 @@ def sprite_tiers():
     return tiers
 
 
-def source_label(url):
+def guide_source(url):
     if url.startswith(MONSABA + "/"):
-        return "攻略来源 · Monsaba"
-    return "攻略来源 · Critter Formations" if url else ""
+        return MONSABA
+    if url.startswith(TATAFISH + "/video/"):
+        return TATAFISH
+    return SITE
+
+
+def source_label(url):
+    if not url:
+        return ""
+    name = {SITE: "Critter Formations", MONSABA: "Monsaba", TATAFISH: "塔塔鱼（国服）"}[guide_source(url)]
+    return f"攻略来源 · {name}"
 
 
 @dataclass(frozen=True)
@@ -256,6 +268,34 @@ def source_board(cells):
     return tuple(Unit(cell, cell.removesuffix("-glitter").capitalize(),
                       f"T{tiers[cell]}" + (" · Glitter" if cell.endswith("-glitter") else "")) if cell else None
                  for cell in cells)
+
+
+@cache
+def tatafish_chapter(chapter):
+    if chapter < TATAFISH_START_CHAPTER:
+        return ()
+    path = Path(__file__).resolve().parents[1] / "assets" / "mainline" / "tatafish" / f"{chapter}.json"
+    try:
+        records = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    if not isinstance(records, list):
+        return ()
+    guides = []
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        stages, cells, url = (record.get(key) for key in ("stages", "board", "source_url"))
+        if (not isinstance(stages, list) or not stages
+                or any(type(stage) is not int or not 1 <= stage <= 999 for stage in stages)
+                or not isinstance(cells, list) or not isinstance(url, str) or guide_source(url) != TATAFISH):
+            continue
+        board = source_board(cells)
+        if board is not None:
+            units = tuple(Unit(unit.family, backup_name(unit.family), "") if unit else None for unit in board)
+            guides.append(Guide(chapter, tuple(stages), f"stage-{chapter}-{min(stages)}", "", units,
+                                source_url=url, cached=True))
+    return tuple(guides)
 
 
 def reviewed_chapter(chapter, records):

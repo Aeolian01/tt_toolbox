@@ -15,8 +15,8 @@ from .game import GameRecovery, WAIT_FOR_GAME
 from .mainline_clears import ClearScreenshots, read_player_level
 from .mainline_formation import (RECOGNITION_ATTEMPTS, Editor, FormationError, Portraits, RosterCache, RosterChanged,
                                  UnrecognizedUnits)
-from .mainline_guides import (LINEUP_SIZES, MAX_RETRIES, MONSABA, SITE, Unit,
-                              candidates, chapter_url, family_by_sprite, fetch_chapter)
+from .mainline_guides import (LINEUP_SIZES, MAX_RETRIES, MONSABA, SITE, TATAFISH, Unit,
+                              candidates, chapter_url, family_by_sprite, fetch_chapter, guide_source, tatafish_chapter)
 from .mainline_catalog import (BACKUP_POOL, CORE_CELLS, DEFAULT_BACKUP_CORE, backup_limit, backup_name,
                                backup_template, can_fill_yellow, yellow_vacancies)
 from .mainline_lanes import best_backup, enemy_lanes
@@ -81,7 +81,7 @@ class Session:
             self.backups.setdefault(self.stage, {})[deployed] = None
         else:
             self.attempt_keys().add(guide.key)
-            source = MONSABA if guide.url.startswith(MONSABA + "/") else SITE
+            source = guide_source(guide.url)
             self.tried_sources.setdefault(self.stage, set()).add(source)
             if guide.key != deployed:
                 self.shortened_boards.setdefault(self.stage, set()).add(deployed)
@@ -490,6 +490,8 @@ class Runtime:
         sources = self.session.tried_sources.get(scene.stage, ())
         if chapter < MONSABA_START or SITE not in sources:
             yield from (guide for guide in ranked if stage in guide.stages)
+        if TATAFISH not in sources:
+            yield from (guide for guide in tatafish_chapter(chapter) if stage in guide.stages)
         if chapter < MONSABA_START or MONSABA in sources:
             return
         if not self.live(epoch):
