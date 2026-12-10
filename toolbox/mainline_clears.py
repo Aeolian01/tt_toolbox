@@ -2,19 +2,28 @@
 """Keep the pre-battle formation until the result is known."""
 from collections import Counter
 from dataclasses import dataclass, replace
+from io import BytesIO
 from itertools import groupby
 import re
 import threading
 
 import cv2
 import numpy as np
+from PIL import Image
 
-from .local import write_png
+from .local import write_bytes
 from .mainline_formation import board_patch, rack_card_spans, same_placement
 from .mainline_vision import BOARD_POINTS, SIZE
 
 
 LEVEL_LABEL = re.compile(r"\blv[.il!|:]*\s*([1-9][0-9]{0,4})(?![0-9])", re.IGNORECASE)
+
+
+def write_clear_png(path, frame):
+    image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)).quantize(colors=256)
+    output = BytesIO()
+    image.save(output, format="PNG", optimize=True)
+    write_bytes(path, output.getvalue())
 
 
 def read_player_level(frame, native, ocr):
@@ -156,7 +165,7 @@ class ClearScreenshots:
                      else ClearGroup(attempt, ((attempt.stage, attempt.player_level),)))
         path = folder / f"{stage_range(group.first.stage, group.first.stage)}.png"
         try:
-            write_png(path, group.captioned_board())
+            write_clear_png(path, group.captioned_board())
             error = ""
         except (OSError, ValueError, cv2.error) as exc:
             error = f"保存通关阵容截图失败 · {path} · {exc}"

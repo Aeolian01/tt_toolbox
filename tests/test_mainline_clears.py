@@ -13,9 +13,9 @@ import numpy as np
 
 from fisher.vision import read_image
 from toolbox.android import InputGate
-from toolbox.local import MAINLINE_CLEAR_DIRECTORY, load_settings, write_png
+from toolbox.local import MAINLINE_CLEAR_DIRECTORY, load_settings
 from toolbox.mainline import Runtime
-from toolbox.mainline_clears import read_player_level
+from toolbox.mainline_clears import read_player_level, write_clear_png
 from toolbox.mainline_vision import Detector, Scene
 from toolbox_app import App
 
@@ -72,7 +72,9 @@ class ClearReplayTests(unittest.TestCase):
         expected = np.repeat(np.repeat(original[200:662], 2, axis=0), 2, axis=1)
         saved = read_image(path)
         self.assertGreater(saved.shape[0], expected.shape[0])
-        np.testing.assert_array_equal(saved[-len(expected):], expected)
+        pixels = saved[-len(expected):]
+        self.assertEqual(pixels.shape, expected.shape)
+        self.assertLess(cv2.absdiff(pixels, expected).mean(), 4)
 
     def test_auto_battle_writes_completed_stages_and_refreshes_on_new_formation(self):
         self.worker.configure_clear_screenshots(True, "")
@@ -106,7 +108,11 @@ class ClearReplayTests(unittest.TestCase):
             for stage in range(38, 41):
                 self.replay(replace(self.battle, stage=(34, stage)), self.battle_image)
         self.assertEqual([name.name for name in self.directory.glob("*.png")], ["34-35.png"])
-        self.assert_board(self.directory / "34-35.png", self.formation)
+        saved = self.directory / "34-35.png"
+        self.assert_board(saved, self.formation)
+        ok, full_color = cv2.imencode(".png", self.worker.clear_screenshots.group.captioned_board())
+        self.assertTrue(ok)
+        self.assertLess(saved.stat().st_size, full_color.nbytes / 2)
         self.assertEqual([call.args[1] for call in draw.call_args_list[-2:]],
                          ["34-35 ~ 34-37    Lv.831", "34-38 ~ 34-39    Lv.832"])
 
@@ -130,7 +136,7 @@ class ClearReplayTests(unittest.TestCase):
         selected = self.directory.parent / "通关 阵容"
         self.worker.configure_clear_screenshots(True, str(selected))
         self.replay(replace(self.battle, stage=(30, 60)), self.battle_image)
-        with patch("toolbox.mainline_clears.write_png", wraps=write_png) as write:
+        with patch("toolbox.mainline_clears.write_clear_png", wraps=write_clear_png) as write:
             self.replay(self.victory, self.victory_image)
             self.replay(self.victory, self.victory_image)
         write.assert_called_once()
