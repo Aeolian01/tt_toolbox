@@ -38,7 +38,7 @@ jobs:
         run: |
           python -m pip install --only-binary=:all: -c requirements.txt numpy opencv-python-headless Pillow
           python -m unittest discover -s tests -p test_mainline_cache.py
-      - name: 刷新章节、首领攻略并补齐图标
+      - name: 刷新攻略、清理重复阵容并补齐图标
         run: python -m tools.update_mainline_cache
       - name: 提交缓存并输出打包版本
         id: commit

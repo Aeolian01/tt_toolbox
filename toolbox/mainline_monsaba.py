@@ -12,6 +12,7 @@ MONSABA_START = 31
 PAGE = "/en/wiki/stages"
 DATA_PATH = "/wiki/assets/stages-data.js"
 CACHE_FILE = "monsaba/stages.json"
+EMPTY_CACHE = b"{}\n"
 STAGE_CODE = re.compile(r"([1-9][0-9]{0,2})-([1-9][0-9]?)")
 
 
@@ -82,8 +83,12 @@ def normalize_monsaba(content):
         if boards:
             records[code] = boards
     # Ship only supported campaign teams, without the site's scripts, images, or other modes.
+    return encode_monsaba_cache(guides_from_records(records))
+
+
+def encode_monsaba_cache(guides):
     valid = {}
-    for guide in guides_from_records(records):
+    for guide in guides:
         code = f"{guide.chapter}-{guide.stages[0]}"
         valid.setdefault(code, []).append([unit.sprite if unit else None for unit in guide.board])
     return (json.dumps(valid, ensure_ascii=True, separators=(",", ":")) + "\n").encode("utf-8")
@@ -101,7 +106,13 @@ def download_monsaba(fetcher=None):
 
 def fetch_monsaba(cache_dir=None):
     local = cache_dir / CACHE_FILE if cache_dir is not None else None
-    guides = load_guides(download_monsaba, parse_monsaba_cache, local)
+    try:
+        guides = load_guides(download_monsaba, parse_monsaba_cache, local)
+    except (OSError, ValueError):
+        # A deduplicated, empty snapshot is a valid offline result.
+        if local is not None and local.is_file() and local.read_bytes() == EMPTY_CACHE:
+            return {}
+        raise
     index = {}
     for guide in guides:
         index.setdefault((guide.chapter, guide.stages[0]), []).append(guide)

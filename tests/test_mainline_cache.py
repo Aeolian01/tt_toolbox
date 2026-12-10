@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 
 from toolbox.local import ROOT, cache_history, install_mainline_cache
 from toolbox.mainline_guides import MONSABA, SITE, family_by_sprite, reviewed_path
-from toolbox.mainline_monsaba import CACHE_FILE, DATA_PATH, PAGE, normalize_monsaba
+from toolbox.mainline_monsaba import CACHE_FILE, DATA_PATH, EMPTY_CACHE, PAGE, fetch_monsaba, normalize_monsaba
 from tools.update_mainline_cache import Downloads, Refresh
 
 
@@ -110,6 +110,44 @@ class CacheTests(unittest.TestCase):
         self.assertFalse(self.refresh().changed)
         self.assertEqual(self.page.read_bytes(), article(30))
         self.assertEqual(self.monsaba.read_bytes(), normalize_monsaba(monsaba("31-10")))
+
+    def test_refresh_deduplicates_after_updating_primary_and_keeps_new_positions(self):
+        self.pages["/"] += b'<a href="/chapter/31/"></a>'
+        self.pages["/chapter/31/"] = article(31, 10) + article(31, 11)
+        data = json.loads(monsaba("31-10", "31-11", "31-12").decode().removeprefix("window.STAGE_DATA=").removesuffix(";"))
+        moved = data["stages"]["31-11"][0]["b"].copy()
+        moved["0"], moved["1"] = moved["1"], moved["0"]
+        data["stages"]["31-11"].append({"b": moved})
+        self.pages[DATA_PATH + "?v=test"] = ("window.STAGE_DATA=" + json.dumps(data) + ";").encode()
+        refresh = self.refresh()
+        result = json.loads(self.monsaba.read_bytes())
+        self.assertEqual(set(result), {"31-11", "31-12"})
+        self.assertEqual(len(result["31-11"]), 1)
+        self.assertEqual(result["31-11"][0][0], team()[1])
+        self.assertEqual(result["31-12"], [team()])
+        self.assertEqual(refresh.monsaba_duplicates_removed, 2)
+        self.assertFalse(self.refresh().changed)
+
+    def test_empty_after_deduplication_is_a_valid_offline_cache(self):
+        self.pages["/"] += b'<a href="/chapter/31/"></a>'
+        self.pages["/chapter/31/"] = article(31, 10)
+        self.assertEqual(self.refresh().monsaba_duplicates_removed, 1)
+        self.assertEqual(self.monsaba.read_bytes(), EMPTY_CACHE)
+        self.pages[PAGE] = TimeoutError()
+        self.assertFalse(self.refresh().changed)
+        with patch("toolbox.mainline_monsaba.download_monsaba", side_effect=OSError("offline")):
+            self.assertEqual(fetch_monsaba(self.cache), {})
+
+    def test_deduplication_uses_the_effective_reviewed_critter_formation(self):
+        self.pages["/"] += b'<a href="/chapter/31/"></a>'
+        self.pages["/chapter/31/"] = article(31, 10)
+        cells = team()
+        cells[0], cells[1] = cells[1], cells[0]
+        record = dict(selected_for_website=True, website_stage_numbers=[10],
+                      board=[cells[i:i+5] for i in range(0, 25, 5)])
+        self.pages[reviewed_path(31)] = json.dumps([record]).encode()
+        self.assertEqual(self.refresh().monsaba_duplicates_removed, 0)
+        self.assertEqual(json.loads(self.monsaba.read_bytes()), {"31-10": [team()]})
 
     def test_retries_transient_errors_but_not_404(self):
         for code, count in [(429, 3), (503, 3), (404, 1)]:

@@ -160,9 +160,9 @@ py -3.13 -m venv .venv
 
 在 Windows x64 上用 Python 3.13 构建。将官方 `python-3.13.17-amd64.zip` 和围猎 r3 校准 ZIP 放在项目目录的上一级，执行下列命令。脚本校验这两个文件，从 Git 的当前提交读取项目文件和依赖版本。可加 `--wheels 目录` 使用本地 wheel 离线构建。[Python 运行包](https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip) · [围猎 r3](https://github.com/Aeolian01/tt_toolbox/releases/download/hunt-calibration-1080x2400/hunt-calibration-1080x2400-r3.zip)
 
-单独刷新时，打开 **Actions → 更新攻略缓存 → Run workflow**，选择目标分支。工作流从 Critter Formations、已审核的阵容 JSON 和 Monsaba 发现并更新攻略，仅补齐缺失或损坏的图标。变化由机器人提交到所选分支，无变化时跳过提交。单独运行不会打包或发布。
+单独刷新时，打开 **Actions → 更新攻略缓存 → Run workflow**，选择目标分支。工作流从 Critter Formations、已审核的阵容 JSON 和 Monsaba 发现并更新攻略。若两站在同一关收录了相同塔塔和站位，缓存只保留 Critter Formations 那份。仅补齐缺失或损坏的图标。变化由机器人提交到所选分支，无变化时跳过提交。单独运行不会打包或发布。
 
-更新摘要列出新增章节、Monsaba 主线关卡数、更新文件和失败项。网站暂时不可用时保留已有有效缓存，无法修复损坏的必要文件或分支发生冲突时停止。请保留 `extras/mainline-cache-history.json`，旧版缓存升级依赖其中的 SHA-256 记录。本地构建仍使用 Git 当前提交的快照。
+更新摘要列出新增章节、去重后保留的 Monsaba 主线关卡数、移除的重复阵容数、更新文件和失败项。网站暂时不可用时使用已有有效缓存，无法修复损坏的必要文件或分支发生冲突时停止。请保留 `extras/mainline-cache-history.json`，旧版缓存升级依赖其中的 SHA-256 记录。本地构建仍使用 Git 当前提交的快照。
 
 ```powershell
 py -3.13 tools/build_portable.py --runtime ../python-3.13.17-amd64.zip --calibration ../hunt-calibration-1080x2400-r3.zip --output ../tt_toolbox.zip

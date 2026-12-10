@@ -16,9 +16,9 @@ import cv2
 
 from toolbox.local import ROOT, cache_history, write_bytes
 from toolbox.mainline_formation import Portraits, SPRITE_LIMIT
-from toolbox.mainline_guides import (MONSABA, REVIEWED, SITE, family_by_sprite, fetch,
+from toolbox.mainline_guides import (MONSABA, REVIEWED, SITE, family_by_sprite, fetch, merge_chapter_guides,
                                       parse_chapter, reviewed_chapter, reviewed_path)
-from toolbox.mainline_monsaba import CACHE_FILE, PAGE, download_monsaba, parse_monsaba_cache
+from toolbox.mainline_monsaba import CACHE_FILE, EMPTY_CACHE, PAGE, download_monsaba, encode_monsaba_cache, parse_monsaba_cache
 
 
 class Index(HTMLParser):
@@ -90,6 +90,24 @@ def stages(guides):
     return {(guide.chapter, stage) for guide in guides for stage in guide.stages}
 
 
+def deduplicate_monsaba(content, root):
+    guides = parse_monsaba_cache(content)
+    primary_boards = set()
+    for chapter in {guide.chapter for guide in guides}:
+        paths = root / "critter-formations" / str(chapter)
+
+        def cached(suffix, parse):
+            try:
+                return parse(chapter, paths.with_suffix(suffix).read_bytes())
+            except (OSError, ValueError, RecursionError):
+                return ()
+
+        primary = merge_chapter_guides(cached(".html", chapter_html), cached(".json", chapter_json))
+        primary_boards.update((chapter, stage, guide.key) for guide in primary for stage in guide.stages)
+    unique = tuple(guide for guide in guides if (guide.chapter, guide.stages[0], guide.key) not in primary_boards)
+    return (encode_monsaba_cache(unique) if len(unique) != len(guides) else content, len(guides) - len(unique))
+
+
 class Refresh:
     def __init__(self, root):
         self.root = root
@@ -102,6 +120,7 @@ class Refresh:
         self.chapters = set()
         self.existing_chapters = set()
         self.monsaba_stages = set()
+        self.monsaba_duplicates_removed = 0
 
     def index(self, origin, path, pattern):
         try:
@@ -136,6 +155,7 @@ class Refresh:
             previous = parse(before) if before else ()
         except (ValueError, RecursionError):
             previous = ()
+        previous_valid = bool(previous) or (name == CACHE_FILE and before == EMPTY_CACHE)
         try:
             limit = 2_000_000 if origin == REVIEWED else 1_000_000
             if origin == MONSABA:
@@ -145,14 +165,14 @@ class Refresh:
                 fresh = self.downloads.get(origin, lambda: fetch(path, limit, origin=origin))
             guides = parse(fresh)
             if not guides:
-                return name, before, None, bool(previous), "没有可用阵容"
+                return name, before, None, previous_valid, "没有可用阵容"
             if not stages(previous).issubset(stages(guides)):
                 return name, before, None, True, "新数据缺少原有关卡"
             # Ads and site navigation can change on every visit. Compare the actual teams.
-            return name, before, before if guides == previous else fresh, bool(previous), ""
+            return name, before, before if guides == previous else fresh, previous_valid, ""
         except (OSError, ValueError, RecursionError) as exc:
             reason = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
-            return name, before, None, bool(previous), reason
+            return name, before, None, previous_valid, reason
 
     def record(self, name, before, content, previous_valid):
         versions = self.history.setdefault(name, [])
@@ -199,11 +219,13 @@ class Refresh:
                     else:
                         self.skipped.append(note)
                         continue
-                self.record(name, before, data, valid)
                 if name == CACHE_FILE:
+                    # This source is processed after the Critter Formations files have been recorded.
+                    data, self.monsaba_duplicates_removed = deduplicate_monsaba(data, self.root)
                     self.monsaba_stages = stages(parse_monsaba_cache(data))
                 else:
                     self.chapters.add(int(Path(name).stem))
+                self.record(name, before, data, valid)
         self.sprites()
         if not self.chapters:
             self.errors.append("缺少可用的主线章节攻略")
@@ -224,6 +246,7 @@ class Refresh:
                  f"- 章节数 {len(chapters)}，最高章节 {max(chapters, default=0)}",
                  "- 新增章节 " + ("、".join(map(str, sorted(self.new_chapters))) or "无"),
                  f"- Monsaba 主线关卡 {len(self.monsaba_stages)} 个",
+                 f"- 移除 Monsaba 重复阵容 {self.monsaba_duplicates_removed} 套",
                  f"- 新增或更新攻略文件 {sum(not p.startswith('sprites/') for p in self.changed)} 个",
                  f"- 补齐图标 {sum(p.startswith('sprites/') for p in self.changed)} 张"]
         for title, entries in (("更新文件", self.changed), ("保留已有缓存", self.kept),

@@ -228,6 +228,10 @@ def fetch_chapter(chapter, *, cache_dir=None):
         if guides:
             return guides
         raise
+    return merge_chapter_guides(page, guides)
+
+
+def merge_chapter_guides(page, guides):
     published = {guide.anchor: guide for guide in page}
     for guide in guides:
         page_guide = published.get(guide.anchor)
