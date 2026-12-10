@@ -9,8 +9,8 @@ from PIL import Image, ImageTk
 
 from .local import DEFAULTS
 from .mainline_catalog import (BACKUP_POOL, CORE_CELLS, FRONT_ROW, REAR_ROW, YELLOW_CELLS,
-                               backup_catalog, backup_limit, backup_name, backup_row, backup_template,
-                               replace_backup_core, validate_backup_candidates, validate_backup_core,
+                               YELLOW_GROUP_BY_CELL, backup_catalog, backup_limit, backup_name, backup_template,
+                               normalize_backup_priority, replace_backup_core, validate_backup_candidates, validate_backup_core,
                                validate_backup_rows, yellow_vacancies)
 from .mainline_guides import family_by_sprite, sprite_tiers
 from .mainline_lanes import family_roles
@@ -18,10 +18,11 @@ from .mainline_lanes import family_roles
 
 ELEMENTS = {"Fire": "火", "Grass": "草", "Rock": "岩", "Lightning": "电", "Water": "水"}
 COLORS = {"红": ("#fce5e5", "#9e3338"), "蓝": ("#e0eeff", "#215b99"), "黄": ("#fff1c8", "#805800")}
+RESIZE_SETTLE_MS = 160
 RULES = {
     "红": "自动布阵时，塔塔和位置都固定。",
     "蓝": "只和同一行的另一只蓝框塔塔换位。",
-    "黄": "填入的塔塔只在同行黄格换位。将头像拖回候选区可清空黄格。",
+    "黄": "填入必上阵，可在同组黄格换位。将头像拖回候选区可清空。",
 }
 
 
@@ -52,13 +53,38 @@ class TileGrid(tk.Canvas):
         self.columns = columns
         self.body = tk.Frame(self, bg=self["bg"])
         self.body.columnconfigure(tuple(range(columns)), weight=1, uniform="tile")
-        window = self.create_window(0, 0, anchor="nw", window=self.body)
-        self.bind("<Configure>", lambda e: self.itemconfigure(window, width=e.width))
-        self.body.bind("<Configure>", lambda _: self.configure(scrollregion=self.bbox("all")))
+        self.window = self.create_window(0, 0, anchor="nw", window=self.body)
+        self.pending_width = None
+        self.resize_job = None
+        self.scroll_height = None
+        self.bind("<Configure>", self.resize_body)
+        self.body.bind("<Configure>", self.update_scrollregion)
         scroll = ttk.Scrollbar(parent, command=self.yview)
         self.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
         self.pack(fill="both", expand=True)
+
+    def resize_body(self, event):
+        if event.width == self.pending_width:
+            return
+        self.pending_width = event.width
+        if self.resize_job is not None:
+            self.after_cancel(self.resize_job)
+        self.resize_job = self.after(RESIZE_SETTLE_MS, self.apply_width)
+
+    def apply_width(self):
+        self.resize_job = None
+        self.itemconfigure(self.window, width=self.pending_width)
+
+    def update_scrollregion(self, event):
+        if event.height != self.scroll_height:
+            self.scroll_height = event.height
+            self.configure(scrollregion=(0, 0, 0, event.height))
+
+    def destroy(self):
+        if self.resize_job is not None:
+            self.after_cancel(self.resize_job)
+        super().destroy()
 
     def show_tile(self, tile, index):
         row, column = divmod(index, self.columns)
@@ -107,6 +133,10 @@ class BackupDialog(tk.Toplevel):
         return self.draft["backup_candidates"]
 
     @property
+    def preferred(self):
+        return self.draft["backup_priority"]
+
+    @property
     def core(self):
         return self.draft["backup_core"]
 
@@ -138,6 +168,7 @@ class BackupDialog(tk.Toplevel):
         ttk.Button(filters, text="重置", width=5, command=self.reset_filters).pack(side="left")
         self.catalog = TileGrid(panel, 4, self.winfo_pixels("267p"), 1)
         self.tiles = {}
+        self.results = []
         for family in self.order:
             tile = self.tile(self.catalog.body, lambda f=family: self.pick(f))
             self.bind_drag(tile, lambda f=family: f)
@@ -152,7 +183,7 @@ class BackupDialog(tk.Toplevel):
         self.target_label = ttk.Label(parent, foreground="#17574f")
         self.target_label.pack(anchor="w", pady=(2, 5))
         grid = ttk.Frame(parent)
-        grid.pack(fill="both", expand=True)
+        grid.pack(fill="x")
         self.slots = {}
         self.destinations = {}
         self.clear_buttons = {}
@@ -168,7 +199,7 @@ class BackupDialog(tk.Toplevel):
                 self.bind_drag(widget, lambda c=cell: self.core[CORE_CELLS.index(c)])
                 if cell in YELLOW_CELLS:
                     self.clear_buttons[cell] = tk.Button(
-                        widget, text="×", command=lambda c=cell: self.drop(None, c),
+                        grid, text="×", command=lambda c=cell: self.drop(None, c),
                         bg=COLORS["黄"][0], fg="#96322b", cursor="hand2", relief="flat", bd=0,
                         padx=3, pady=0, font=("Microsoft YaHei UI", 10, "bold"))
             else:
@@ -181,6 +212,7 @@ class BackupDialog(tk.Toplevel):
         self.pool_title = ttk.Label(top, foreground=COLORS["黄"][1])
         self.pool_title.pack(side="left")
         ttk.Button(top, text="清空候选", command=self.clear_pool, width=9).pack(side="right")
+        ttk.Label(parent, text="克制效果相同时，优先补入已勾选的候选。").pack(anchor="w", pady=(0, 3))
         self.pool = ttk.Frame(parent)
         self.pool.pack(fill="both", expand=True)
         self.candidates = TileGrid(self.pool, 5, 1, self.winfo_pixels("129p"))
@@ -249,6 +281,11 @@ class BackupDialog(tk.Toplevel):
                 self.drop(family, self.destinations[hit])
             elif hit and str(hit).startswith(str(self.pool)):
                 self.drop(family, None)
+            else:
+                for cell, clear in self.clear_buttons.items():
+                    if hit is clear:
+                        self.drop(family, cell)
+                        break
             return "break"
 
         widget.bind("<ButtonPress-1>", press)
@@ -280,13 +317,15 @@ class BackupDialog(tk.Toplevel):
     def refresh_catalog(self, *filters):
         query = self.search.get().strip().casefold()
         element = self.element.get()
+        previous = {family: index for index, family in enumerate(self.results)}
         self.results = []
         self.no_results.grid_remove()
         for family, tile in self.tiles.items():
             attribute = ELEMENTS[family_roles()[family][0]]
             if (element not in ("全部属性", attribute)
                     or (query not in family and not any(query in alias for alias in backup_catalog()[family]))):
-                tile.grid_remove()
+                if family in previous:
+                    tile.grid_remove()
                 continue
             if family in self.core:
                 status, bg, fg = " · 在阵", "#e1f3ea", "#17574f"
@@ -294,9 +333,11 @@ class BackupDialog(tk.Toplevel):
                 status, bg, fg = " · 候选", *COLORS["黄"]
             else:
                 status, bg, fg = "", "white", "#263642"
-            tile.configure(text=f"{backup_name(family)}\n{attribute}{status}", image=self.icons[family] or "",
-                           bg=bg, fg=fg, activebackground="#dce9f5")
-            self.catalog.show_tile(tile, len(self.results))
+            text = f"{backup_name(family)}\n{attribute}{status}"
+            if tile.cget("text") != text:
+                tile.configure(text=text, image=self.icons[family] or "", bg=bg, fg=fg, activebackground="#dce9f5")
+            if previous.get(family) != len(self.results):
+                self.catalog.show_tile(tile, len(self.results))
             self.results.append(family)
         if not self.results:
             self.no_results.grid(row=0, column=0, columnspan=self.catalog.columns, sticky="ew")
@@ -308,7 +349,8 @@ class BackupDialog(tk.Toplevel):
         self.refresh_board()
 
     def refresh_board(self):
-        self.target_label.configure(text="黄格留空按属性克制选人，填入必上阵。前后排设置只限制上阵行。", foreground="#17574f")
+        self.target_label.configure(text="前排黄格在第 1、2 行，后排黄格在第 3 行。留空自动选人，填入必上阵。",
+                                    foreground="#17574f")
         for widget, cell in self.destinations.items():
             row, column = divmod(cell, 5)
             family = self.core[CORE_CELLS.index(cell)]
@@ -317,17 +359,21 @@ class BackupDialog(tk.Toplevel):
                 name, icon = backup_name(family), self.icons[family]
             else:
                 name, icon = "自动选人", None
-            if cell in YELLOW_CELLS:
-                if family:
-                    self.clear_buttons[cell].place(relx=1, anchor="ne")
-                else:
-                    self.clear_buttons[cell].place_forget()
             bg, fg = COLORS[color]
             if self.target == cell:
-                self.target_label.configure(text=f"{color}框 {row + 1}行{column + 1}列 · {name}  |  {RULES[color]}",
+                group = {FRONT_ROW: " · 前排五格", REAR_ROW: " · 后排三格"}.get(YELLOW_GROUP_BY_CELL.get(cell), "")
+                self.target_label.configure(text=f"{color}框 {row + 1}行{column + 1}列{group} · {name}  |  {RULES[color]}",
                                             foreground=fg)
                 bg, fg = fg, "white"
             widget.configure(text=name, image=icon or "", bg=bg, fg=fg, activebackground=bg, activeforeground=fg)
+            clear = self.clear_buttons.get(cell)
+            if clear is not None:
+                if family and not clear.winfo_manager():
+                    # Keep the clear control above the tile as a separate window.
+                    clear.place(in_=widget, relx=1, anchor="ne", x=-2, y=2)
+                    clear.lift()
+                elif not family and clear.winfo_manager():
+                    clear.place_forget()
 
     def make_line(self, family):
         bg, fg = COLORS["黄"]
@@ -341,14 +387,17 @@ class BackupDialog(tk.Toplevel):
                                 cursor="hand2", relief="flat", bd=0, padx=3, pady=0,
                                 font=("Microsoft YaHei UI", 10, "bold"))
         line.remove.place(relx=1, anchor="ne")
-        if family == "rubblet":
-            tk.Label(line, text="固定前排", bg=bg, fg=fg).pack()
-        else:
-            line.position = ttk.Combobox(line, width=5, state="readonly", values=("不限", "前排", "后排"))
-            line.position.pack()
-            line.position.bind("<<ComboboxSelected>>",
-                               lambda _: self.set_row(family, (0, FRONT_ROW, REAR_ROW)[line.position.current()]))
-            line.position.bind("<MouseWheel>", lambda e: self.scroll_tiles(e) or "break")
+        line.position = ttk.Combobox(line, width=5, state="readonly", values=("不限", "前排", "后排"))
+        line.position.pack()
+        line.position.bind("<<ComboboxSelected>>",
+                           lambda _: self.set_row(family, (0, FRONT_ROW, REAR_ROW)[line.position.current()]))
+        line.position.bind("<MouseWheel>", lambda e: self.scroll_tiles(e) or "break")
+        line.preferred = tk.BooleanVar(line)
+        line.priority = tk.Checkbutton(line, text="优先选择", variable=line.preferred, bg=bg, fg=fg,
+                                       activebackground=bg, activeforeground=fg, padx=0, pady=0,
+                                       font=("Microsoft YaHei UI", 9),
+                                       command=lambda: self.set_priority(family, line.preferred.get()))
+        line.priority.pack()
         return line
 
     def refresh_pool(self):
@@ -363,15 +412,16 @@ class BackupDialog(tk.Toplevel):
                 self.lines[family] = self.make_line(family)
             line = self.lines[family]
             self.candidates.show_tile(line, index)
-            if family != "rubblet":
-                row = backup_row(family, self.draft["backup_rows"])
-                line.position.current((None, FRONT_ROW, REAR_ROW).index(row))
+            row = self.draft["backup_rows"].get(family)
+            line.position.current((None, FRONT_ROW, REAR_ROW).index(row))
+            line.preferred.set(family in self.preferred)
 
     def validated(self):
         core = validate_backup_core(self.core)
         candidates = validate_backup_candidates(self.chosen, core)
         rows = validate_backup_rows(candidates, self.draft["backup_rows"], core)
-        return dict(backup_core=core, backup_candidates=candidates, backup_rows=rows)
+        return dict(backup_core=core, backup_candidates=candidates, backup_rows=rows,
+                    backup_priority=normalize_backup_priority(candidates, self.preferred))
 
     def refresh_summary(self):
         front, rear = yellow_vacancies(backup_template(self.core))
@@ -418,8 +468,7 @@ class BackupDialog(tk.Toplevel):
                 self.remember()
                 self.draft["backup_core"] = core
                 if family in self.chosen:
-                    self.chosen.remove(family)
-                    self.draft["backup_rows"].pop(family, None)
+                    self.remove_candidate(family)
         elif cell is None and family is not None:
             source = CORE_CELLS[self.core.index(family)] if family in self.core else None
             if source is not None and source not in YELLOW_CELLS:
@@ -441,9 +490,14 @@ class BackupDialog(tk.Toplevel):
 
     def remove(self, family):
         self.remember()
+        self.remove_candidate(family)
+        self.refresh()
+
+    def remove_candidate(self, family):
         self.chosen.remove(family)
         self.draft["backup_rows"].pop(family, None)
-        self.refresh()
+        if family in self.preferred:
+            self.preferred.remove(family)
 
     def set_row(self, family, row):
         rows = self.draft["backup_rows"]
@@ -456,11 +510,22 @@ class BackupDialog(tk.Toplevel):
             rows.pop(family, None)
         self.refresh_summary()
 
+    def set_priority(self, family, enabled):
+        if enabled == (family in self.preferred):
+            return
+        self.remember()
+        if enabled:
+            self.preferred.append(family)
+        else:
+            self.preferred.remove(family)
+        self.refresh_summary()
+
     def clear_pool(self):
         if self.chosen:
             self.remember()
             self.chosen.clear()
             self.draft["backup_rows"].clear()
+            self.preferred.clear()
             self.refresh()
 
     def undo(self):

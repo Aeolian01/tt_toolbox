@@ -15,10 +15,15 @@ BACKUP_POOL = {
     "gibber": "岩背龟", "sealing": "浪花海狮", "tindercub": "静虎居士", "rubblet": "岩暴龙", "zapuni": "电角兽",
     "buddi": "啦啦葵",
 }
-# A blank yellow slot is filled automatically. All other occupied slots are required.
+# The saved row values identify the two yellow groups.
+FRONT_ROW = 2
+REAR_ROW = 3
 CENTER_CELL = 12
-YELLOW_ROWS = ((5, 9), (10, CENTER_CELL, 14))
-YELLOW_CELLS = YELLOW_ROWS[0] + YELLOW_ROWS[1]
+YELLOW_GROUP_BY_CELL = {
+    2: FRONT_ROW, 5: FRONT_ROW, 6: FRONT_ROW, 8: FRONT_ROW, 9: FRONT_ROW,
+    10: REAR_ROW, CENTER_CELL: REAR_ROW, 14: REAR_ROW,
+}
+YELLOW_CELLS = tuple(YELLOW_GROUP_BY_CELL)
 BACKUP_TEMPLATE = (
     None, None, "zappur", None, None,
     "manteeny", "pyropup", "funglet", "punchimp", None,
@@ -28,8 +33,6 @@ BACKUP_TEMPLATE = (
 )
 CORE_CELLS = tuple(cell for cell, family in enumerate(BACKUP_TEMPLATE) if family or cell in YELLOW_CELLS)
 DEFAULT_BACKUP_CORE = tuple(BACKUP_TEMPLATE[cell] for cell in CORE_CELLS)
-FRONT_ROW = 2
-REAR_ROW = 3
 
 
 @cache
@@ -53,9 +56,6 @@ def validate_backup_core(value):
     filled = [family for family in value if family is not None]
     if len(set(filled)) != len(filled):
         raise ValueError("同一只塔塔只能上阵一次。")
-    if any(family == "rubblet" and cell // 5 + 1 != FRONT_ROW
-           for cell, family in zip(CORE_CELLS, value, strict=True)):
-        raise ValueError("岩暴龙只能放在前排第 2 行。")
     return list(value)
 
 
@@ -102,18 +102,21 @@ def validate_backup_candidates(value, core=DEFAULT_BACKUP_CORE):
     families = [family for family in dict.fromkeys(value) if family not in core]
     needed = core.count(None)
     if len(families) < needed:
-        raise ValueError(f"还有 {needed} 个黄格留空，请至少选择 {needed} 只不同的候选塔塔。")
+        raise ValueError(f"还有 {needed} 个黄格留空，缺少 {needed - len(families)} 只候选塔塔。")
     return families
 
 
-def backup_row(family, rows):
-    return FRONT_ROW if family == "rubblet" else rows.get(family)
+def normalize_backup_priority(candidates, value):
+    if not isinstance(value, (list, tuple)):
+        return []
+    preferred = {family for family in value if isinstance(family, str)}
+    return [family for family in candidates if family in preferred]
 
 
 def backup_candidates_by_row(candidates, rows):
     front, rear = [], []
     for family in candidates:
-        row = backup_row(family, rows)
+        row = rows.get(family)
         if row != REAR_ROW:
             front.append(family)
         if row != FRONT_ROW:
@@ -122,7 +125,8 @@ def backup_candidates_by_row(candidates, rows):
 
 
 def yellow_vacancies(template):
-    return tuple(sum(template[cell] is None for cell in cells) for cells in YELLOW_ROWS)
+    return tuple(sum(template[cell] is None and group == row for cell, group in YELLOW_GROUP_BY_CELL.items())
+                 for row in (FRONT_ROW, REAR_ROW))
 
 
 def can_fill_yellow(candidates, rows, template=BACKUP_TEMPLATE):
@@ -136,7 +140,7 @@ def validate_backup_rows(candidates, value, core=DEFAULT_BACKUP_CORE):
     if not isinstance(value, dict) or any(type(row) is not int or row not in (FRONT_ROW, REAR_ROW)
                                          for row in value.values()):
         raise ValueError("请将备用塔塔设为前排、后排或不限。")
-    rows = {family: value[family] for family in candidates if family in value and family != "rubblet"}
+    rows = {family: value[family] for family in candidates if family in value}
     template = backup_template(core)
     if not can_fill_yellow(candidates, rows, template):
         front, rear = yellow_vacancies(template)

@@ -12,8 +12,8 @@ from tempfile import NamedTemporaryFile
 import cv2
 
 from .android import supported_serial
-from .mainline_catalog import (BACKUP_POOL, DEFAULT_BACKUP_CORE, migrate_backup, validate_backup_candidates,
-                               validate_backup_core, validate_backup_rows)
+from .mainline_catalog import (BACKUP_POOL, DEFAULT_BACKUP_CORE, migrate_backup, normalize_backup_priority,
+                               validate_backup_candidates, validate_backup_core, validate_backup_rows)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,7 +27,8 @@ DEFAULTS = {
              "max_casts": 20, "latency": 60, "video_delay": 60},
     "ruins": {"budget": 20, "retreat_below": 30, "s_retreat_below": 60},
     "rally": {"wave": False},
-    "mainline": {"backup_candidates": list(BACKUP_POOL), "backup_rows": {}, "backup_core": list(DEFAULT_BACKUP_CORE)},
+    "mainline": {"backup_candidates": list(BACKUP_POOL), "backup_rows": {}, "backup_core": list(DEFAULT_BACKUP_CORE),
+                 "backup_priority": []},
     "mvp": {"uids": []},
     "hunt": {"budget": 20000, "stock": 5, "exit_seconds": DEFAULT_HUNT_EXIT_SECONDS},
 }
@@ -133,7 +134,8 @@ def setting_values(group, source):
             candidates = validate_backup_candidates(candidates, core)
         except ValueError:
             return result
-        result.update(backup_core=core, backup_candidates=candidates)
+        result.update(backup_core=core, backup_candidates=candidates,
+                      backup_priority=normalize_backup_priority(candidates, source.get("backup_priority")))
         try:
             result["backup_rows"] = validate_backup_rows(candidates, rows, core)
         except ValueError:

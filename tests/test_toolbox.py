@@ -619,6 +619,11 @@ class Migration(unittest.TestCase):
             self.assertEqual(settings["mainline"]["backup_candidates"], ["rubblet", "snowcub", "buddi"])
             self.assertEqual(settings["mainline"]["backup_rows"], {"snowcub": 3})
             self.assertEqual(settings["mainline"]["backup_core"], core)
+            self.assertEqual(settings["mainline"]["backup_priority"], [])
+            custom["backup_priority"] = ["snowcub", "gibber", "snowcub", "unknown", {}, "rubblet"]
+            write_json(path, {"mainline": custom})
+            settings, _ = load_settings(data, data)
+            self.assertEqual(settings["mainline"]["backup_priority"], ["rubblet", "snowcub"])
             write_json(path, settings)
             self.assertEqual(load_settings(data, data)[0], settings)
 
@@ -636,7 +641,7 @@ class Migration(unittest.TestCase):
                 migrated = load_settings(data, data)[0]["mainline"]
                 self.assertEqual(migrated["backup_core"], list(DEFAULT_BACKUP_CORE))
                 self.assertEqual(migrated["backup_candidates"], ["rubblet", "snowcub", "sparkit", "buddi"])
-                self.assertEqual(migrated["backup_rows"], {"snowcub": 3})
+                self.assertEqual(migrated["backup_rows"], {"snowcub": 3, "rubblet": 2})
                 migrated["backup_candidates"].remove("buddi")
                 write_json(data / "settings.json", {"mainline": migrated})
                 self.assertEqual(load_settings(data, data)[0]["mainline"], migrated)
@@ -658,10 +663,8 @@ class Migration(unittest.TestCase):
     def test_mainline_rejects_duplicate_fixed_units_and_impossible_rows(self):
         with self.assertRaisesRegex(ValueError, "只能上阵一次"):
             validate_backup_core([DEFAULT_BACKUP_CORE[1], *DEFAULT_BACKUP_CORE[1:]])
-        with self.assertRaisesRegex(ValueError, "第 2 行"):
-            validate_backup_core(["rubblet", *DEFAULT_BACKUP_CORE[1:]])
         with self.assertRaisesRegex(ValueError, "后排 2 只"):
-            validate_backup_rows(["rubblet", "snowcub", "sparkit"], {"snowcub": 2})
+            validate_backup_rows(["rubblet", "snowcub", "sparkit"], {"rubblet": 2, "snowcub": 2})
 
     def test_ruins_s_threshold_defaults_in_existing_settings_and_round_trips(self):
         with TemporaryDirectory() as folder:

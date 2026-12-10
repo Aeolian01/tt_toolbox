@@ -9,15 +9,15 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .mainline_catalog import (BACKUP_POOL, BACKUP_TEMPLATE, CORE_CELLS, YELLOW_CELLS,
-                               backup_name, backup_row, can_fill_yellow)
+from .mainline_catalog import (BACKUP_POOL, BACKUP_TEMPLATE, CORE_CELLS, YELLOW_CELLS, YELLOW_GROUP_BY_CELL,
+                               backup_name, can_fill_yellow)
 from .mainline_guides import Guide, LANE_GUIDE, Unit
 
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "mainline"
 ELEMENTS = ("Fire", "Grass", "Rock", "Lightning", "Water")
 BEATS = dict(zip(ELEMENTS, ELEMENTS[1:] + ELEMENTS[:1]))
-BLUE_ROWS = ((6, 8), (11, 13), (16, 18))
+BLUE_ROWS = ((11, 13), (16, 18))
 
 
 @cache
@@ -65,22 +65,23 @@ def row_score(left, right, lanes, cells):
     return (first > 0) + (second > 0), -((first < 0) + (second < 0))
 
 
-def yellow_options(lanes, template, available, rows, previous, limit):
-    """Match each family once to five yellow cells, keeping only the best untried options.
+def yellow_options(lanes, template, available, rows, preferred, previous, limit):
+    """Match each family once to the yellow cells, keeping only the best options.
 
     A mask records occupied yellow cells. Processing pinned families first without
-    a skip branch guarantees they stay in their row even when a counter is better.
+    a skip branch guarantees they stay in their group even when a counter is better.
     """
-    pinned = {template[c]: c // 5 + 1 for c in YELLOW_CELLS if template[c]}
+    pinned = {template[cell]: group for cell, group in YELLOW_GROUP_BY_CELL.items() if template[cell]}
     empty = (None,) * len(YELLOW_CELLS)
-    states = {0: [((0, 0, 0, 0), empty)]}
+    states = {0: [((0, 0, 0, 0, 0), empty)]}
     roles = family_roles()
     for family in (*pinned, *available):
         required = family in pinned
-        row = pinned[family] if required else backup_row(family, rows)
+        group = pinned.get(family, rows.get(family))
+        is_preferred = family in preferred
         choices = []
         for index, cell in enumerate(YELLOW_CELLS):
-            if row and row != cell // 5 + 1:
+            if group is not None and group != YELLOW_GROUP_BY_CELL[cell]:
                 continue
             edge = net_advantage(roles[family][0], lanes[cell % 5])
             choices.append((index, edge > 0, edge < 0, family not in previous, template[cell] == family))
@@ -92,8 +93,8 @@ def yellow_options(lanes, template, available, rows, previous, limit):
                 if mask & bit:
                     continue
                 bucket = states.setdefault(mask | bit, [])
-                for (wins, losses, changed, retained), placed in options:
-                    rank = (wins + win, losses - loss, changed + fresh, retained + kept)
+                for (wins, losses, priority, changed, retained), placed in options:
+                    rank = (wins + win, losses - loss, priority + is_preferred, changed + fresh, retained + kept)
                     bucket.append((rank, placed[:index] + (family,) + placed[index + 1:]))
                 bucket.sort(key=itemgetter(0), reverse=True)
                 del bucket[limit:]
@@ -101,7 +102,7 @@ def yellow_options(lanes, template, available, rows, previous, limit):
 
 
 def best_backup(chapter, stage, lanes, present, played, previous=None, *, candidates=tuple(BACKUP_POOL),
-                rows=None, template=BACKUP_TEMPLATE):
+                rows=None, template=BACKUP_TEMPLATE, preferred=()):
     if not lanes or len(lanes) != 5 or not all(lanes):
         return None
     present = set(present)
@@ -111,7 +112,8 @@ def best_backup(chapter, stage, lanes, present, played, previous=None, *, candid
     if not required <= present or not can_fill_yellow(available, rows, template):
         return None
     # Each played board can rule out at most one yellow assignment per blue layout.
-    yellow = yellow_options(lanes, template, available, rows, set(previous or ()), len(played) + 1)
+    yellow = yellow_options(lanes, template, available, rows, set(preferred).intersection(available),
+                            set(previous or ()), len(played) + 1)
     blue = []
     for left, right in BLUE_ROWS:
         pair = (template[left], template[right])
@@ -125,12 +127,12 @@ def best_backup(chapter, stage, lanes, present, played, previous=None, *, candid
             base[left], base[right] = pair
             blue_wins += wins
             blue_losses += losses
-        for (wins, losses, changed, retained), picks in yellow:
+        for (wins, losses, priority, changed, retained), picks in yellow:
             for cell, family in zip(YELLOW_CELLS, picks, strict=True):
                 base[cell] = family
             if tuple(base) in played:
                 continue
-            rank = (wins + blue_wins, losses + blue_losses, changed, retained)
+            rank = (wins + blue_wins, losses + blue_losses, priority, changed, retained)
             if best_rank is None or rank > best_rank:
                 best_rank, board = rank, tuple(base)
             break

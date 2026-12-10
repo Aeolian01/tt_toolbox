@@ -244,9 +244,10 @@ class Runtime:
         self.unknown_since = None
 
     def configure_backup(self, *, backup_candidates=tuple(BACKUP_POOL), backup_rows=None,
-                         backup_core=DEFAULT_BACKUP_CORE):
+                         backup_core=DEFAULT_BACKUP_CORE, backup_priority=()):
         self.backup_candidates = tuple(backup_candidates)
         self.backup_rows = dict(backup_rows or {})
+        self.backup_priority = frozenset(backup_priority)
         self.backup_template = backup_template(backup_core)
 
     def begin(self, **backup_options):
@@ -495,7 +496,7 @@ class Runtime:
         self.session.recognized(present)
         previous = next(reversed(self.session.backups.get(scene.stage, {})), None)
         guide = best_backup(*scene.stage, lanes, present, played, previous, candidates=candidates,
-                            rows=rows, template=template)
+                            rows=rows, template=template, preferred=self.backup_priority)
         if guide is not None:
             return guide
         editor.io.expected_lanes = None
