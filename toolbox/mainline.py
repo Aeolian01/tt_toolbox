@@ -2,6 +2,7 @@
 """Run main-stage progression through the shared, foreground-checked ADB device."""
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 import threading
 import time
 
@@ -11,6 +12,7 @@ from hunt.touch import HeldTouch
 
 from .android import AdbUnavailable, PACKAGE
 from .game import GameRecovery, WAIT_FOR_GAME
+from .mainline_clears import ClearScreenshots
 from .mainline_formation import (RECOGNITION_ATTEMPTS, Editor, FormationError, Portraits, RosterCache, RosterChanged,
                                  UnrecognizedUnits)
 from .mainline_guides import (LINEUP_SIZES, MAX_RETRIES, MONSABA, SITE, Unit,
@@ -205,7 +207,8 @@ class BoardInput:
         return self.runtime.detector.find(gray, "all", (6, 831, 68, 883)) is not None
 
 class Runtime:
-    def __init__(self, device, observe=False, session=None, *, cache_dir=None, backup_options=None):
+    def __init__(self, device, observe=False, session=None, *, cache_dir=None, backup_options=None,
+                 clear_screenshot_dir=None):
         self.device = device
         self.observe = observe
         self.session = session if session is not None else Session()
@@ -222,7 +225,9 @@ class Runtime:
         self.chapter_cache = {}
         self.monsaba_index = None
         self.backup_issue = ""
-        self.configure_backup(**(backup_options or {}))
+        self.clear_screenshot_dir = clear_screenshot_dir
+        self.clear_screenshots = ClearScreenshots()
+        self.configure(**(backup_options or {}))
         self.portraits = Portraits(cache_dir)
         self.roster = RosterCache()
         self.touch = HeldTouch(device)
@@ -233,6 +238,7 @@ class Runtime:
         self.reset_transitions()
 
     def reset_transitions(self):
+        self.clear_screenshots.discard()
         self.previous = None
         self.transition = None
         self.pending_guide = None
@@ -241,6 +247,14 @@ class Runtime:
         self.deadline = 0.
         self.unknown_since = None
 
+    def configure(self, *, save_clear_screenshots=False, clear_screenshot_folder="", **backup_options):
+        self.configure_backup(**backup_options)
+        self.configure_clear_screenshots(save_clear_screenshots, clear_screenshot_folder)
+
+    def configure_clear_screenshots(self, enabled, folder):
+        path = Path(folder) if folder else self.clear_screenshot_dir
+        self.clear_screenshots.configure(path if enabled and not self.observe else None)
+
     def configure_backup(self, *, backup_candidates=tuple(BACKUP_POOL), backup_rows=None,
                          backup_core=DEFAULT_BACKUP_CORE, backup_priority=()):
         self.backup_candidates = tuple(backup_candidates)
@@ -248,15 +262,16 @@ class Runtime:
         self.backup_priority = frozenset(backup_priority)
         self.backup_template = backup_template(backup_core)
 
-    def begin(self, **backup_options):
-        if backup_options:
-            self.configure_backup(**backup_options)
+    def begin(self, **options):
+        if options:
+            self.configure(**options)
         self.epoch += 1
         self.enabled.set()
 
     def pause(self):
         self.enabled.clear()
         self.epoch += 1
+        self.clear_screenshots.discard()
 
     def disconnect(self):
         self.pause()
@@ -285,6 +300,8 @@ class Runtime:
 
     def publish(self, frame, scene, message):
         self.message = message
+        if error := self.clear_screenshots.error:
+            message = f"{message}\n{error}"
         stage = scene.stage or self.session.stage
         same_stage = stage == self.session.stage
         self.status = Status(frame, scene, message, stage, len(self.session.tried.get(stage, ())),
@@ -359,6 +376,9 @@ class Runtime:
             return not board_unconfirmed
 
         sent = self.send(epoch, scene.point, check)
+        if sent and self.live(epoch) and transition in {"fight", "confirm-short"}:
+            self.clear_screenshots.opening(scene, self.native_frame,
+                                           awaiting_confirmation=transition == "confirm-short")
         # The map can disappear by itself as the next formation screen opens.
         if sent or (transition == "map" and self.live(epoch)):
             self.transition = transition
@@ -681,6 +701,7 @@ class Runtime:
         self.unknown_since = None
         if not stable:
             return
+        self.clear_screenshots.observe(scene, self.transition, self.session.stage)
         # The chapter introduction can still block input after the button becomes visible.
         if scene.kind == "formation" and self.transition not in {"fight", "confirm-short"}:
             previous = self.session.stage
@@ -792,6 +813,7 @@ class Runtime:
         recovery = self.game.update(focus, now, allowed, self.game_exited)
         if focus != PACKAGE:
             self.previous = self.unknown_since = None
+            self.clear_screenshots.discard()
             self.publish(frame, Scene(), recovery or WAIT_FOR_GAME)
         elif self.resume_until is not None and scene.kind in {"home", "unknown"} and (popup := self.game.startup_popup(
                 self.native_frame, self.size, now, allowed, in_activity=False)):

@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "TataToolbox"
 BUNDLED_HUNT = ROOT / "extras/hunt" if (ROOT / "runtime/python.exe").is_file() else None
 DEFAULT_HUNT_EXIT_SECONDS = 8
+MAINLINE_CLEAR_DIRECTORY = "mainline-clears"
 DEFAULTS = {
     "device": {"adb": "", "serial": ""},
     "fish": {"continuous": False, "auto_bait": False, "bait_below": 8,
@@ -28,7 +29,7 @@ DEFAULTS = {
     "ruins": {"budget": 20, "retreat_below": 30, "s_retreat_below": 60},
     "rally": {"wave": False},
     "mainline": {"backup_candidates": list(BACKUP_POOL), "backup_rows": {}, "backup_core": list(DEFAULT_BACKUP_CORE),
-                 "backup_priority": []},
+                 "backup_priority": [], "save_clear_screenshots": False, "clear_screenshot_folder": ""},
     "mvp": {"uids": []},
     "hunt": {"budget": 20000, "stock": 5, "exit_seconds": DEFAULT_HUNT_EXIT_SECONDS},
 }
@@ -126,6 +127,12 @@ def parse_exit_seconds(value):
 def setting_values(group, source):
     result = deepcopy(DEFAULTS[group])
     if group == "mainline":
+        save = source.get("save_clear_screenshots")
+        folder = source.get("clear_screenshot_folder")
+        if type(save) is bool:
+            result["save_clear_screenshots"] = save
+        if isinstance(folder, str) and "\0" not in folder and Path(folder).is_absolute():
+            result["clear_screenshot_folder"] = folder
         try:
             core, candidates, rows = migrate_backup(source.get("backup_core", result["backup_core"]),
                                                     source.get("backup_candidates", result["backup_candidates"]),

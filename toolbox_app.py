@@ -4,6 +4,7 @@ from copy import deepcopy
 import ctypes
 from datetime import datetime
 import os
+from pathlib import Path
 import queue
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -15,8 +16,8 @@ from toolbox.android import saved_adb_path
 from toolbox.backup_dialog import BackupDialog, t2_icon
 from toolbox.connections import ConnectionMonitor
 from toolbox.desktop_lock import SingleInstance
-from toolbox.local import (DATA, DEFAULTS, install_mainline_cache, load_settings, parse_exit_seconds, parse_mvp_uids,
-                           setting_values, write_json, write_png)
+from toolbox.local import (DATA, DEFAULTS, MAINLINE_CLEAR_DIRECTORY, install_mainline_cache, load_settings,
+                           parse_exit_seconds, parse_mvp_uids, setting_values, write_json, write_png)
 from toolbox.modes import Coordinator, MODES
 from toolbox.mvp import SETTLEMENT_TEXT
 from toolbox.wave import SCHEDULE_TEXT
@@ -187,6 +188,17 @@ class App:
                 side="left", padx=(5, 0))
             self.backup_button = ttk.Button(actions, text=BackupDialog.TITLE, command=self.edit_backup_candidates)
             self.backup_button.pack(side="left", padx=(5, 0))
+            clear_actions = ttk.Frame(tab)
+            clear_actions.pack(anchor="w", pady=(5, 0))
+            self.save_clear_screenshots = tk.BooleanVar(value=self.settings[mode]["save_clear_screenshots"])
+            ttk.Checkbutton(clear_actions, text="保存通关阵容截图", variable=self.save_clear_screenshots,
+                            command=self.update_clear_screenshots).pack(side="left")
+            ttk.Button(clear_actions, text="选择保存文件夹", command=self.choose_clear_screenshot_folder).pack(
+                side="left", padx=(5, 0))
+            ttk.Button(clear_actions, text="打开保存文件夹",
+                       command=lambda: self.open_directory(self.clear_screenshot_path)).pack(side="left", padx=(5, 0))
+            self.clear_screenshot_folder = tk.StringVar(value=str(self.clear_screenshot_path))
+            ttk.Label(tab, textvariable=self.clear_screenshot_folder, wraplength=440).pack(anchor="w")
             self.missing_rows = ()
             self.missing_images = []
             self.missing_panel = ttk.Frame(tab)
@@ -289,6 +301,36 @@ class App:
             self.settings["rally"]["wave"] = previous
             self.inputs["rally"]["wave"].set(previous)
             self.note.set(str(exc))
+
+    @property
+    def clear_screenshot_path(self):
+        folder = self.settings["mainline"]["clear_screenshot_folder"]
+        return Path(folder) if folder else self.data / MAINLINE_CLEAR_DIRECTORY
+
+    def choose_clear_screenshot_folder(self):
+        folder = self.clear_screenshot_path
+        chosen = filedialog.askdirectory(parent=self.root, title="选择通关阵容截图保存文件夹",
+                                         initialdir=str(folder if folder.is_dir() else self.data))
+        if chosen:
+            self.update_clear_screenshots(folder=str(Path(chosen)))
+
+    def update_clear_screenshots(self, *, folder=None):
+        previous = self.settings["mainline"]
+        enabled = self.save_clear_screenshots.get()
+        if folder is None:
+            folder = previous["clear_screenshot_folder"]
+        self.settings["mainline"] = previous | {"save_clear_screenshots": enabled, "clear_screenshot_folder": folder}
+        try:
+            self.save()
+        except OSError as exc:
+            self.settings["mainline"] = previous
+            self.save_clear_screenshots.set(previous["save_clear_screenshots"])
+            self.note.set(str(exc))
+            return
+        self.clear_screenshot_folder.set(str(self.clear_screenshot_path))
+        current = self.coordinator.current
+        if current and current.mode == "mainline":
+            current.runtime.configure_clear_screenshots(enabled, folder)
 
     def edit_backup_candidates(self):
         if self.backup_dialog is not None:

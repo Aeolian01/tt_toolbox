@@ -548,7 +548,7 @@ class BackupDialog(tk.Toplevel):
         previous = self.app.settings["mainline"]
         try:
             settings = self.validated()
-            self.app.settings["mainline"] = settings
+            self.app.settings["mainline"] = previous | settings
             self.app.save()
         except (OSError, ValueError) as exc:
             self.app.settings["mainline"] = previous

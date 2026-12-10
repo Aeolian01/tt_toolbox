@@ -13,7 +13,7 @@ from rally.session import Session as RallySession
 
 from .android import AdbDevice, InputGate
 from .connections import DeviceChoice
-from .local import DEFAULTS
+from .local import DEFAULTS, MAINLINE_CLEAR_DIRECTORY
 from .mainline import LABELS as MAINLINE_LABELS, Runtime as MainlineRuntime, Session as MainlineSession
 from .mainline_catalog import backup_limit
 from .mainline_guides import MAX_RETRIES, source_label
@@ -88,7 +88,8 @@ class ModeRuntime:
             runtime.wave.configure(values.get("wave", False))
         elif mode == "mainline":
             runtime = MainlineRuntime(device, observe=observe, session=saved.mainline,
-                                      cache_dir=data / "mainline-cache", backup_options=values)
+                                      cache_dir=data / "mainline-cache", backup_options=values,
+                                      clear_screenshot_dir=data / MAINLINE_CLEAR_DIRECTORY)
         elif mode == "wave":
             runtime = WaveRuntime(device, data, observe=observe)
         elif mode == "mvp":

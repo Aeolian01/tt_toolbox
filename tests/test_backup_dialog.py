@@ -51,6 +51,8 @@ class BackupDialogTests(unittest.TestCase):
 
     def test_filter_choose_row_and_save_without_cached_icons(self):
         dialog = self.dialog
+        custom_folder = str(self.app.data / "captures")
+        self.app.settings["mainline"].update(save_clear_screenshots=True, clear_screenshot_folder=custom_folder)
         dialog.search.set("摸鱼熊")
         self.assertEqual(dialog.results, ["snowcub"])
         dialog.element.set("火")
@@ -75,7 +77,10 @@ class BackupDialogTests(unittest.TestCase):
         saved = load_settings(self.app.data, self.app.data)[0]["mainline"]
         self.assertEqual(saved["backup_rows"], {"rubblet": 3})
         self.assertEqual(saved["backup_priority"], ["rubblet", "snowcub"])
-        self.app.coordinator.current.runtime.configure_backup.assert_called_once_with(**saved)
+        self.assertTrue(saved["save_clear_screenshots"])
+        self.assertEqual(saved["clear_screenshot_folder"], custom_folder)
+        self.app.coordinator.current.runtime.configure_backup.assert_called_once_with(
+            **{key: value for key, value in saved.items() if key.startswith("backup_")})
         reopened = self.app.backup_dialog = BackupDialog(self.app)
         self.assertTrue(reopened.lines["rubblet"].preferred.get())
         self.assertTrue(reopened.lines["snowcub"].preferred.get())
@@ -215,7 +220,7 @@ class BackupDialogTests(unittest.TestCase):
         dialog.clear_pool()
         self.assertTrue(dialog.save_button.instate(["!disabled"]))
         self.assertIn("1 次", dialog.summary["text"])
-        saved = dialog.validated()
+        saved = self.app.settings["mainline"] | dialog.validated()
         dialog.save_button.invoke()
         self.assertEqual(load_settings(self.app.data, self.app.data)[0]["mainline"], saved)
 
