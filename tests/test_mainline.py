@@ -61,15 +61,7 @@ class ReplayTests(unittest.TestCase):
         for _ in range(2):
             self.worker.step(self.worker.epoch, self.frame, scene, time.monotonic() if now is None else now)
 
-    def prepare_guided_starts(self):
-        self.enterContext(patch("toolbox.mainline.tatafish_guide", return_value=lineup()))
-        self.enterContext(patch.object(
-            self.worker, "arrange_guide",
-            side_effect=lambda epoch, editor, frame, scene, guide: self.worker.start_fight(epoch, frame, scene),
-        ))
-
     def test_new_chapter_waits_for_continuous_stable_formation(self):
-        self.prepare_guided_starts()
         self.session.stage = (36, 80)
         self.worker.transition = "victory"
         first = replace(PREP, stage=(37, 1))
@@ -114,7 +106,6 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("已补点开战 2 次", self.worker.message)
 
     def test_entering_battle_after_retry_stops_further_start_taps(self):
-        self.prepare_guided_starts()
         self.observe(PREP)
         self.observe(PREP, self.worker.deadline)
         self.assertIn("1/2", self.worker.message)
@@ -148,7 +139,6 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("仍未确认站位", self.worker.message)
 
     def test_disconnect_or_game_exit_discards_a_pending_start(self):
-        self.prepare_guided_starts()
         self.observe(PREP)
         self.worker.disconnect()
         self.observe(PREP, self.worker.deadline)
@@ -171,7 +161,6 @@ class ReplayTests(unittest.TestCase):
         self.assertFalse(self.worker.enabled.is_set())
 
     def test_map_that_closes_by_itself_still_advances_to_next_stage(self):
-        self.prepare_guided_starts()
         self.session.stage = (30, 20)
         self.worker.transition = "victory"
         self.worker.send.side_effect = (False, True)
@@ -193,10 +182,10 @@ class ReplayTests(unittest.TestCase):
         self.assertIsNone(self.session.stage)
 
         boss = replace(PREP, stage=(30, 60), boss=True)
-        with patch.object(self.worker, "fight_with_guide") as arrange:
-            self.observe(boss)
-        arrange.assert_called_once_with(self.worker.epoch, self.frame, boss)
-        self.worker.send.assert_called_once()
+        self.observe(boss)
+        self.assertEqual(self.worker.send.call_count, 2)
+        self.assertEqual(self.worker.send.call_args.args[1], boss.point)
+        self.assertEqual(self.session.stage, boss.stage)
 
     def test_fresh_start_waits_for_a_verified_map_entry(self):
         self.observe(Scene("map"))
@@ -256,7 +245,6 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("正在重连", self.worker.status.message)
 
     def test_exit_during_opening_click_keeps_recovery_armed(self):
-        self.prepare_guided_starts()
         self.worker.send.return_value = False
         self.device.foreground.return_value = False
         self.observe(PREP)
@@ -273,7 +261,6 @@ class ReplayTests(unittest.TestCase):
         self.assertTrue(self.worker.game.interrupted)
 
     def test_map_retry_can_open_the_same_stage(self):
-        self.prepare_guided_starts()
         self.session.stage = (30, 75)
         retry = Scene("map", point=(215, 868), map_retry=True)
         self.observe(retry)
@@ -302,7 +289,6 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(self.session.failed, (30, 75))
 
     def test_unlocks_once_waits_for_reward_and_returns_to_mainline(self):
-        self.prepare_guided_starts()
         self.session.stage = (30, 20)
         unlock = Scene("unlock", point=(331, 648))
         reward = Scene("milestone", point=(215, 931))
@@ -366,7 +352,7 @@ class ReplayTests(unittest.TestCase):
         self.observe(replace(placed, stage=(30, 54)))
         self.assertEqual(self.session.stage, (30, 54))
         self.assertEqual(self.worker.send.call_count, 3)
-        self.assertEqual([call.args for call in fetch.call_args_list], [(30, 53), (30, 54)])
+        fetch.assert_called_once_with(30, 53)
 
     def test_existing_short_lineup_prompt_requires_a_fresh_start(self):
         self.observe(SHORT_LINEUP)

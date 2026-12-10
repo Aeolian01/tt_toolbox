@@ -15,7 +15,6 @@ from fisher.vision import read_image
 from toolbox.android import InputGate
 from toolbox.local import MAINLINE_CLEAR_DIRECTORY, load_settings
 from toolbox.mainline import Runtime
-from toolbox.mainline_guides import tatafish_guide
 from toolbox.mainline_clears import read_player_level, write_clear_png
 from toolbox.mainline_vision import Detector, Scene
 from toolbox_app import App
@@ -36,10 +35,6 @@ class ClearReplayTests(unittest.TestCase):
         self.worker = Runtime(device, clear_screenshot_dir=self.directory)
         self.worker.size = (864, 1920)
         self.worker.capture = self.capture
-        # Exercise capture and transitions with a confirmed formation at each staged opening.
-        self.guide = tatafish_guide(42, 8)
-        self.enterContext(patch("toolbox.mainline.tatafish_guide", return_value=self.guide))
-        self.enterContext(patch.object(self.worker, "arrange_guide", side_effect=self.arrange_guide))
         self.worker.begin()
 
         self.formation = read_image(ASSETS / "mainline-formation.jpg")
@@ -56,13 +51,6 @@ class ClearReplayTests(unittest.TestCase):
         self.battle = detector.read(self.battle_image)
         self.defeat_image = read_image(ASSETS / "mainline-defeat.jpg")
         self.defeat = detector.read(self.defeat_image)
-
-    def arrange_guide(self, epoch, editor, frame, scene, guide):
-        def verify(*_):
-            return True
-
-        self.worker.verified_board = (guide.key, verify)
-        self.worker.start_fight(epoch, frame, scene, verify=verify, attempt=(guide, guide.key))
 
     def prepare(self, scene, frame):
         self.scene = scene

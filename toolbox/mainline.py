@@ -12,7 +12,7 @@ from hunt.touch import HeldTouch
 
 from .android import AdbUnavailable, PACKAGE
 from .game import GameRecovery, WAIT_FOR_GAME
-from .mainline_clears import ClearScreenshots, next_mainline_stage, read_player_level
+from .mainline_clears import ClearScreenshots, read_player_level
 from .mainline_formation import (RECOGNITION_ATTEMPTS, Editor, FormationError, Portraits, RosterCache, RosterChanged,
                                  UnrecognizedUnits)
 from .mainline_guides import LINEUP_SIZES, Unit, guide_source, tatafish_guide
@@ -486,7 +486,7 @@ class Runtime:
             self.halt(epoch, frame, scene, "本关没有塔塔鱼攻略。当前内置第 39 至 53 章，已暂停。")
             return
         self.session.select_source(guide.url, cached=guide.cached)
-        if guide.key in self.session.tried.get(scene.stage, ()):
+        if guide.key == self.session.original_board or guide.key in self.session.tried.get(scene.stage, ()):
             self.halt(epoch, frame, scene, "本关已尝试塔塔鱼阵容，请核对战斗结果。")
             return
         self.publish(frame, scene, f"正在核对塔塔鱼本关阵容，共 {len(guide.units)} 只。")
@@ -541,21 +541,6 @@ class Runtime:
         fresh, current = editor.io.read()
         self.verified_board = guide.key, verify
         self.start_fight(epoch, fresh, current, verify=verify, attempt=(guide, guide.key), expected_count=count)
-
-    def follow_native_battle(self, epoch, frame, scene):
-        previous = self.session.stage
-        guide = tatafish_guide(*scene.stage)
-        key = self.verified_board[0] if self.verified_board else None
-        if (previous is None or scene.stage != next_mainline_stage(previous) or guide is None
-                or key != guide.key or key not in self.session.tried.get(previous, ())):
-            self.verified_board = None
-            self.clear_screenshots.discard()
-            self.halt(epoch, frame, scene, "游戏已进入未核对阵容的战斗。请返回本关上阵页后按 F8。")
-            return False
-        self.set_stage(scene.stage)
-        self.session.record_attempt((guide, key))
-        self.session.select_source(guide.url, cached=guide.cached)
-        return True
 
     def step(self, epoch, frame, scene, now):
         if not self.live(epoch):
@@ -638,24 +623,24 @@ class Runtime:
                     self.halt(epoch, frame, scene, "重新挑战后未确认回到原关卡上阵页，请核对画面。")
                     return
             if transition == "defeat" and not (scene.kind == "map" and scene.map_retry):
-                if scene.kind != "formation" or scene.stage < self.session.failed:
+                if scene.kind != "formation" or scene.stage != self.session.failed:
                     self.halt(epoch, frame, scene, "再次挑战后未确认回到原关卡，请核对画面。")
                     return
-                self.set_stage(scene.stage)
-                self.session.failed = scene.stage
         if self.resume_until is not None and scene.stage is not None and scene.kind in {"formation", "battle"}:
             if self.session.stage and scene.stage < self.session.stage:
                 self.halt(epoch, frame, scene, "重开后显示了较早的关卡，请核对主线进度后按 F8。")
                 return
             self.resume_until = None
         if scene.kind == "formation":
-            self.fight_with_guide(epoch, frame, scene)
+            if scene.stage == self.session.failed:
+                self.fight_with_guide(epoch, frame, scene)
+            else:
+                self.start_fight(epoch, frame, scene)
         elif scene.kind == "confirm-short":
             self.halt(epoch, frame, scene, "请返回上阵页，再按 F8 核对少一只的阵容。")
         elif scene.kind == "battle":
             if scene.stage is not None:
-                if scene.stage != self.session.stage and not self.follow_native_battle(epoch, frame, scene):
-                    return
+                self.set_stage(scene.stage)
                 self.session.failed = None
             self.publish(frame, scene, "等待游戏战斗结束。")
         elif scene.kind == "defeat":
