@@ -5,7 +5,7 @@
     "board": [
       null, null, null, null, null,
       "zappur", "poakie", "maskfry", "manteeny", "pyropup",
-      "voltfawn", "cheerling", "funglet", "ashlarva", "frugling",
+      "voltfawn", "cheerling", "funglet", "ashlarva", "sparkit",
       "buddi", "blueflick", "dewgrub", "droppit", "flameow",
       null, null, null, null, null
     ]
@@ -38,7 +38,7 @@
     "board": [
       "shellshy", "pyropup", "zappur", "punchimp", "manteeny",
       "maskfry", "cheerling", "funglet", "ashlarva", null,
-      null, null, "zaplet", "taptail", "flameow",
+      null, null, "zaplet", "buddi", "flameow",
       null, "droppit", "dewgrub", "blueflick", null,
       null, null, null, null, null
     ]
@@ -60,7 +60,7 @@
     "board": [
       null, null, null, null, null,
       "buddi", "pyropup", null, "zappur", null,
-      "manteeny", "ashlarva", "funglet", "cheerling", "pandaroo",
+      "manteeny", "ashlarva", "funglet", "cheerling", "goonbug",
       null, "sparkit", "taptail", "voltfawn", "flameow",
       null, null, "droppit", "dewgrub", "blueflick"
     ]
@@ -91,7 +91,7 @@
     "stages": [31, 32, 33, 34],
     "source_url": "https://www.bilibili.com/video/BV1bQk9zxEHJ/?t=26",
     "board": [
-      null, null, "manteeny", "pandaroo", null,
+      null, null, "manteeny", "goonbug", null,
       null, "zappur", null, "ashlarva", "punchimp",
       null, "cheerling", "funglet", "frugling", "taptail",
       "droppit", "dewgrub", "blueflick", "buddi", null,
@@ -160,7 +160,7 @@
       null, null, "zappur", "gibber", "manteeny",
       null, "taptail", "punchimp", "cheerling", null,
       "flameow", "ashlarva", "funglet", "frugling", "buddi",
-      "blueflick", "dewgrub", "droppit", "pandaroo", null,
+      "blueflick", "dewgrub", "droppit", "goonbug", null,
       null, null, null, null, null
     ]
   },
@@ -213,7 +213,7 @@
     "source_url": "https://www.bilibili.com/video/BV1bQk9zxEHJ/?t=62",
     "board": [
       null, null, null, null, null,
-      "zappur", "manteeny", "kittazap", "pandaroo", "maskfry",
+      "zappur", "manteeny", "kittazap", "goonbug", "maskfry",
       "voltfawn", "cheerling", "funglet", "ashlarva", "flameow",
       "buddi", "droppit", "dewgrub", "blueflick", "dolphie",
       null, null, null, null, null

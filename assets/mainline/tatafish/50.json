@@ -26,7 +26,7 @@
     "stages": [10],
     "source_url": "https://www.bilibili.com/video/BV1uSk9zoE98/?t=7",
     "board": [
-      "maskfry", "punchimp", "pyropup", "pandaroo", "manteeny",
+      "maskfry", "punchimp", "pyropup", "goonbug", "manteeny",
       "shellshy", "cheerling", "funglet", "ashlarva", null,
       null, "taptail", "flameow", null, "buddi",
       null, "droppit", "dewgrub", "blueflick", null,
@@ -37,7 +37,7 @@
     "stages": [11, 12, 13, 14],
     "source_url": "https://www.bilibili.com/video/BV1uSk9zoE98/?t=9",
     "board": [
-      "maskfry", "punchimp", "pyropup", "pandaroo", "manteeny",
+      "maskfry", "punchimp", "pyropup", "goonbug", "manteeny",
       "shellshy", "cheerling", "funglet", "ashlarva", null,
       null, "droppit", "dewgrub", "blueflick", "clucky",
       null, "taptail", null, "buddi", null,
@@ -81,7 +81,7 @@
     "stages": [25, 26, 27, 28, 29],
     "source_url": "https://www.bilibili.com/video/BV1uSk9zoE98/?t=21",
     "board": [
-      "manteeny", "maskfry", "pandaroo", "zappur", "shellshy",
+      "manteeny", "maskfry", "goonbug", "zappur", "shellshy",
       null, "cheerling", "funglet", "ashlarva", "dolphie",
       "buddi", "frostnip", "blueflick", "dewgrub", "droppit",
       null, "capywata", null, null, null,
@@ -94,7 +94,7 @@
     "board": [
       null, null, null, null, null,
       null, null, "manteeny", "zappur", "pyropup",
-      "maskfry", "pandaroo", "funglet", "cheerling", null,
+      "maskfry", "goonbug", "funglet", "cheerling", null,
       "dolphie", "ashlarva", "zaplet", "punchimp", "flameow",
       null, "blueflick", "dewgrub", "droppit", null
     ]
@@ -104,7 +104,7 @@
     "source_url": "https://www.bilibili.com/video/BV1uSk9zoE98/?t=26",
     "board": [
       null, null, null, null, null,
-      null, "manteeny", "pandaroo", "zappur", "pyropup",
+      null, "manteeny", "goonbug", "zappur", "pyropup",
       "maskfry", "ashlarva", "funglet", "cheerling", null,
       "droppit", "dewgrub", "blueflick", "zaplet", "flameow",
       null, null, "buddi", "voltfawn", null
@@ -116,7 +116,7 @@
     "board": [
       null, null, null, null, null,
       "maskfry", null, "pyropup", "zappur", "manteeny",
-      "poakie", "ashlarva", "funglet", "cheerling", null,
+      "sparkit", "ashlarva", "funglet", "cheerling", null,
       "dolphie", "flameow", "zaplet", null, "buddi",
       null, "blueflick", "dewgrub", "droppit", null
     ]

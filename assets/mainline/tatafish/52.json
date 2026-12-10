@@ -3,9 +3,9 @@
     "stages": [1, 2, 3, 4],
     "source_url": "https://www.bilibili.com/video/BV1uSk9zoEXn/?t=4",
     "board": [
-      "manteeny", "zappur", "maskfry", "pandaroo", null,
+      "manteeny", "zappur", "maskfry", "goonbug", null,
       null, "cheerling", "funglet", "ashlarva", "gibber",
-      null, "taptail", "voltfawn", "buddi", "punchimp",
+      null, "taptail", "zaplet", "buddi", "punchimp",
       null, "droppit", "dewgrub", "blueflick", null,
       null, null, null, null, null
     ]
@@ -81,7 +81,7 @@
     "source_url": "https://www.bilibili.com/video/BV1uSk9zoEXn/?t=23",
     "board": [
       null, null, null, null, null,
-      "gibber", "manteeny", null, "pyropup", "pandaroo",
+      "gibber", "manteeny", null, "pyropup", "goonbug",
       "taptail", "cheerling", "funglet", "ashlarva", "frugling",
       "clucky", null, "blueflick", "dewgrub", "droppit",
       null, null, null, "dolphie", "buddi"
@@ -91,7 +91,7 @@
     "stages": [30],
     "source_url": "https://www.bilibili.com/video/BV1uSk9zoEXn/?t=27",
     "board": [
-      "pandaroo", "manteeny", "punchimp", "zappur", null,
+      "goonbug", "manteeny", "punchimp", "zappur", null,
       "taptail", "ashlarva", "kittazap", "cheerling", null,
       "flameow", "funglet", "droppit", "dewgrub", "blueflick",
       null, null, "buddi", "dolphie", null,
@@ -104,7 +104,7 @@
     "board": [
       "manteeny", "solpear", "gibber", "zappur", null,
       null, "ashlarva", "funglet", "cheerling", null,
-      "taptail", "pandaroo", "droppit", "dewgrub", "blueflick",
+      "taptail", "goonbug", "droppit", "dewgrub", "blueflick",
       null, "frugling", null, "dolphie", null,
       null, "buddi", null, null, null
     ]
@@ -168,7 +168,7 @@
     "stages": [51, 52, 53, 54],
     "source_url": "https://www.bilibili.com/video/BV1uSk9zoEXn/?t=46",
     "board": [
-      null, null, "flameow", "pandaroo", "manteeny",
+      null, null, "flameow", "goonbug", "manteeny",
       "punchimp", "cheerling", "funglet", "ashlarva", "voltfawn",
       "taptail", null, "zaplet", "frugling", "buddi",
       "droppit", "dewgrub", "blueflick", null, null,
@@ -190,7 +190,7 @@
     "stages": [60],
     "source_url": "https://www.bilibili.com/video/BV1uSk9zoEXn/?t=52",
     "board": [
-      "punchimp", "zappur", "manteeny", "pandaroo", null,
+      "punchimp", "zappur", "manteeny", "goonbug", null,
       null, "cheerling", "funglet", "ashlarva", "flameow",
       "taptail", "voltfawn", "droppit", "dewgrub", "blueflick",
       null, null, null, "frugling", null,
@@ -201,7 +201,7 @@
     "stages": [61, 62, 63, 64],
     "source_url": "https://www.bilibili.com/video/BV1uSk9zoEXn/?t=55",
     "board": [
-      "punchimp", "zappur", "manteeny", "pandaroo", "pyropup",
+      "punchimp", "zappur", "manteeny", "goonbug", "pyropup",
       null, "cheerling", "funglet", "ashlarva", null,
       "taptail", "voltfawn", "zaplet", "buddi", null,
       null, null, "droppit", "dewgrub", "blueflick",
@@ -212,7 +212,7 @@
     "stages": [65, 66, 67, 68, 69],
     "source_url": "https://www.bilibili.com/video/BV1uSk9zoEXn/?t=57",
     "board": [
-      "pyropup", "zappur", "punchimp", "manteeny", "pandaroo",
+      "pyropup", "zappur", "punchimp", "manteeny", "goonbug",
       "frugling", "cheerling", "funglet", "ashlarva", "gibber",
       "buddi", "droppit", "dewgrub", "blueflick", "taptail",
       null, null, null, null, null,
@@ -246,7 +246,7 @@
     "source_url": "https://www.bilibili.com/video/BV1uSk9zoEXn/?t=66",
     "board": [
       null, null, "manteeny", "zappur", null,
-      "maskfry", "pyropup", "poakie", "cheerling", null,
+      "maskfry", "pyropup", "sparkit", "cheerling", null,
       "frostnip", "ashlarva", "flameow", "funglet", null,
       "dolphie", "buddi", "droppit", "dewgrub", "blueflick",
       null, null, null, null, null

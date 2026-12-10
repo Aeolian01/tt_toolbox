@@ -94,7 +94,7 @@
       null, null, null, null, null,
       "voltfawn", "ashlarva", null, "zappur", "manteeny",
       "frostnip", "zaplet", "kittazap", "cheerling", "flameow",
-      "pandaroo", "blueflick", "dewgrub", "droppit", "buddi",
+      "goonbug", "blueflick", "dewgrub", "droppit", "buddi",
       null, null, null, "dolphie", null
     ]
   },
@@ -159,7 +159,7 @@
     "board": [
       null, null, "zappur", null, "manteeny",
       null, "taptail", "zaplet", "ashlarva", null,
-      null, "funglet", "cheerling", "pandaroo", null,
+      null, "funglet", "cheerling", "goonbug", null,
       null, "voltfawn", "buddi", "frugling", null,
       "blueflick", "dewgrub", "droppit", "flameow", null
     ]
@@ -169,7 +169,7 @@
     "source_url": "https://www.bilibili.com/video/BV1uQk9zxEG7/?t=48",
     "board": [
       null, null, null, null, null,
-      null, "zappur", "voltfawn", "pandaroo", "manteeny",
+      null, "zappur", "voltfawn", "goonbug", "manteeny",
       null, "cheerling", "funglet", "ashlarva", "buddi",
       "flameow", "taptail", "zaplet", "frugling", null,
       "blueflick", "dewgrub", "droppit", null, null
@@ -224,7 +224,7 @@
     "source_url": "https://www.bilibili.com/video/BV1uQk9zxEG7/?t=65",
     "board": [
       null, null, null, null, null,
-      "pyropup", "manteeny", "zappur", "pandaroo", "maskfry",
+      "pyropup", "manteeny", "zappur", "goonbug", "maskfry",
       null, "ashlarva", "funglet", "cheerling", "shellshy",
       "flameow", "droppit", "dewgrub", "blueflick", "buddi",
       null, null, "voltfawn", null, null
@@ -247,7 +247,7 @@
     "board": [
       null, null, null, null, null,
       "zappur", "poakie", "capywata", "manteeny", "pyropup",
-      "voltfawn", "cheerling", "funglet", "ashlarva", "frugling",
+      "voltfawn", "cheerling", "funglet", "ashlarva", "sparkit",
       null, "blueflick", "dewgrub", "droppit", "flameow",
       null, null, "dolphie", null, null
     ]

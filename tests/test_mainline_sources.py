@@ -73,6 +73,26 @@ class SourceTests(unittest.TestCase):
         self.assertIn("塔塔鱼（国服）", source_label(first.url))
         self.assertIn((20, 21, 22, 23, 24), [guide.stages for guide in guides])
 
+    def test_tatafish_42_5_to_9_uses_grass_beetle_at_row_two_column_four(self):
+        guide = next(guide for guide in tatafish_chapter(42) if 8 in guide.stages)
+        self.assertEqual(guide.stages, (5, 6, 7, 8, 9))
+        self.assertEqual(guide.key, (
+            None, None, None, None, None,
+            None, None, "zappur", "goonbug", None,
+            "manteeny", "cheerling", "pyropup", "ashlarva", "punchimp",
+            "sparkit", "gibber", "funglet", "buddi", "taptail",
+            None, "droppit", "dewgrub", "blueflick", None,
+        ))
+        self.assertEqual(guide.matching_sprites["donscarab"], "goonbug")
+        self.assertNotIn("pandarrior", guide.matching_sprites)
+
+    def test_tatafish_46_80_keeps_fire_toad_and_fox_in_their_own_cells(self):
+        guide = next(guide for guide in tatafish_chapter(46) if 80 in guide.stages)
+        self.assertEqual(guide.key[6], "poakie")
+        self.assertEqual(guide.key[14], "sparkit")
+        self.assertEqual(guide.matching_sprites["lickflicker"], "poakie")
+        self.assertEqual(guide.matching_sprites["flarevix"], "sparkit")
+
     @patch("toolbox.mainline_guides.fetch")
     def test_chapter_preserves_each_source_and_prefers_new_valid_live_data(self, fetch):
         cells = grid(14)

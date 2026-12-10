@@ -48,7 +48,7 @@
     "stages": [15, 16, 17, 18, 19],
     "source_url": "https://www.bilibili.com/video/BV1ey1hzkEtK/?t=20",
     "board": [
-      "punchimp", "pandaroo", "pyropup", "maskfry", "manteeny",
+      "punchimp", "goonbug", "pyropup", "maskfry", "manteeny",
       "taptail", "cheerling", "funglet", "ashlarva", null,
       "voltfawn", "blueflick", "dewgrub", "droppit", "buddi",
       null, "clucky", null, null, null,
@@ -92,7 +92,7 @@
     "stages": [30],
     "source_url": "https://www.bilibili.com/video/BV1ey1hzkEtK/?t=31",
     "board": [
-      "buddi", null, "pyropup", "poakie", "pandaroo",
+      "buddi", null, "pyropup", "poakie", "goonbug",
       "manteeny", "ashlarva", "funglet", "cheerling", "taptail",
       null, "blueflick", "dewgrub", "droppit", null,
       null, null, "frostnip", "sparkit", null,
@@ -103,7 +103,7 @@
     "stages": [31, 32, 33, 34],
     "source_url": "https://www.bilibili.com/video/BV1ey1hzkEtK/?t=33",
     "board": [
-      "buddi", null, "poakie", "pyropup", "pandaroo",
+      "buddi", null, "poakie", "pyropup", "goonbug",
       "manteeny", "ashlarva", "funglet", "cheerling", "taptail",
       null, "blueflick", "dewgrub", "droppit", "punchimp",
       null, null, "frostnip", "dolphie", null,
@@ -149,7 +149,7 @@
     "board": [
       "manteeny", "solpear", "frostnip", null, "voltfawn",
       "buddi", "cheerling", "funglet", "ashlarva", "punchimp",
-      null, "pandaroo", "blueflick", "dewgrub", "droppit",
+      null, "goonbug", "blueflick", "dewgrub", "droppit",
       null, "clucky", null, "taptail", null,
       null, null, null, null, null
     ]
@@ -214,7 +214,7 @@
     "source_url": "https://www.bilibili.com/video/BV1ey1hzkEtK/?t=64",
     "board": [
       null, null, null, null, null,
-      "manteeny", "pandaroo", "pyropup", "taptail", null,
+      "manteeny", "goonbug", "pyropup", "taptail", null,
       "punchimp", "ashlarva", "funglet", "cheerling", "frostnip",
       "clucky", "buddi", "blueflick", "dewgrub", "droppit",
       null, "dolphie", null, null, null
@@ -236,7 +236,7 @@
     "source_url": "https://www.bilibili.com/video/BV1ey1hzkEtK/?t=69",
     "board": [
       null, null, null, null, null,
-      "voltkit", "gibber", "zappur", "pandaroo", "manteeny",
+      "voltkit", "gibber", "zappur", "goonbug", "manteeny",
       "voltfawn", "cheerling", "funglet", "ashlarva", null,
       "buddi", "punchimp", "droppit", "dewgrub", "taptail",
       null, null, null, "clucky", null
