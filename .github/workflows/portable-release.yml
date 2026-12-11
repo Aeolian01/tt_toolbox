@@ -8,6 +8,10 @@ on:
         description: 新版本号，例如 v2026.12.05.4
         required: true
         type: string
+      preview:
+        description: 发布为预发布版，用于验证下载和签名
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,6 +24,7 @@ env:
   RELEASE_TAG: ${{ inputs.tag }}
   EXE_ZIP_NAME: tt_toolbox-exe-${{ inputs.tag }}.zip
   ZIP_NAME: tt_toolbox-${{ inputs.tag }}.zip
+  RELEASE_PREVIEW: ${{ inputs.preview }}
 
 concurrency:
   group: portable-release
@@ -195,6 +200,10 @@ jobs:
             Get-Content -LiteralPath $announcementPath -Raw -Encoding utf8 -ErrorAction Stop
           }
           @(
+            if ($env:RELEASE_PREVIEW -eq 'true') {
+              "预发布版，仅用于验证 GitCode 下载和签名。"
+              ""
+            }
             if (-not [string]::IsNullOrWhiteSpace($announcement)) {
               $announcement.TrimEnd()
               ""
@@ -206,7 +215,9 @@ jobs:
             "- $env:ZIP_NAME — $env:ZIP_HASH") | Set-Content -LiteralPath $notes -Encoding utf8
           $files = @("$directory/$env:EXE_ZIP_NAME", "$directory/$env:ZIP_NAME", "$directory/updates/tt-update.json")
           $files += @(Get-ChildItem -LiteralPath "$directory/updates" -Filter '*.part' -File | ForEach-Object FullName)
-          gh release create $env:RELEASE_TAG @files --repo $env:GITHUB_REPOSITORY --target $env:RELEASE_SHA --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
+          $releaseFlags = @()
+          if ($env:RELEASE_PREVIEW -eq 'true') { $releaseFlags = @('--prerelease') }
+          gh release create $env:RELEASE_TAG @files @releaseFlags --repo $env:GITHUB_REPOSITORY --target $env:RELEASE_SHA --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
 
   mirror-gitcode:
     needs: publish
@@ -229,4 +240,6 @@ jobs:
           $directory = "$env:RUNNER_TEMP/gitcode"
           gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --dir $directory --clobber --pattern 'tt-*.part' --pattern 'tt-update.json' --pattern $env:EXE_ZIP_NAME
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tools/publish_gitcode.py --directory $directory --version $env:RELEASE_TAG
+          $mirrorFlags = @()
+          if ($env:RELEASE_PREVIEW -eq 'true') { $mirrorFlags = @('--preview') }
+          python tools/publish_gitcode.py --directory $directory --version $env:RELEASE_TAG @mirrorFlags

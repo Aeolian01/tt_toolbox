@@ -15,13 +15,15 @@ from build_sfx import REPO
 from build_update import VERSION
 
 
-def publish(directory, version, repo, token, source):
+def publish(directory, version, repo, token, source, *, preview=False):
     if not REPO.fullmatch(repo) or not REPO.fullmatch(source) or not VERSION.fullmatch(version) or not token:
         raise ValueError("请提供有效的 GitCode 仓库、令牌及版本号。")
     base = f"https://api.gitcode.com/api/v5/repos/{repo}/releases"
     browser = f"https://gitcode.com/{repo}/releases/download/{version}"
     title = f"塔塔冒险队工具箱 {version}"
     description = f"Windows x64 工具箱启动版及更新分包。\n\n[源码与完整离线包](https://github.com/{source}/releases/tag/{version})"
+    if preview:
+        description = "预发布版，仅用于验证 GitCode 下载和签名。\n\n" + description
 
     def api(method, suffix="", params=None, payload=None):
         query = urlencode({"access_token": token, **(params or {})})
@@ -80,6 +82,11 @@ def publish(directory, version, repo, token, source):
         if actual != expected:
             raise ValueError(f"GitCode 附件 SHA-256 不匹配 · {asset.name}")
         print(f"GitCode 已校验 {asset.name}")
+    if preview:
+        release = api("GET", f"/{version}")
+        if not release or not (release.get("prerelease") or release.get("release_status") == "pre"):
+            raise RuntimeError("GitCode 发行版应保持预发布状态。")
+        return
     api("PATCH", f"/{version}", payload={"name": title, "body": description, "release_status": "latest"})
     latest = api("GET", "/latest")
     if latest.get("tag_name") != version:
@@ -90,6 +97,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", required=True, type=Path)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--preview", action="store_true")
     args = parser.parse_args()
     publish(args.directory, args.version, os.environ.get("GITCODE_REPO", ""),
-            os.environ.get("GITCODE_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", ""))
+            os.environ.get("GITCODE_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", ""), preview=args.preview)
