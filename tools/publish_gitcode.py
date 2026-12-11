@@ -13,12 +13,13 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from build_sfx import REPO
-from build_update import VERSION
+from build_update import TEST_BUILD, VERSION
 
 
 def publish(directory, version, repo, token, source, *, preview=False, updates_only=False,
             bootstrap=False, test_candidate=False, runtime=False):
     bootstrap_files = {"test-launcher": "tt_toolbox_test.exe", "test-launcher-v2.1": "tt_toolbox_test.exe",
+                       "test-launcher-v3": "tt_toolbox_test.exe",
                        "launcher-v2": "tt_toolbox.exe"}
     valid_tag = version in bootstrap_files if bootstrap else (
         re.fullmatch(r"runtime-[0-9a-f]{64}", version) if runtime else VERSION.fullmatch(version))
@@ -40,7 +41,7 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
     elif test_candidate:
         title = f"塔塔冒险队工具箱 · 测试 {version}"
         description = ("候选更新，供本地验收。\n\n"
-                       f"[固定测试启动器](https://gitcode.com/{repo}/releases/download/test-launcher-v2.1/tt_toolbox_test.exe)")
+                       f"[固定测试启动器](https://gitcode.com/{repo}/releases/download/test-launcher-v3/tt_toolbox_test.exe)")
     elif updates_only:
         description = (f"Windows x64 工具箱热更新 {version}。\n\n"
                        f"[下载启动器](https://gitcode.com/{repo}/releases/download/launcher-v2/tt_toolbox.exe)")
@@ -61,11 +62,23 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
         except URLError:
             raise RuntimeError("无法连接 GitCode 发行版 API。") from None
 
+    def build_id(envelope):
+        payload = json.loads(b64decode(json.loads(envelope)["payload"]))
+        value = payload.get("test_build")
+        if value is None:
+            return ()
+        if not TEST_BUILD.fullmatch(value):
+            raise ValueError("测试构建标识无效。")
+        return tuple(map(int, value.split(".")))
+
     def publish_index(asset):
         path = f"/contents/{asset.name}"
         current = api("GET", path, {"ref": "main"}, root=repository, allow_missing=True)
         signed = asset.read_bytes()
-        if current is None or b64decode(current.get("content", "")) != signed:
+        previous = b64decode(current["content"]) if current is not None else None
+        if previous != signed:
+            if test_candidate and previous is not None and build_id(signed) <= build_id(previous):
+                raise ValueError("该测试构建已被覆盖，请重新运行测试发布。")
             payload = {"content": b64encode(signed).decode("ascii"), "branch": "main",
                        "message": f"更新工具箱热更清单 {version}",
                        "author[name]": "TataToolbox Release",
@@ -74,7 +87,7 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
                 payload["sha"] = current["sha"]
             api("POST" if current is None else "PUT", path, payload=payload, root=repository)
         url = f"https://raw.gitcode.com/{repo}/raw/main/{asset.name}"
-        for attempt in range(8):
+        for attempt in range(16):
             request = Request(url, headers={"User-Agent": "TataToolbox-Windows", "Cache-Control": "no-cache"})
             try:
                 with urlopen(request, timeout=20) as response:
@@ -82,13 +95,14 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
                         return
             except URLError:
                 pass
-            if attempt < 7:
+            if attempt < 15:
                 time.sleep(4)
         raise RuntimeError("GitCode 静态更新清单未通过匿名下载校验。")
 
     parts = sorted(directory.glob("tt-*.part"))
     launcher = directory / f"tt_toolbox-exe-{version}.zip"
     manifest = directory / "tt-update.json"
+    index = directory / "tt-update-v2.json"
     if bootstrap:
         assets = [directory / bootstrap_files[version]]
     else:
@@ -98,9 +112,16 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
             assets = [*parts, directory / "tt-runtime.json"]
         elif updates_only or test_candidate:
             assets = [*parts, manifest]
-            v2 = directory / "tt-update-v2.json"
-            if v2.is_file():
-                assets.append(v2)
+            if index.is_file():
+                if test_candidate:
+                    build = build_id(index.read_bytes())
+                    if not build:
+                        raise ValueError("测试发布缺少构建标识。")
+                    attachment = directory / f"tt-test-{build[0]}.{build[1]}.json"
+                    attachment.write_bytes(index.read_bytes())
+                    assets.append(attachment)
+                else:
+                    assets.append(index)
         else:
             assets = [*parts, launcher, manifest]
     if any(not asset.is_file() for asset in assets):
@@ -146,8 +167,7 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
         if not release or not (release.get("prerelease") or release.get("release_status") == "pre"):
             raise RuntimeError("GitCode 发行版应保持预发布状态。")
         return
-    index = directory / "tt-update-v2.json"
-    if index in assets:
+    if index in assets or test_candidate:
         publish_index(index)
     api("PATCH", f"/{version}", payload={"name": title, "body": description, "release_status": "latest"})
     latest = api("GET", "/latest")

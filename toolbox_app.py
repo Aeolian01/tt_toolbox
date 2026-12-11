@@ -502,7 +502,8 @@ class App:
             return False
         if mode not in self.resource_processes:
             try:
-                process = subprocess.Popen([self.update_launcher, "--resource", self.update_version, mode])
+                install_key = os.environ.get("TATA_TOOLBOX_INSTALL_KEY", self.update_version)
+                process = subprocess.Popen([self.update_launcher, "--resource", install_key, mode])
             except OSError as exc:
                 self.resource_failed.add(mode)
                 self.note.set(f"未能启动资源下载 · {exc}")

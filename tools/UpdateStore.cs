@@ -9,7 +9,6 @@ using System.Text.RegularExpressions;
 
 internal sealed class UpdateStore
 {
-    private static readonly Regex VersionName = new Regex(@"\Av[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9}\z");
     private static readonly string[] StateNames = { "current", "previous", "pending", "rejected" };
     private readonly string root;
     private readonly UpdateFeed feed;
@@ -75,7 +74,7 @@ internal sealed class UpdateStore
         }
         if (keepVersions.Count == 0) return;
         var targets = new List<string>();
-        CollectUnused("versions", VersionName, keepVersions, targets);
+        CollectUnused("versions", feed.InstallPattern, keepVersions, targets);
         CollectUnused("packages", new Regex(@"\A[0-9a-f]{24}\z"), keepPackages, targets);
         CollectUnused("parts", new Regex(@"\A[0-9a-f]{64}\z"), keepParts, targets);
         foreach (string path in targets) CheckDeletionTarget(path);
@@ -125,7 +124,7 @@ internal sealed class UpdateStore
 
     internal string ReleasePath(string version)
     {
-        UpdateFeed.AsVersion(version);
+        if (!feed.InstallPattern.IsMatch(version)) throw new InvalidDataException("安装标识无效。");
         return Path.Combine(root, "versions", version);
     }
 
@@ -143,7 +142,7 @@ internal sealed class UpdateStore
             File.Delete(path);
             return;
         }
-        UpdateFeed.AsVersion(version);
+        if (!feed.InstallPattern.IsMatch(version)) throw new InvalidDataException("安装标识无效。");
         string temporary = path + ".tmp";
         File.WriteAllText(temporary, version);
         if (File.Exists(path)) File.Replace(temporary, path, null);
@@ -154,7 +153,7 @@ internal sealed class UpdateStore
     {
         string directory = ReleasePath(version);
         var update = feed.Verify(File.ReadAllText(Path.Combine(directory, UpdateFeed.FileName)));
-        if (update.Manifest.version != version) throw new InvalidDataException("工具箱版本目录不符。");
+        if (feed.InstallKey(update) != version) throw new InvalidDataException("工具箱版本目录不符。");
         CheckLayout(directory);
         return update;
     }
@@ -169,7 +168,7 @@ internal sealed class UpdateStore
 
     internal void Stage(VerifiedUpdate update, Action<string> progress)
     {
-        string version = update.Manifest.version;
+        string version = feed.InstallKey(update);
         string destination = ReleasePath(version);
         if (Directory.Exists(destination))
         {

@@ -68,6 +68,8 @@ def exercise(assets, manifest, runtime_directory=None):
     with TemporaryDirectory(prefix="TataUpdate-") as folder:
         site = Path(folder)
         local = site / "profile"
+        if "test_build" in manifest:
+            local /= "TataToolboxTest"
         data = local / "TataToolbox"
         state = data / "update"
         journal = data / "hunt/session.json"
@@ -97,7 +99,10 @@ def exercise(assets, manifest, runtime_directory=None):
 
 
 def fixture(site, state, journal, server, assets, manifest, requests, runtime_directory=None):
-    versions = ("v2026.1.1.1", "v2026.1.1.2", "v2026.1.1.3")
+    test_overwrite = "test_build" in manifest
+    tag = manifest["version"]
+    versions = (("v9999.1.1.1", f"{tag}-1.1", f"{tag}-1.2") if test_overwrite
+                else ("v2026.1.1.1", "v2026.1.1.2", "v2026.1.1.3"))
     shared_runtime = manifest["format"] == 2
     if shared_runtime and runtime_directory is None:
         raise ValueError("验收需要独立运行库分片。")
@@ -105,7 +110,7 @@ def fixture(site, state, journal, server, assets, manifest, requests, runtime_di
     fallback = site / "fallback"
     (primary / "latest").mkdir(parents=True)
     (fallback / "latest").mkdir(parents=True)
-    runtime_release = (fallback / ("runtime-" + manifest["components"]["runtime"]["sha256"])
+    runtime_release = ((primary if test_overwrite else fallback) / ("runtime-" + manifest["components"]["runtime"]["sha256"])
                        if shared_runtime else None)
     if runtime_release:
         runtime_release.mkdir()
@@ -124,7 +129,7 @@ def fixture(site, state, journal, server, assets, manifest, requests, runtime_di
         "    root.withdraw()\n"
         "    app = App(root, key_state=lambda _: 0)\n"
         "    root.update_idletasks()\n"
-        "    assert root.title().startswith(TITLE) and app.observe.get()\n"
+        "    assert root.title().endswith(os.environ['TATA_TOOLBOX_VERSION']) and app.observe.get()\n"
         "    assert Path('vendor/adb/adb.exe').is_file()\n"
         "    app.show_release_notes()\n"
         "    assert app.release_notes_window.winfo_exists()\n"
@@ -150,7 +155,12 @@ def fixture(site, state, journal, server, assets, manifest, requests, runtime_di
     )
     for index, version in enumerate(versions):
         result = deepcopy(manifest)
-        result["version"] = version
+        tag, _, build = version.partition("-")
+        result["version"] = tag
+        if build:
+            result["test_build"] = build
+        else:
+            result.pop("test_build", None)
         target = fallback / version
         target.mkdir()
         for name in ("runtime", "mainline", "hunt"):
@@ -193,8 +203,9 @@ def fixture(site, state, journal, server, assets, manifest, requests, runtime_di
                                          env=dict(os.environ, TATA_FIXTURE_RELEASES=str(fallback),
                                                   TATA_FIXTURE_SIGN=str(Path(__file__).with_name("sign_update.ps1").resolve())))
     exe = site / "tt_toolbox.exe"
-    compile_launcher(public_key, "", "Aeolian01/tt_toolbox", exe, fixture=f"http://127.0.0.1:{server.server_port}/")
-    env = dict(os.environ, LOCALAPPDATA=str(journal.parents[2]))
+    compile_launcher(public_key, "gcw_fixture/tt_toolbox" if test_overwrite else "", "Aeolian01/tt_toolbox", exe,
+                     fixture=f"http://127.0.0.1:{server.server_port}/", test_channel=test_overwrite)
+    env = dict(os.environ, LOCALAPPDATA=str(journal.parents[3] if test_overwrite else journal.parents[2]))
 
     def launch(*args, expected=0):
         command = subprocess.run([exe, *args], env=env, timeout=90)
@@ -205,7 +216,16 @@ def fixture(site, state, journal, server, assets, manifest, requests, runtime_di
 
     def latest(version):
         name = "tt-update-v2.json" if shared_runtime else "tt-update.json"
-        copyfile(fallback / version / "tt-update.json", fallback / "latest" / name)
+        source = fallback / version
+        mirror = fallback
+        if test_overwrite:
+            mirror = primary
+            publish = primary / version.partition("-")[0]
+            publish.mkdir(exist_ok=True)
+            for part in source.glob("*.part"):
+                if not (publish / part.name).is_file():
+                    copyfile(part, publish / part.name)
+        copyfile(source / "tt-update.json", mirror / "latest" / name)
 
     def current(version):
         assert (state / "current.txt").read_text() == version
@@ -222,11 +242,12 @@ def fixture(site, state, journal, server, assets, manifest, requests, runtime_di
 
     first, second, broken = versions
     latest(first)
-    (primary / "latest/tt-update.json").write_text('{"payload":"e30=","signature":"AA=="}', encoding="utf-8")
     first_manifest = json.loads((fallback / first / "manifest.json").read_bytes())
-    app_piece = first_manifest["components"]["app"]["parts"][0]["name"]
-    (primary / first).mkdir()
-    (primary / first / app_piece).write_bytes(b"corrupted")
+    if not test_overwrite:
+        (primary / "latest/tt-update.json").write_text('{"payload":"e30=","signature":"AA=="}', encoding="utf-8")
+        app_piece = first_manifest["components"]["app"]["parts"][0]["name"]
+        (primary / first).mkdir()
+        (primary / first / app_piece).write_bytes(b"corrupted")
     runtime_parts = first_manifest["components"]["runtime"]["parts"]
     last_part = (runtime_release if shared_runtime else fallback / first) / runtime_parts[-1]["name"]
     withheld = last_part.with_suffix(".hold")
@@ -275,7 +296,8 @@ def fixture(site, state, journal, server, assets, manifest, requests, runtime_di
     wait_for_window_close(second)
     assert (state / "rejected.txt").read_text() == broken
     assert journal.read_text(encoding="utf-8") == '{"spent":1234}'
-    other_channel = journal.parents[2] / "TataToolboxTest" / "TataToolbox" / "update" / "marker.txt"
+    other_local = journal.parents[3] if test_overwrite else journal.parents[2] / "TataToolboxTest"
+    other_channel = other_local / "TataToolbox" / "update" / "marker.txt"
     other_channel.parent.mkdir(parents=True)
     other_channel.write_text("test channel")
     settings = journal.parents[1] / "settings.json"

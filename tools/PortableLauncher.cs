@@ -36,7 +36,7 @@ internal static class PortableLauncher
                 {
                     var update = feed.Latest(null);
                     store.Stage(update, delegate { });
-                    store.SetState("pending", update.Manifest.version);
+                    store.SetState("pending", feed.InstallKey(update));
                 }
             }
             else if (args.Length == 2 && args[0] == "--reset-update")
@@ -110,24 +110,22 @@ internal static class PortableLauncher
                     progress("正在连接更新源…");
                     var update = feed.Latest(null);
                     store.Stage(update, progress);
-                    pending = update.Manifest.version;
+                    pending = feed.InstallKey(update);
                     store.SetState("pending", pending);
                 });
             }
-            if (pending != null && (current == null || UpdateFeed.AsVersion(pending) > UpdateFeed.AsVersion(current)))
+            if (pending != null && (current == null || feed.CompareInstalls(pending, current) > 0))
             {
                 try
                 {
-                    store.ReadInstalled(pending);
-                    StartApp(store.ReleasePath(pending), pending, feed.IsTestChannel);
+                    StartInstalled(feed, store, pending);
                 }
                 catch (Exception error)
                 {
                     store.SetState("rejected", pending);
                     store.SetState("pending", null);
                     if (current == null) throw;
-                    store.ReadInstalled(current);
-                    StartApp(store.ReleasePath(current), current, feed.IsTestChannel);
+                    StartInstalled(feed, store, current);
                     if (!feed.IsFixture)
                         MessageBox.Show("新版启动失败，已打开上一版本。\r\n" + error.Message,
                             Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -144,8 +142,7 @@ internal static class PortableLauncher
                 }
                 return;
             }
-            store.ReadInstalled(current);
-            StartApp(store.ReleasePath(current), current, feed.IsTestChannel);
+            StartInstalled(feed, store, current);
         }
     }
 
@@ -154,41 +151,45 @@ internal static class PortableLauncher
         if (store.ResetPending) return;
         string current = store.ReadState("current");
         if (current == null) return;
-        var installed = UpdateFeed.AsVersion(current);
-        var update = feed.Latest(installed);
+        var update = feed.Latest(current);
         string version = update.Manifest.version;
+        string install = feed.InstallKey(update);
         string pending = store.ReadState("pending");
-        if (pending != null && UpdateFeed.AsVersion(pending) >= UpdateFeed.AsVersion(version))
+        if (pending != null && feed.CompareInstalls(pending, install) >= 0)
         {
-            if (manual) MessageBox.Show("已准备好 " + pending + "，下次启动时更新。", Title);
+            if (manual) MessageBox.Show("已准备好 " + store.ReadInstalled(pending).Manifest.version + "，下次启动时更新。", Title);
             return;
         }
-        if (UpdateFeed.AsVersion(version) <= installed || version == store.ReadState("rejected"))
+        bool newer = feed.CompareInstalls(install, current) > 0;
+        if (!newer || install == store.ReadState("rejected"))
         {
             if (manual)
-                MessageBox.Show(UpdateFeed.AsVersion(version) <= installed ? "当前已是最新版本。"
+                MessageBox.Show(!newer ? "当前已是最新版本。"
                     : "该新版曾启动失败，现继续使用当前版本。", Title);
             return;
         }
-        if (MessageBox.Show("发现新版 " + version + "。现在下载并在下次启动时切换？",
+        string introduction = feed.IsTestChannel ? "发现测试更新 " : "发现新版 ";
+        if (MessageBox.Show(introduction + version + "。现在下载并在下次启动时切换？",
             Title, MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
         WithProgress("下载更新", progress =>
         {
             using (store.Lock())
             {
                 string alreadyPending = store.ReadState("pending");
-                if (alreadyPending != null && UpdateFeed.AsVersion(alreadyPending) >= UpdateFeed.AsVersion(version))
+                if (alreadyPending != null && feed.CompareInstalls(alreadyPending, install) >= 0)
                     return;
                 if (store.ResetPending) throw new IOException("请先重新打开启动器，完成缓存清理。");
                 store.Stage(update, progress);
-                store.SetState("pending", version);
+                store.SetState("pending", install);
             }
         });
         MessageBox.Show("已下载 " + version + "，下次启动时更新。", Title);
     }
 
-    private static void StartApp(string directory, string version, bool testChannel)
+    private static void StartInstalled(UpdateFeed feed, UpdateStore store, string install)
     {
+        string version = store.ReadInstalled(install).Manifest.version;
+        string directory = store.ReleasePath(install);
         string ready = Path.Combine(directory, ".launch-" + Guid.NewGuid().ToString("N"));
         var start = new ProcessStartInfo(Path.Combine(directory, "runtime", "pythonw.exe"), "-B toolbox_app.py");
         start.WorkingDirectory = directory;
@@ -197,7 +198,8 @@ internal static class PortableLauncher
         start.EnvironmentVariables["TK_LIBRARY"] = Path.Combine(directory, "runtime", "tcl", "tk8.6");
         start.EnvironmentVariables["TATA_TOOLBOX_LAUNCHER"] = Assembly.GetExecutingAssembly().Location;
         start.EnvironmentVariables["TATA_TOOLBOX_VERSION"] = version;
-        start.EnvironmentVariables["TATA_TOOLBOX_TEST_CHANNEL"] = testChannel ? "1" : "0";
+        start.EnvironmentVariables["TATA_TOOLBOX_TEST_CHANNEL"] = feed.IsTestChannel ? "1" : "0";
+        start.EnvironmentVariables["TATA_TOOLBOX_INSTALL_KEY"] = install;
         start.EnvironmentVariables["TATA_TOOLBOX_READY"] = ready;
         try
         {

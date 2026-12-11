@@ -163,8 +163,8 @@ GitHub Release 已发布时，可填写同一标签并勾选 `mirror_only` 重�
 
 在 GitHub Actions 选择 `main`，然后运行对应入口。
 
-1. **热更新 · 发布测试版**。只填新热更版本号。工作流锁定提交，把签名清单和分片上传到 [GitCode 测试仓库](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test)。
-2. **本地验收**。从测试运行的 Summary 下载 [固定测试启动器](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test/releases/download/test-launcher-v2.1/tt_toolbox_test.exe)，打开工具箱并检查更新。以后测试继续使用同一个 EXE。测试数据保存在 `%LOCALAPPDATA%\TataToolboxTest\TataToolbox`。
+1. **热更新 · 发布测试版**。可以继续填写同一测试版本号。每次运行锁定提交，把签名清单和分片上传到 [GitCode 测试仓库](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test)，并更新测试渠道指向的构建。
+2. **本地验收**。从测试运行的 Summary 下载 [固定测试启动器](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test/releases/download/test-launcher-v3/tt_toolbox_test.exe)，打开工具箱并检查更新。旧测试启动器需换用一次，之后同版本覆盖继续使用同一个 EXE。测试数据保存在 `%LOCALAPPDATA%\TataToolboxTest\TataToolbox`。
 3. **热更新 · 验收后发正式版**。只粘贴测试 Summary 里的「正式发布填写」。工作流从对应测试运行取得热更版本和原提交，验证原签名清单和分片后，先发布 GitHub Release，再同步 GitCode 正式仓库。
 
 只需发布或补发测试 EXE 时，运行 **启动器 · 发布或补发测试 EXE**。表单无需填写参数，已有测试 EXE 会被复用。正式启动器由正式发布流程检查，缺失时发布。

@@ -29,6 +29,7 @@ public sealed class UpdateManifest
 {
     public int format { get; set; }
     public string version { get; set; }
+    public string test_build { get; set; }
     public Dictionary<string, UpdateComponent> components { get; set; }
 }
 
@@ -72,7 +73,11 @@ internal sealed class UpdateFeed
     internal const int PartLimit = 23 * 1024 * 1024;
     private const int ManifestLimit = 256 * 1024;
     private static readonly string[] ComponentNames = { "app", "runtime", "mainline", "hunt" };
-    private static readonly Regex VersionPattern = new Regex(@"\Av[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9}\z");
+    private const string VersionText = @"v[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9}";
+    private const string TestBuildText = @"[1-9][0-9]{0,8}\.[1-9][0-9]{0,8}";
+    private static readonly Regex VersionPattern = new Regex(@"\A" + VersionText + @"\z");
+    private static readonly Regex TestBuildPattern = new Regex(@"\A" + TestBuildText + @"\z");
+    private static readonly Regex TestInstallPattern = new Regex(@"\A" + VersionText + "(?:-" + TestBuildText + @")?\z");
     private static readonly Regex HashPattern = new Regex(@"\A[0-9a-f]{64}\z");
     private static readonly Regex RuntimeReleasePattern = new Regex(@"\Aruntime-[0-9a-f]{64}\z");
     private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = ManifestLimit, RecursionLimit = 16 };
@@ -87,6 +92,7 @@ internal sealed class UpdateFeed
 
     internal bool IsFixture { get { return !String.IsNullOrEmpty(config.fixture); } }
     internal bool IsTestChannel { get { return config.test_channel; } }
+    internal Regex InstallPattern { get { return IsTestChannel ? TestInstallPattern : VersionPattern; } }
 
     internal static Version AsVersion(string value)
     {
@@ -94,6 +100,28 @@ internal sealed class UpdateFeed
         if (value == null || !VersionPattern.IsMatch(value) || !Version.TryParse(value.Substring(1), out version))
             throw new InvalidDataException("更新版本号格式无效。");
         return version;
+    }
+
+    internal string InstallKey(VerifiedUpdate update)
+    {
+        return IsTestChannel && update.Manifest.test_build != null
+            ? update.Manifest.version + "-" + update.Manifest.test_build : update.Manifest.version;
+    }
+
+    internal int CompareInstalls(string left, string right)
+    {
+        var a = left.Split('-');
+        var b = right.Split('-');
+        if (a.Length == 2 && b.Length == 2)
+        {
+            int order = Version.Parse(a[1]).CompareTo(Version.Parse(b[1]));
+            if (order != 0) return order;
+        }
+        else if (a.Length != b.Length)
+        {
+            return a.Length.CompareTo(b.Length);
+        }
+        return AsVersion(a[0]).CompareTo(AsVersion(b[0]));
     }
 
     internal VerifiedUpdate Verify(string envelope)
@@ -114,6 +142,8 @@ internal sealed class UpdateFeed
         if (manifest == null)
             throw new InvalidDataException("更新清单为空。");
         AsVersion(manifest.version);
+        if (manifest.test_build != null && (manifest.format != 2 || !TestBuildPattern.IsMatch(manifest.test_build)))
+            throw new InvalidDataException("测试构建标识无效。");
         if ((manifest.format != 1 && manifest.format != 2) ||
             manifest.components == null || manifest.components.Count != ComponentNames.Length)
             throw new InvalidDataException("更新清单格式不受支持。");
@@ -140,9 +170,14 @@ internal sealed class UpdateFeed
         return new VerifiedUpdate(envelope, manifest);
     }
 
-    internal VerifiedUpdate Latest(Version installed)
+    internal VerifiedUpdate Latest(string installed)
     {
         VerifiedUpdate candidate = null;
+        if (IsTestChannel && !IsFixture)
+        {
+            var indexed = ReadIndex();
+            if (indexed != null && indexed.Manifest.test_build != null) return indexed;
+        }
         string primary = String.IsNullOrEmpty(config.fixture) ? null
             : new Uri(new Uri(config.fixture), "primary/latest/").AbsoluteUri;
         if (String.IsNullOrEmpty(primary) && !String.IsNullOrEmpty(config.gitcode))
@@ -161,24 +196,17 @@ internal sealed class UpdateFeed
         if (!String.IsNullOrEmpty(primary))
         {
             candidate = ReadRelease(primary);
-            if (candidate != null && (installed == null || AsVersion(candidate.Manifest.version) > installed))
+            if (candidate != null && (installed == null || CompareInstalls(InstallKey(candidate), installed) > 0))
                 return candidate;
         }
         if (!IsFixture && !String.IsNullOrEmpty(config.gitcode))
         {
-            try
+            var indexed = ReadIndex();
+            if (indexed != null && (candidate == null || CompareInstalls(InstallKey(indexed), InstallKey(candidate)) > 0))
             {
-                // GitCode can rate-limit its anonymous Release API while raw downloads still work.
-                string uri = "https://raw.gitcode.com/" + config.gitcode + "/raw/main/" + V2FileName;
-                var indexed = Verify(ReadText(uri));
-                if (indexed.Manifest.format == 2 &&
-                    (candidate == null || AsVersion(indexed.Manifest.version) > AsVersion(candidate.Manifest.version)))
-                {
-                    candidate = indexed;
-                    if (installed == null || AsVersion(candidate.Manifest.version) > installed) return candidate;
-                }
+                candidate = indexed;
+                if (installed == null || CompareInstalls(InstallKey(candidate), installed) > 0) return candidate;
             }
-            catch (Exception error) { if (!Recoverable(error)) throw; }
         }
         if (IsTestChannel)
         {
@@ -189,10 +217,23 @@ internal sealed class UpdateFeed
             ? "https://github.com/" + config.github + "/releases/latest/download/"
             : new Uri(new Uri(config.fixture), "fallback/latest/").AbsoluteUri;
         var alternate = ReadRelease(fallback);
-        if (alternate != null && (candidate == null || AsVersion(alternate.Manifest.version) > AsVersion(candidate.Manifest.version)))
+        if (alternate != null && (candidate == null || CompareInstalls(InstallKey(alternate), InstallKey(candidate)) > 0))
             return alternate;
         if (candidate == null) throw new InvalidDataException("无法读取有效的更新清单。");
         return candidate;
+    }
+
+    private VerifiedUpdate ReadIndex()
+    {
+        try
+        {
+            // GitCode can rate-limit its anonymous Release API while raw downloads still work.
+            string uri = "https://raw.gitcode.com/" + config.gitcode + "/raw/main/" + V2FileName;
+            var indexed = Verify(ReadText(uri));
+            if (indexed.Manifest.format == 2) return indexed;
+        }
+        catch (Exception error) { if (!Recoverable(error)) throw; }
+        return null;
     }
 
     private VerifiedUpdate ReadRelease(string prefix)

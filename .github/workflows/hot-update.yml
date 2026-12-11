@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 新热更版本号，例如 v2026.12.11.6
+        description: 测试版本号，可重复填写同一版本
         type: string
         required: true
 
