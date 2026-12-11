@@ -39,26 +39,33 @@ internal static class PortableLauncher
                     store.SetState("pending", update.Manifest.version);
                 }
             }
+            else if (args.Length == 2 && args[0] == "--reset-update")
+                Reset(feed, store, args[1]);
             else if (args.Length == 0)
-                Launch(feed, store);
+                Launch(feed, store, local);
             else
                 return 2;
             return 0;
         }
         catch (Exception error)
         {
-            string logs = Path.Combine(local, "TataToolbox", "logs");
-            try
-            {
-                Directory.CreateDirectory(logs);
-                File.AppendAllText(Path.Combine(logs, "update.log"), DateTime.Now + " " + error.Message + Environment.NewLine);
-            }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-            if (args.Length == 0 || (args.Length == 2 && args[1] == "manual"))
+            Log(local, error.Message);
+            if (args.Length == 0 || (args.Length == 2 && (args[1] == "manual" || args[0] == "--reset-update")))
                 MessageBox.Show(error.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
+    }
+
+    private static void Log(string local, string message)
+    {
+        string logs = Path.Combine(local, "TataToolbox", "logs");
+        try
+        {
+            Directory.CreateDirectory(logs);
+            File.AppendAllText(Path.Combine(logs, "update.log"), DateTime.Now + " " + message + Environment.NewLine);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static bool AppIsRunning()
@@ -69,12 +76,31 @@ internal static class PortableLauncher
         return true;
     }
 
-    private static void Launch(UpdateFeed feed, UpdateStore store)
+    private static void Reset(UpdateFeed feed, UpdateStore store, string processId)
+    {
+        int pid;
+        if (!Int32.TryParse(processId, out pid) || pid <= 0 || pid == Process.GetCurrentProcess().Id)
+            throw new ArgumentException("无法确认工具箱进程。");
+        try
+        {
+            using (var app = Process.GetProcessById(pid))
+                if (!app.WaitForExit(60000)) throw new IOException("工具箱尚未退出，清理已取消。");
+        }
+        catch (ArgumentException) { } // The app may have already exited.
+        using (store.Lock())
+        {
+            if (!feed.IsFixture && AppIsRunning()) throw new IOException("请先退出工具箱。");
+            store.Reset();
+        }
+    }
+
+    private static void Launch(UpdateFeed feed, UpdateStore store, string local)
     {
         // Avoid competing with the installed toolbox or an old portable copy.
         using (store.Lock())
         {
             if (!feed.IsFixture && AppIsRunning()) return;
+            if (store.ResetPending) store.Reset();
             string current = store.ReadState("current");
             string pending = store.ReadState("pending");
             if (pending == null && current == null)
@@ -107,8 +133,15 @@ internal static class PortableLauncher
                             Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
+                store.SetState("previous", current);
                 store.SetState("current", pending);
                 store.SetState("pending", null);
+                try { store.Prune(); }
+                catch (Exception error)
+                {
+                    if (!UpdateFeed.Recoverable(error) && !(error is UnauthorizedAccessException)) throw;
+                    Log(local, "跳过自动清理：" + error.Message);
+                }
                 return;
             }
             store.ReadInstalled(current);
@@ -118,6 +151,7 @@ internal static class PortableLauncher
 
     private static void Check(UpdateFeed feed, UpdateStore store, bool manual)
     {
+        if (store.ResetPending) return;
         string current = store.ReadState("current");
         if (current == null) return;
         var installed = UpdateFeed.AsVersion(current);
@@ -145,6 +179,7 @@ internal static class PortableLauncher
                 string alreadyPending = store.ReadState("pending");
                 if (alreadyPending != null && UpdateFeed.AsVersion(alreadyPending) >= UpdateFeed.AsVersion(version))
                     return;
+                if (store.ResetPending) throw new IOException("请先重新打开启动器，完成缓存清理。");
                 store.Stage(update, progress);
                 store.SetState("pending", version);
             }

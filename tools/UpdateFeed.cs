@@ -68,11 +68,13 @@ internal sealed class VerifiedUpdate
 internal sealed class UpdateFeed
 {
     internal const string FileName = "tt-update.json";
+    private const string V2FileName = "tt-update-v2.json";
     internal const int PartLimit = 23 * 1024 * 1024;
     private const int ManifestLimit = 256 * 1024;
     private static readonly string[] ComponentNames = { "app", "runtime", "mainline", "hunt" };
     private static readonly Regex VersionPattern = new Regex(@"\Av[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9}\z");
     private static readonly Regex HashPattern = new Regex(@"\A[0-9a-f]{64}\z");
+    private static readonly Regex RuntimeReleasePattern = new Regex(@"\Aruntime-[0-9a-f]{64}\z");
     private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = ManifestLimit, RecursionLimit = 16 };
     private readonly LauncherConfig config;
 
@@ -112,7 +114,8 @@ internal sealed class UpdateFeed
         if (manifest == null)
             throw new InvalidDataException("更新清单为空。");
         AsVersion(manifest.version);
-        if (manifest.format != 1 || manifest.components == null || manifest.components.Count != ComponentNames.Length)
+        if ((manifest.format != 1 && manifest.format != 2) ||
+            manifest.components == null || manifest.components.Count != ComponentNames.Length)
             throw new InvalidDataException("更新清单格式不受支持。");
         foreach (string name in ComponentNames)
         {
@@ -141,24 +144,23 @@ internal sealed class UpdateFeed
     {
         VerifiedUpdate candidate = null;
         string primary = String.IsNullOrEmpty(config.fixture) ? null
-            : new Uri(new Uri(config.fixture), "primary/latest/" + FileName).AbsoluteUri;
+            : new Uri(new Uri(config.fixture), "primary/latest/").AbsoluteUri;
         if (String.IsNullOrEmpty(primary) && !String.IsNullOrEmpty(config.gitcode))
         {
             try
             {
                 var release = json.Deserialize<GitCodeRelease>(ReadText(
-                    "https://api.gitcode.com/api/v5/repos/" + config.gitcode + "/releases/latest"));
+                    "https://api.gitcode.com/api/v5/repos/" + config.gitcode + "/releases/latest?type=latest"));
                 if (release == null || release.prerelease || release.release_status == "pre")
                     throw new InvalidDataException("GitCode 尚无正式发行版。");
                 AsVersion(release.tag_name);
-                primary = AssetUrl(true, release.tag_name, FileName);
+                primary = AssetUrl(true, release.tag_name, "");
             }
             catch (Exception error) { if (!Recoverable(error)) throw; }
         }
         if (!String.IsNullOrEmpty(primary))
         {
-            try { candidate = Verify(ReadText(primary)); }
-            catch (Exception error) { if (!Recoverable(error)) throw; }
+            candidate = ReadRelease(primary);
             if (candidate != null && (installed == null || AsVersion(candidate.Manifest.version) > installed))
                 return candidate;
         }
@@ -167,17 +169,31 @@ internal sealed class UpdateFeed
             if (candidate == null) throw new InvalidDataException("无法从 GitCode 测试仓库读取有效更新。");
             return candidate;
         }
+        string fallback = String.IsNullOrEmpty(config.fixture)
+            ? "https://github.com/" + config.github + "/releases/latest/download/"
+            : new Uri(new Uri(config.fixture), "fallback/latest/").AbsoluteUri;
+        var alternate = ReadRelease(fallback);
+        if (alternate != null && (candidate == null || AsVersion(alternate.Manifest.version) > AsVersion(candidate.Manifest.version)))
+            return alternate;
+        if (candidate == null) throw new InvalidDataException("无法读取有效的更新清单。");
+        return candidate;
+    }
+
+    private VerifiedUpdate ReadRelease(string prefix)
+    {
         try
         {
-            string fallback = String.IsNullOrEmpty(config.fixture)
-                ? "https://github.com/" + config.github + "/releases/latest/download/" + FileName
-                : new Uri(new Uri(config.fixture), "fallback/latest/" + FileName).AbsoluteUri;
-            var alternate = Verify(ReadText(fallback));
-            if (candidate == null || AsVersion(alternate.Manifest.version) > AsVersion(candidate.Manifest.version))
-                return alternate;
+            var update = Verify(ReadText(prefix + V2FileName));
+            if (update.Manifest.format == 2) return update;
         }
-        catch (Exception error) { if (candidate == null || !Recoverable(error)) throw; }
-        return candidate;
+        catch (Exception error) { if (!Recoverable(error)) throw; }
+        try
+        {
+            var update = Verify(ReadText(prefix + FileName));
+            if (update.Manifest.format == 1) return update;
+        }
+        catch (Exception error) { if (!Recoverable(error)) throw; }
+        return null;
     }
 
     private string AssetUrl(bool gitcode, string version, string file)
@@ -190,7 +206,7 @@ internal sealed class UpdateFeed
 
     internal void Download(string version, UpdatePart part, string destination)
     {
-        AsVersion(version);
+        if (!RuntimeReleasePattern.IsMatch(version)) AsVersion(version);
         string temporary = destination + ".tmp";
         try
         {
@@ -214,7 +230,7 @@ internal sealed class UpdateFeed
         finally { File.Delete(temporary); }
     }
 
-    private static bool Recoverable(Exception error)
+    internal static bool Recoverable(Exception error)
     {
         return error is WebException || error is IOException || error is InvalidDataException
             || error is FormatException || error is ArgumentException || error is InvalidOperationException

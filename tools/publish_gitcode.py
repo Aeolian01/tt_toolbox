@@ -16,8 +16,11 @@ from build_update import VERSION
 
 
 def publish(directory, version, repo, token, source, *, preview=False, updates_only=False,
-            bootstrap=False, test_candidate=False):
-    valid_tag = version == "test-launcher" if bootstrap else VERSION.fullmatch(version)
+            bootstrap=False, test_candidate=False, runtime=False):
+    bootstrap_files = {"test-launcher": "tt_toolbox_test.exe", "test-launcher-v2": "tt_toolbox_test.exe",
+                       "launcher-v2": "tt_toolbox.exe"}
+    valid_tag = version in bootstrap_files if bootstrap else (
+        re.fullmatch(r"runtime-[0-9a-f]{64}", version) if runtime else VERSION.fullmatch(version))
     if not REPO.fullmatch(repo) or not REPO.fullmatch(source) or not valid_tag or not token:
         raise ValueError("请提供有效的 GitCode 仓库、令牌及版本号。")
     base = f"https://api.gitcode.com/api/v5/repos/{repo}/releases"
@@ -25,16 +28,20 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
     title = f"塔塔冒险队工具箱 {version}"
     description = f"Windows x64 工具箱启动版及更新分包。\n\n[源码与完整离线包](https://github.com/{source}/releases/tag/{version})"
     if bootstrap:
-        title = "塔塔冒险队工具箱 · 固定测试启动器"
-        description = "首次下载 tt_toolbox_test.exe。后续候选版本继续使用这个启动器从测试仓库检查更新。"
+        title = "塔塔冒险队工具箱 · 固定启动器"
+        description = f"下载 {bootstrap_files[version]} 后，继续使用同一个启动器检查更新。"
+        preview = True
+    elif runtime:
+        title = "塔塔冒险队工具箱 · 公共运行库"
+        description = "按内容哈希发布的 Windows x64 运行库，供启动器按需下载。"
         preview = True
     elif test_candidate:
         title = f"塔塔冒险队工具箱 · 测试 {version}"
         description = ("候选更新，供本地验收。\n\n"
-                       f"[固定测试启动器](https://gitcode.com/{repo}/releases/download/test-launcher/tt_toolbox_test.exe)")
+                       f"[固定测试启动器](https://gitcode.com/{repo}/releases/download/test-launcher-v2/tt_toolbox_test.exe)")
     elif updates_only:
         description = (f"Windows x64 工具箱热更新 {version}。\n\n"
-                       f"[首次安装和完整离线包](https://github.com/{source}/releases/tag/v2026.12.11.1)")
+                       f"[下载启动器](https://gitcode.com/{repo}/releases/download/launcher-v2/tt_toolbox.exe)")
     elif preview:
         description = "预发布版，仅用于验证 GitCode 下载和签名。\n\n" + description
 
@@ -56,19 +63,25 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
     launcher = directory / f"tt_toolbox-exe-{version}.zip"
     manifest = directory / "tt-update.json"
     if bootstrap:
-        assets = [directory / "tt_toolbox_test.exe"]
+        assets = [directory / bootstrap_files[version]]
     else:
         if not parts or any(not re.fullmatch(r"tt-[0-9a-f]{64}-[0-9]{3}\.part", part.name) for part in parts):
             raise ValueError("缺少发布所需的更新分片。")
-        assets = [*parts, manifest] if updates_only or test_candidate else [*parts, launcher, manifest]
+        if runtime:
+            assets = [*parts, directory / "tt-runtime.json"]
+        elif updates_only or test_candidate:
+            assets = [*parts, manifest]
+            v2 = directory / "tt-update-v2.json"
+            if v2.is_file():
+                assets.append(v2)
+        else:
+            assets = [*parts, launcher, manifest]
     if any(not asset.is_file() for asset in assets):
         raise ValueError("缺少发布所需的启动器或签名清单。")
     release = api("GET", f"/{version}")
     if release is None:
         release = api("POST", payload={"tag_name": version, "name": title, "body": description, "release_status": "pre"})
     present = {item["name"] for item in release.get("assets", [])}
-    if bootstrap and assets[0].name in present:
-        raise ValueError("测试启动器已发布，请继续复用现有 EXE。")
     for asset in assets:
         if asset.name in present:
             continue
@@ -121,8 +134,9 @@ if __name__ == "__main__":
     mode.add_argument("--updates-only", action="store_true")
     mode.add_argument("--bootstrap", action="store_true")
     mode.add_argument("--test-candidate", action="store_true")
+    mode.add_argument("--runtime", action="store_true")
     args = parser.parse_args()
     publish(args.directory, args.version, os.environ.get("GITCODE_REPO", ""),
             os.environ.get("GITCODE_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", ""),
             preview=args.preview, updates_only=args.updates_only, bootstrap=args.bootstrap,
-            test_candidate=args.test_candidate)
+            test_candidate=args.test_candidate, runtime=args.runtime)

@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Threading;
+using System.Text.RegularExpressions;
 
 internal sealed class UpdateStore
 {
+    private static readonly Regex VersionName = new Regex(@"\Av[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9}\z");
+    private static readonly string[] StateNames = { "current", "previous", "pending", "rejected" };
     private readonly string root;
     private readonly UpdateFeed feed;
 
@@ -29,6 +33,94 @@ internal sealed class UpdateStore
                 Thread.Sleep(100);
             }
         }
+    }
+
+    internal bool ResetPending { get { return File.Exists(Path.Combine(root, "reset-in-progress")); } }
+
+    internal void Reset()
+    {
+        EnsureSafeRoot();
+        var targets = new List<string>();
+        foreach (string name in new[] { "versions", "packages", "parts" })
+            targets.Add(Path.Combine(root, name));
+        foreach (string name in StateNames)
+        {
+            targets.Add(Path.Combine(root, name + ".txt"));
+            targets.Add(Path.Combine(root, name + ".txt.tmp"));
+        }
+        string marker = Path.Combine(root, "reset-in-progress");
+        CheckDeletionTarget(marker);
+        foreach (string path in targets) CheckDeletionTarget(path);
+        using (var flag = new FileStream(marker, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
+            flag.Flush(true);
+        foreach (string path in targets) DeleteTarget(path);
+        File.Delete(marker);
+    }
+
+    internal void Prune()
+    {
+        EnsureSafeRoot();
+        var keepVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var keepPackages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var keepParts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string state in new[] { "current", "previous", "pending" })
+        {
+            string version = ReadState(state);
+            if (String.IsNullOrEmpty(version) || !keepVersions.Add(version)) continue;
+            foreach (var component in ReadInstalled(version).Manifest.components.Values)
+            {
+                keepPackages.Add(component.sha256.Substring(0, 24));
+                foreach (var part in component.parts) keepParts.Add(part.sha256);
+            }
+        }
+        if (keepVersions.Count == 0) return;
+        var targets = new List<string>();
+        CollectUnused("versions", VersionName, keepVersions, targets);
+        CollectUnused("packages", new Regex(@"\A[0-9a-f]{24}\z"), keepPackages, targets);
+        CollectUnused("parts", new Regex(@"\A[0-9a-f]{64}\z"), keepParts, targets);
+        foreach (string path in targets) CheckDeletionTarget(path);
+        foreach (string path in targets) DeleteTarget(path);
+    }
+
+    private void CollectUnused(string name, Regex pattern, HashSet<string> keep, List<string> targets)
+    {
+        string parent = Path.Combine(root, name);
+        if (!Directory.Exists(parent)) return;
+        if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("缓存目录包含重解析点：" + parent);
+        foreach (string path in Directory.EnumerateFileSystemEntries(parent))
+        {
+            string item = Path.GetFileName(path);
+            if (pattern.IsMatch(item) && !keep.Contains(item)) targets.Add(path);
+        }
+    }
+
+    private void EnsureSafeRoot()
+    {
+        for (var directory = new DirectoryInfo(root); directory != null; directory = directory.Parent)
+            if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("更新目录包含重解析点：" + directory.FullName);
+    }
+
+    private void CheckDeletionTarget(string path)
+    {
+        if (!Path.GetFullPath(path).StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar,
+            StringComparison.OrdinalIgnoreCase))
+            throw new IOException("清理路径超出更新目录：" + path);
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(path); }
+        catch (FileNotFoundException) { return; }
+        catch (DirectoryNotFoundException) { return; }
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("清理路径包含重解析点：" + path);
+        if ((attributes & FileAttributes.Directory) != 0)
+            foreach (string child in Directory.EnumerateFileSystemEntries(path)) CheckDeletionTarget(child);
+    }
+
+    private static void DeleteTarget(string path)
+    {
+        if (Directory.Exists(path)) Directory.Delete(path, true);
+        else File.Delete(path);
     }
 
     internal string ReleasePath(string version)
@@ -148,7 +240,9 @@ internal sealed class UpdateStore
                     if (!UpdateFeed.Matches(path, part.size, part.sha256))
                     {
                         File.Delete(path);
-                        feed.Download(update.Manifest.version, part, path);
+                        string release = update.Manifest.format == 2 && name == "runtime"
+                            ? "runtime-" + component.sha256 : update.Manifest.version;
+                        feed.Download(release, part, path);
                     }
                     using (var source = File.OpenRead(path)) source.CopyTo(output);
                 }

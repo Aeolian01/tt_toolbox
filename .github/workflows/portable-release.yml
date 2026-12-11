@@ -83,7 +83,7 @@ jobs:
       - name: 核对固定测试启动器可下载
         if: ${{ inputs.test_candidate }}
         run: |
-          $uri = "https://gitcode.com/$env:TEST_REPO/releases/download/test-launcher/tt_toolbox_test.exe"
+          $uri = "https://gitcode.com/$env:TEST_REPO/releases/download/test-launcher-v2/tt_toolbox_test.exe"
           $exe = "$env:RUNNER_TEMP/tt_toolbox_test.exe"
           Invoke-WebRequest $uri -OutFile $exe -UserAgent 'TataToolbox-Windows' -TimeoutSec 25 -MaximumRetryCount 3 -RetryIntervalSec 5
           $header = [IO.File]::ReadAllBytes($exe)
@@ -109,7 +109,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
+          if ($env:TEST_CANDIDATE -ne 'true') {
+            Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
+          }
           gh release download hunt-calibration-1080x2400 --repo $env:GITHUB_REPOSITORY --pattern hunt-calibration-1080x2400-r3.zip --dir $env:RUNNER_TEMP
 
       - name: 构建离线校验包和分片
@@ -117,11 +119,19 @@ jobs:
           UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
           GITCODE_REPO: ${{ vars.GITCODE_REPO }}
         run: |
+          if ($env:TEST_CANDIDATE -eq 'true') {
+            $runtime = "$env:RUNNER_TEMP/runtime"
+            python tools/runtime_bundle.py fetch --repo $env:TEST_REPO --directory $runtime
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python tools/build_portable.py --without-runtime --calibration "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip" --output "$env:RUNNER_TEMP/$env:ZIP_NAME"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python tools/build_update.py --zip "$env:RUNNER_TEMP/$env:ZIP_NAME" --version $env:RELEASE_TAG --output "$env:RUNNER_TEMP/updates" --runtime-descriptor "$runtime/manifest.json"
+            exit $LASTEXITCODE
+          }
           python tools/build_portable.py --runtime "$env:RUNNER_TEMP/python.zip" --calibration "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip" --output "$env:RUNNER_TEMP/$env:ZIP_NAME"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/build_update.py --zip "$env:RUNNER_TEMP/$env:ZIP_NAME" --version $env:RELEASE_TAG --output "$env:RUNNER_TEMP/updates"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($env:TEST_CANDIDATE -eq 'true') { return }
           if (-not $env:GITCODE_REPO) { throw '请先配置公开的 GITCODE_REPO（owner/repo）。' }
           python tools/build_sfx.py --output "$env:RUNNER_TEMP/tt_toolbox.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -173,14 +183,24 @@ jobs:
           python-version: '3.13'
           architecture: x64
       - name: 验证离线版启动、攻略与校准
+        if: ${{ !inputs.test_candidate }}
         run: |
           python tools/verify_portable.py --zip "$env:RUNNER_TEMP/reviewed/$env:ZIP_NAME"
 
       - name: 校验分包与离线 ZIP 一致并验证热更新
         id: chunks
+        env:
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
         run: |
           $updates = "$env:RUNNER_TEMP/reviewed/updates"
-          python tools/verify_update.py --directory $updates --zip "$env:RUNNER_TEMP/reviewed/$env:ZIP_NAME" --exercise
+          $arguments = @()
+          if ($env:TEST_CANDIDATE -eq 'true') {
+            $runtime = "$env:RUNNER_TEMP/runtime"
+            python tools/runtime_bundle.py fetch --repo $env:TEST_REPO --directory $runtime --parts
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $arguments += @('--runtime-directory', $runtime)
+          }
+          python tools/verify_update.py --directory $updates --zip "$env:RUNNER_TEMP/reviewed/$env:ZIP_NAME" --exercise @arguments
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "update_hash=$((Get-FileHash -LiteralPath "$updates/manifest.json").Hash)" >> $env:GITHUB_OUTPUT
 
@@ -225,7 +245,8 @@ jobs:
           }
           python tools/verify_update.py --directory $updates
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./tools/sign_update.ps1 -Directory $updates
+          $fileName = if ($env:TEST_CANDIDATE -eq 'true') { 'tt-update-v2.json' } else { 'tt-update.json' }
+          ./tools/sign_update.ps1 -Directory $updates -FileName $fileName
 
       - name: 发布 GitHub Release 和签名分包
         if: ${{ !inputs.test_candidate }}
@@ -267,11 +288,17 @@ jobs:
           GITCODE_REPO: ${{ inputs.test_repo }}
           GITCODE_TOKEN: ${{ secrets.GITCODE_TEST_TOKEN }}
           OFFICIAL_REPO: ${{ vars.GITCODE_REPO }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
         run: |
           if (-not $env:OFFICIAL_REPO -or $env:GITCODE_REPO -ieq $env:OFFICIAL_REPO) {
             throw '测试仓库必须与正式仓库分开。'
           }
-          python tools/publish_gitcode.py --directory "$env:RUNNER_TEMP/reviewed/updates" --version $env:RELEASE_TAG --test-candidate
+          $compat = "$env:RUNNER_TEMP/compat"
+          python tools/runtime_bundle.py legacy --repo $env:TEST_REPO --directory $compat
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $updates = "$env:RUNNER_TEMP/reviewed/updates"
+          Copy-Item -LiteralPath "$compat/tt-update.json" -Destination "$updates/tt-update.json"
+          python tools/publish_gitcode.py --directory $updates --version $env:RELEASE_TAG --test-candidate
 
       - name: 保存已测试候选产物
         if: ${{ inputs.test_candidate }}
@@ -279,7 +306,7 @@ jobs:
         with:
           name: signed-${{ inputs.tag }}-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/reviewed/updates/tt-update.json
+            ${{ runner.temp }}/reviewed/updates/tt-update-v2.json
             ${{ runner.temp }}/reviewed/updates/*.part
           if-no-files-found: error
           compression-level: 0
@@ -290,7 +317,7 @@ jobs:
           "- 候选版本：$env:RELEASE_TAG" >> $env:GITHUB_STEP_SUMMARY
           "- 构建提交：$env:GITHUB_SHA" >> $env:GITHUB_STEP_SUMMARY
           "- Actions 运行 ID：$env:GITHUB_RUN_ID" >> $env:GITHUB_STEP_SUMMARY
-          "- [固定测试启动器](https://gitcode.com/$env:TEST_REPO/releases/download/test-launcher/tt_toolbox_test.exe)" >> $env:GITHUB_STEP_SUMMARY
+          "- [固定测试启动器](https://gitcode.com/$env:TEST_REPO/releases/download/test-launcher-v2/tt_toolbox_test.exe)" >> $env:GITHUB_STEP_SUMMARY
           "- [候选分片](https://gitcode.com/$env:TEST_REPO/releases/tag/$env:RELEASE_TAG)" >> $env:GITHUB_STEP_SUMMARY
 
   mirror-gitcode:
@@ -318,6 +345,7 @@ jobs:
           $release = $release | ConvertFrom-Json
           if ($release.isDraft -or $release.tagName -cne $env:RELEASE_TAG) { throw '需要已发布的 GitHub Release。' }
           $patterns = @('--pattern', 'tt-*.part', '--pattern', 'tt-update.json')
+          if ('tt-update-v2.json' -in $release.assets.name) { $patterns += @('--pattern', 'tt-update-v2.json') }
           $mirrorFlags = @()
           if ($env:EXE_ZIP_NAME -in $release.assets.name) { $patterns += @('--pattern', $env:EXE_ZIP_NAME) }
           else { $mirrorFlags += '--updates-only' }

@@ -18,16 +18,20 @@ from build_sfx import build as compile_launcher
 from build_update import COMPONENTS, PART_SIZE, component_for, split_component
 
 
-def audit(assets, portable=None):
+def audit(assets, portable=None, runtime_directory=None):
     manifest = json.loads((assets / "manifest.json").read_bytes())
-    if tuple(manifest["components"]) != COMPONENTS or manifest["format"] != 1:
+    if tuple(manifest["components"]) != COMPONENTS or manifest["format"] not in (1, 2):
         raise ValueError("更新组件或清单版本不完整。")
     expected_parts = set()
     for name, component in manifest["components"].items():
+        independent = name == "runtime" and manifest["format"] == 2
+        if independent and runtime_directory is None:
+            continue  # The publish job verifies the signed runtime descriptor separately.
+        directory = runtime_directory if independent else assets
         with SpooledTemporaryFile(max_size=PART_SIZE) as combined:
             for index, part in enumerate(component["parts"], 1):
                 filename = f"tt-{component['sha256']}-{index:03d}.part"
-                path = assets / filename
+                path = directory / filename
                 with path.open("rb") as stream:
                     if (part["name"] != filename or path.stat().st_size != part["size"]
                             or not 0 < part["size"] <= PART_SIZE
@@ -35,12 +39,13 @@ def audit(assets, portable=None):
                         raise ValueError(f"{name} 更新分片校验失败。")
                     stream.seek(0)
                     copyfileobj(stream, combined)
-                expected_parts.add(filename)
+                if not independent:
+                    expected_parts.add(filename)
             size = combined.tell()
             combined.seek(0)
             if size != component["size"] or file_digest(combined, "sha256").hexdigest() != component["sha256"]:
                 raise ValueError(f"{name} 更新包校验失败。")
-            if portable:
+            if portable and not independent:
                 with ZipFile(portable) as source, ZipFile(combined) as component_zip:
                     original = {
                         entry.filename.removeprefix("tt_toolbox/"): entry
@@ -59,7 +64,7 @@ def audit(assets, portable=None):
     return manifest
 
 
-def exercise(assets, manifest):
+def exercise(assets, manifest, runtime_directory=None):
     with TemporaryDirectory(prefix="TataUpdate-") as folder:
         site = Path(folder)
         local = site / "profile"
@@ -85,18 +90,27 @@ def exercise(assets, manifest):
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                fixture(site, state, journal, server, assets, manifest, requests)
+                fixture(site, state, journal, server, assets, manifest, requests, runtime_directory)
             finally:
                 server.shutdown()
                 thread.join()
 
 
-def fixture(site, state, journal, server, assets, manifest, requests):
+def fixture(site, state, journal, server, assets, manifest, requests, runtime_directory=None):
     versions = ("v2026.1.1.1", "v2026.1.1.2", "v2026.1.1.3")
+    shared_runtime = manifest["format"] == 2
+    if shared_runtime and runtime_directory is None:
+        raise ValueError("验收需要独立运行库分片。")
     primary = site / "primary"
     fallback = site / "fallback"
     (primary / "latest").mkdir(parents=True)
     (fallback / "latest").mkdir(parents=True)
+    runtime_release = (fallback / ("runtime-" + manifest["components"]["runtime"]["sha256"])
+                       if shared_runtime else None)
+    if runtime_release:
+        runtime_release.mkdir()
+        for part in manifest["components"]["runtime"]["parts"]:
+            copyfile(runtime_directory / part["name"], runtime_release / part["name"])
     probe = (
         "import os\n"
         "from pathlib import Path\n"
@@ -114,6 +128,9 @@ def fixture(site, state, journal, server, assets, manifest, requests):
         "    assert Path('vendor/adb/adb.exe').is_file()\n"
         "    app.show_release_notes()\n"
         "    assert app.release_notes_window.winfo_exists()\n"
+        "    with patch('packaged_app.messagebox.askokcancel', return_value=False), patch('packaged_app.subprocess.Popen') as reset:\n"
+        "        app.reset_update_cache()\n"
+        "        assert not reset.called and not app.closing\n"
         "    app.release_notes_window.destroy()\n"
         "    Path(os.environ['TATA_TOOLBOX_READY']).touch()\n"
         "    if os.environ.get('TATA_FIXTURE_FEATURES'):\n"
@@ -137,6 +154,8 @@ def fixture(site, state, journal, server, assets, manifest, requests):
         target = fallback / version
         target.mkdir()
         for name in ("runtime", "mainline", "hunt"):
+            if name == "runtime" and shared_runtime:
+                continue
             for part in result["components"][name]["parts"]:
                 try:
                     os.link(assets / part["name"], target / part["name"])
@@ -185,7 +204,8 @@ def fixture(site, state, journal, server, assets, manifest, requests):
             raise RuntimeError(f"启动器验收退出码 {command.returncode}，预期 {expected} · {args}\n{detail}\n{requests}")
 
     def latest(version):
-        copyfile(fallback / version / "tt-update.json", fallback / "latest/tt-update.json")
+        name = "tt-update-v2.json" if shared_runtime else "tt-update.json"
+        copyfile(fallback / version / "tt-update.json", fallback / "latest" / name)
 
     def current(version):
         assert (state / "current.txt").read_text() == version
@@ -208,7 +228,7 @@ def fixture(site, state, journal, server, assets, manifest, requests):
     (primary / first).mkdir()
     (primary / first / app_piece).write_bytes(b"corrupted")
     runtime_parts = first_manifest["components"]["runtime"]["parts"]
-    last_part = fallback / first / runtime_parts[-1]["name"]
+    last_part = (runtime_release if shared_runtime else fallback / first) / runtime_parts[-1]["name"]
     withheld = last_part.with_suffix(".hold")
     last_part.rename(withheld)
     launch("--stage-fixture", expected=1)
@@ -232,6 +252,10 @@ def fixture(site, state, journal, server, assets, manifest, requests):
     assert list((installed / "assets/mainline/tatafish").glob("*.json"))
     assert (installed / "assets/mainline/clashofcritters/lineups.json").is_file()
     latest(second)
+    stale = state / "packages" / ("0" * 24)
+    stale.mkdir()
+    stale_part = state / "parts" / ("0" * 64)
+    stale_part.write_bytes(b"obsolete")
     requests.clear()
     launch("--stage-fixture")
     current(first)
@@ -241,6 +265,9 @@ def fixture(site, state, journal, server, assets, manifest, requests):
     current(second)
     wait_for_window_close(second)
     assert not requests
+    assert (state / "previous.txt").read_text() == first
+    assert (state / "versions" / first / "runtime" / "pythonw.exe").is_file()
+    assert not stale.exists() and not stale_part.exists()
     latest(broken)
     launch("--stage-fixture")
     launch()
@@ -248,15 +275,36 @@ def fixture(site, state, journal, server, assets, manifest, requests):
     wait_for_window_close(second)
     assert (state / "rejected.txt").read_text() == broken
     assert journal.read_text(encoding="utf-8") == '{"spent":1234}'
-    print("Verified Windows bootstrap, signature and part fallback, resume, runtime reuse, lazy resources and rollback.")
+    other_channel = journal.parents[2] / "TataToolboxTest" / "TataToolbox" / "update" / "marker.txt"
+    other_channel.parent.mkdir(parents=True)
+    other_channel.write_text("test channel")
+    settings = journal.parents[1] / "settings.json"
+    settings.write_text('{"unchanged":true}')
+    launch("--reset-update", str(2147483647))
+    for name in ("current", "previous", "pending", "rejected"):
+        assert not (state / f"{name}.txt").exists()
+    for name in ("versions", "packages", "parts"):
+        assert not (state / name).exists()
+    assert other_channel.read_text() == "test channel" and journal.read_text() == '{"spent":1234}'
+    assert settings.read_text() == '{"unchanged":true}'
+    # Simulate a reset interrupted after its marker was written, then reinstall.
+    (state / "reset-in-progress").touch()
+    (state / "current.txt").write_text(broken)
+    latest(second)
+    launch()
+    current(second)
+    wait_for_window_close(second)
+    assert not (state / "reset-in-progress").exists()
+    print("Verified Windows bootstrap, signed downloads, resume, runtime reuse, rollback, prune and reset.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--zip", type=Path)
+    parser.add_argument("--runtime-directory", type=Path)
     parser.add_argument("--exercise", action="store_true")
     args = parser.parse_args()
-    verified = audit(args.directory, args.zip)
+    verified = audit(args.directory, args.zip, args.runtime_directory)
     if args.exercise:
-        exercise(args.directory.resolve(), verified)
+        exercise(args.directory.resolve(), verified, args.runtime_directory)

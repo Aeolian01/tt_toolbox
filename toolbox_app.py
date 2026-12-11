@@ -451,7 +451,31 @@ class App:
 
         picker.bind("<<ComboboxSelected>>", display)
         window.bind("<Escape>", lambda _event: window.destroy())
+        if self.update_launcher:
+            ttk.Button(frame, text="清理所有缓存", command=self.reset_update_cache).pack(anchor="e", pady=(8, 0))
         display()
+
+    def reset_update_cache(self):
+        if self.closing or not self.update_launcher:
+            return
+        parent = self.release_notes_window
+        processes = [self.update_process, *self.resource_processes.values()]
+        if any(process is not None and process.poll() is None for process in processes):
+            messagebox.showinfo("清理所有缓存", "请等更新或资源下载结束后再清理。", parent=parent)
+            return
+        if not messagebox.askokcancel(
+            "清理所有缓存",
+            "工具箱将退出，并删除本地热更新安装和下载缓存。下次启动需要联网重装。\n"
+            "设置、围猎校准、截图和日志会保留。",
+            parent=parent,
+        ):
+            return
+        try:
+            subprocess.Popen([self.update_launcher, "--reset-update", str(os.getpid())])
+        except OSError as exc:
+            messagebox.showerror("清理所有缓存", f"无法启动缓存清理 · {exc}", parent=parent)
+            return
+        self.close()
 
     def select_mode(self):
         mode = self.mode

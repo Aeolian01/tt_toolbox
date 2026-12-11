@@ -51,25 +51,29 @@ def split_component(source, members, output, directory):
     return {"sha256": digest, "size": archive.stat().st_size, "parts": parts}
 
 
-def build(archive, version, output):
+def build(archive, version, output, runtime_descriptor=None):
     if not VERSION.fullmatch(version):
         raise ValueError("热更新版本号须为 v年.月.日.构建号。")
     output.mkdir(parents=True, exist_ok=True)
-    grouped = {name: [] for name in COMPONENTS}
+    grouped = {name: [] for name in COMPONENTS if name != "runtime" or runtime_descriptor is None}
     with ZipFile(archive) as source, TemporaryDirectory(dir=output) as directory:
         for member in sorted(source.infolist(), key=lambda item: item.filename):
             if member.is_dir():
                 continue
             relative = PurePosixPath(member.filename).relative_to("tt_toolbox")
             key = component_for(relative)
-            if key:
+            if key in grouped:
                 grouped[key].append((relative, member))
         if not all(grouped.values()):
             raise ValueError("完整便携包缺少更新组件。")
-        manifest = {"format": 1, "version": version, "components": {
-            key: split_component(source, members, output, Path(directory))
-            for key, members in grouped.items()
-        }}
+        components = {}
+        for key in COMPONENTS:
+            if key == "runtime" and runtime_descriptor is not None:
+                components[key] = runtime_descriptor["runtime"]
+            else:
+                components[key] = split_component(source, grouped[key], output, Path(directory))
+        manifest = {"format": 2 if runtime_descriptor is not None else 1, "version": version,
+                    "components": components}
     (output / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":")), encoding="utf-8")
 
 
@@ -78,5 +82,7 @@ if __name__ == "__main__":
     parser.add_argument("--zip", required=True, type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--runtime-descriptor", type=Path)
     args = parser.parse_args()
-    build(args.zip, args.version, args.output)
+    runtime = json.loads(args.runtime_descriptor.read_bytes()) if args.runtime_descriptor else None
+    build(args.zip, args.version, args.output, runtime)
