@@ -62,20 +62,37 @@ jobs:
           if ([string]$run.run_attempt -ne $expectedAttempt) {
             throw '这次测试已重新运行。请验收最新尝试，然后粘贴该次摘要中的「正式发布填写」。'
           }
-          $latest = gh release view --repo $env:GITHUB_REPOSITORY --json tagName | ConvertFrom-Json
+          $rows = @(gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | {tag_name,draft,prerelease,assets:[.assets[].name]} | @json')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ([version]$tag.Substring(1) -le [version]$latest.tagName.Substring(1)) {
-            throw "测试版 $tag 必须高于当前 GitHub 正式版 $($latest.tagName)。"
+          $releases = @($rows | ForEach-Object { ConvertFrom-Json -InputObject $_ })
+          if ($tag -cin $releases.tag_name) {
+            throw '该版本已有 GitHub Release。GitCode 同步失败时请用 mirror_only 重试。'
           }
+          $published = $releases | Where-Object { -not $_.draft -and -not $_.prerelease }
+          $latest = $published | Where-Object { $_.tag_name -cmatch '\Av[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9}\z' } |
+            Sort-Object { [version]$_.tag_name.Substring(1) } -Descending | Select-Object -First 1
+          if ($latest -and [version]$tag.Substring(1) -le [version]$latest.tag_name.Substring(1)) {
+            throw "测试版 $tag 必须高于当前 GitHub 正式版 $($latest.tag_name)。"
+          }
+          $legacy = $releases | Where-Object { -not $_.draft -and $_.tag_name -ceq 'v2026.12.11.1' } | Select-Object -First 1
+          if ('tt-update.json' -cin $legacy.assets) { 'legacy_manifest=true' >> $env:GITHUB_OUTPUT }
+          if ('tt_toolbox-v2026.12.11.1.zip' -cin $legacy.assets) { 'legacy_offline_zip=true' >> $env:GITHUB_OUTPUT }
           "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
           "run_id=$runId" >> $env:GITHUB_OUTPUT
           "sha=$($run.head_sha)" >> $env:GITHUB_OUTPUT
           "artifact=signed-$tag-$expectedAttempt" >> $env:GITHUB_OUTPUT
 
-      - uses: actions/checkout@v7
+      - name: 取回已验收的源码提交
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.candidate.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
+      - name: 取回本次工作流的镜像脚本
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: release-tools
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
@@ -93,19 +110,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
           CANDIDATE_SHA: ${{ steps.candidate.outputs.sha }}
+          LEGACY_MANIFEST: ${{ steps.candidate.outputs.legacy_manifest }}
+          LEGACY_OFFLINE_ZIP: ${{ steps.candidate.outputs.legacy_offline_zip }}
           GITCODE_REPO: ${{ vars.GITCODE_REPO }}
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
         run: |
-          if (git tag --list $env:RELEASE_TAG) { throw '版本标签已存在。GitCode 同步失败时请用 mirror_only 重试。' }
+          if (git tag --list $env:RELEASE_TAG) {
+            $tagCommit = git rev-parse --verify "refs/tags/$env:RELEASE_TAG^{commit}"
+            if ($LASTEXITCODE -ne 0 -or $tagCommit -cne $env:CANDIDATE_SHA) {
+              throw '已有 Git 标签与候选构建提交不同。'
+            }
+          }
           if (-not $env:GITCODE_REPO -or $env:GITCODE_REPO -ieq $env:TEST_REPO) { throw '正式仓库必须与测试仓库分开。' }
           $directory = "$env:RUNNER_TEMP/signed"
           ./tools/verify_signed_update.ps1 -Directory $directory -Version $env:RELEASE_TAG -FileName 'tt-update-v2.json'
           ./tools/ensure_official_runtime.ps1 -Manifest "$directory/manifest.json" -TestRepo $env:TEST_REPO
           ./tools/publish_bootstrap.ps1
-          $compat = "$env:RUNNER_TEMP/compat"
-          python tools/runtime_bundle.py legacy --provider github --repo $env:GITHUB_REPOSITORY --directory $compat
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item -LiteralPath "$compat/tt-update.json" -Destination "$directory/tt-update.json"
+          $files = @("$directory/tt-update-v2.json") + @(Get-ChildItem -LiteralPath $directory -Filter '*.part' -File | ForEach-Object FullName)
+          if ($env:LEGACY_MANIFEST -eq 'true') {
+            $compat = "$env:RUNNER_TEMP/compat"
+            python tools/runtime_bundle.py legacy --provider github --repo $env:GITHUB_REPOSITORY --directory $compat
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Copy-Item -LiteralPath "$compat/tt-update.json" -Destination "$directory/tt-update.json"
+            $files += "$directory/tt-update.json"
+          }
           $notes = "$env:RUNNER_TEMP/update-notes.md"
           $log = "release-notes/$env:RELEASE_TAG.md"
           @(
@@ -113,9 +141,10 @@ jobs:
             "Windows x64 热更新。已有启动器可在工具箱内检查更新。"
             ''
             "[下载支持独立运行库的启动器](https://github.com/$env:GITHUB_REPOSITORY/releases/tag/launcher-v2)"
-            "[完整离线包](https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v2026.12.11.1)"
+            if ($env:LEGACY_OFFLINE_ZIP -eq 'true') {
+              "[完整离线包](https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v2026.12.11.1)"
+            }
           ) | Set-Content -LiteralPath $notes -Encoding utf8
-          $files = @("$directory/tt-update-v2.json", "$directory/tt-update.json") + @(Get-ChildItem -LiteralPath $directory -Filter '*.part' -File | ForEach-Object FullName)
           gh release create $env:RELEASE_TAG @files --repo $env:GITHUB_REPOSITORY --target $env:CANDIDATE_SHA --latest --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "- [GitHub 正式版 $env:RELEASE_TAG]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/tag/$env:RELEASE_TAG)" >> $env:GITHUB_STEP_SUMMARY
@@ -126,6 +155,6 @@ jobs:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
         run: |
           if (-not $env:GITCODE_REPO -or $env:GITCODE_REPO -ieq $env:TEST_REPO) { throw '正式仓库必须与测试仓库分开。' }
-          python tools/publish_gitcode.py --directory "$env:RUNNER_TEMP/signed" --version $env:RELEASE_TAG --updates-only
+          python release-tools/tools/publish_gitcode.py --directory "$env:RUNNER_TEMP/signed" --version $env:RELEASE_TAG --updates-only
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "- [GitCode 正式版 $env:RELEASE_TAG](https://gitcode.com/$env:GITCODE_REPO/releases/tag/$env:RELEASE_TAG)" >> $env:GITHUB_STEP_SUMMARY

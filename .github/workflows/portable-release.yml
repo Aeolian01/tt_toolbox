@@ -350,7 +350,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $release = $release | ConvertFrom-Json
           if ($release.isDraft -or $release.tagName -cne $env:RELEASE_TAG) { throw '需要已发布的 GitHub Release。' }
-          $patterns = @('--pattern', 'tt-*.part', '--pattern', 'tt-update.json')
+          $patterns = @('--pattern', 'tt-*.part')
+          if ('tt-update.json' -in $release.assets.name) { $patterns += @('--pattern', 'tt-update.json') }
           if ('tt-update-v2.json' -in $release.assets.name) { $patterns += @('--pattern', 'tt-update-v2.json') }
           $mirrorFlags = @()
           if ($env:EXE_ZIP_NAME -in $release.assets.name) { $patterns += @('--pattern', $env:EXE_ZIP_NAME) }

@@ -123,9 +123,10 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
             attachment.write_bytes(signed)
             assets = [*parts, attachment]
         elif updates_only:
-            assets = [*parts, manifest]
-            if index.is_file():
-                assets.append(index)
+            manifests = [path for path in (manifest, index) if path.is_file()]
+            if not manifests:
+                raise ValueError("缺少发布所需的签名清单。")
+            assets = [*parts, *manifests]
         else:
             assets = [*parts, launcher, manifest]
     if any(not asset.is_file() for asset in assets):
