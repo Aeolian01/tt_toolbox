@@ -437,13 +437,16 @@ class App:
         selected = tk.StringVar(window, value=current if current in versions else next(iter(ordered), ""))
         picker = ttk.Combobox(frame, textvariable=selected, values=ordered, state="readonly")
         picker.pack(fill="x", pady=(0, 6))
+        if self.update_launcher:
+            ttk.Button(frame, text="清理所有缓存", command=self.reset_update_cache).pack(
+                side="bottom", anchor="e", pady=(8, 0))
         body = ttk.Frame(frame)
         body.pack(fill="both", expand=True)
         view = tk.Text(body, wrap="word", font=("Microsoft YaHei UI", 10), padx=8, pady=8)
         scrollbar = ttk.Scrollbar(body, command=view.yview)
         view.configure(yscrollcommand=scrollbar.set)
-        view.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
+        view.pack(side="left", fill="both", expand=True)
 
         def display(_event=None):
             file = versions.get(selected.get())
@@ -459,8 +462,6 @@ class App:
 
         picker.bind("<<ComboboxSelected>>", display)
         window.bind("<Escape>", lambda _event: window.destroy())
-        if self.update_launcher:
-            ttk.Button(frame, text="清理所有缓存", command=self.reset_update_cache).pack(anchor="e", pady=(8, 0))
         display()
 
     def reset_update_cache(self):
