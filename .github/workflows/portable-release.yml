@@ -12,6 +12,10 @@ on:
         description: 发布为预发布版，用于验证下载和签名
         type: boolean
         default: false
+      mirror_only:
+        description: 使用已有 GitHub Release 重试 GitCode 同步
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,6 +36,7 @@ concurrency:
 
 jobs:
   preflight:
+    if: ${{ !inputs.mirror_only }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -221,6 +226,7 @@ jobs:
 
   mirror-gitcode:
     needs: publish
+    if: ${{ !cancelled() && (inputs.mirror_only || needs.publish.result == 'success') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -238,8 +244,12 @@ jobs:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
         run: |
           $directory = "$env:RUNNER_TEMP/gitcode"
+          $release = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json tagName,isDraft,isPrerelease
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $release = $release | ConvertFrom-Json
+          if ($release.isDraft -or $release.tagName -cne $env:RELEASE_TAG) { throw '需要已发布的 GitHub Release。' }
           gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --dir $directory --clobber --pattern 'tt-*.part' --pattern 'tt-update.json' --pattern $env:EXE_ZIP_NAME
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $mirrorFlags = @()
-          if ($env:RELEASE_PREVIEW -eq 'true') { $mirrorFlags = @('--preview') }
+          if ($release.isPrerelease) { $mirrorFlags = @('--preview') }
           python tools/publish_gitcode.py --directory $directory --version $env:RELEASE_TAG @mirrorFlags

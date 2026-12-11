@@ -81,7 +81,7 @@ def publish(directory, version, repo, token, source, *, preview=False):
                 time.sleep(2)
         if actual != expected:
             raise ValueError(f"GitCode 附件 SHA-256 不匹配 · {asset.name}")
-        print(f"GitCode 已校验 {asset.name}")
+        print(f"Verified GitCode asset: {asset.name}", flush=True)
     if preview:
         release = api("GET", f"/{version}")
         if not release or not (release.get("prerelease") or release.get("release_status") == "pre"):
