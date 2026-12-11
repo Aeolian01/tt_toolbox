@@ -193,7 +193,7 @@ class App:
             return
         if mode == "mainline":
             ttk.Label(tab, text="开始前请先卸下物品。塔塔建议使用 T1 或 T2 外观，方便识别。\n"
-                                "在主线地图或上阵页按 F8。先用当前阵容，战败后尝试塔塔鱼攻略（第 39 至 53 章）。",
+                                "在主线地图或上阵页按 F8。先用当前阵容，战败后先试塔塔鱼，再试 Clash of Critters 的可用阵容。",
                       wraplength=440, justify="left").pack(anchor="w")
             self.guide_url = ""
             actions = ttk.Frame(tab)

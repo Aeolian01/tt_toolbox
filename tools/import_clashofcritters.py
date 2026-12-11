@@ -21,7 +21,7 @@ def import_lineups(payload, supported_families):
                 or chapter < 1 or not 1 <= start <= end <= 80 or not isinstance(images, list)):
             continue
         for image in images:
-            if (not isinstance(image, dict) or image.get("placeable") is not True
+            if (not isinstance(image, dict) or type(image.get("placeable")) is not bool
                     or image.get("needsHuman") is not False or type(image.get("n")) is not int
                     or image["n"] not in LINEUP_SIZES):
                 continue
@@ -39,7 +39,12 @@ def import_lineups(payload, supported_families):
                     reviewed |= cell[3] == "h"
                 else:
                     break
-            if len(board) != 25 or len(set(board) - {None}) != image["n"] or 25 - board.count(None) != image["n"]:
+            count = len(board) - board.count(None)
+            if len(board) != 25 or len(set(board) - {None}) != count:
+                continue
+            complete = image["placeable"] and count == image["n"]
+            one_short = count == 14 and image["n"] == 15
+            if not (complete or one_short):
                 continue
             chapters[chapter].append(((not reviewed, end - start), (start, end, tuple(board))))
 

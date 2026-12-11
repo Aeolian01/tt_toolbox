@@ -107,15 +107,23 @@ class SourceTests(unittest.TestCase):
         unknown["cells"][5] = ["unsupported", 1, 1, "l"]
         duplicate = image(5)
         duplicate["cells"][5] = duplicate["cells"][6]
+        one_short = image(5, placeable=False)
+        one_short["cells"][19] = 0
+        incomplete = image(6, placeable=False)
+        incomplete["cells"][6:8] = [0, 0]
+        unread = image(7, placeable=False)
+        unread["cells"][7] = [None, None, 0, "a"]
         payload = {"posts": [
             {"chapter": 54, "start": 5, "end": 9, "images": [image(0), image(1, humanReviewed=True)]},
             {"chapter": 54, "start": 7, "end": 7, "images": [image(2), image(3), image(2), unknown,
-                                                               duplicate, image(4, needsHuman=True),
-                                                               image(5, placeable=False), image(6, n=13)]},
+                                                               duplicate, one_short, incomplete, unread,
+                                                               image(4, needsHuman=True), image(5, placeable=False),
+                                                               image(6, n=13)]},
         ]}
         records = import_lineups(payload, set(families))[54]
-        self.assertEqual([(start, end, board.index(families[0])) for start, end, board in records],
-                         [(5, 9, 1), (7, 7, 2), (7, 7, 3), (5, 9, 0)])
+        self.assertEqual([(start, end, board.index(families[0]), 25 - board.count(None))
+                          for start, end, board in records],
+                         [(5, 9, 1, 15), (7, 7, 2, 15), (7, 7, 3, 15), (7, 7, 5, 14), (5, 9, 0, 15)])
 
     def test_portrait_cache_is_read_after_restart_without_network(self):
         frame = np.random.default_rng(13).integers(0, 256, (96, 96, 4), dtype=np.uint8)
@@ -413,6 +421,41 @@ class GuideRoutingTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in edit.return_value.apply.call_args_list], [tatafish, new])
         self.assertEqual(self.worker.status.guide_url, new.url)
         self.assertEqual(self.worker.status.attempts, 2)
+
+    @patch("toolbox.mainline.clashofcritters_guides", return_value=())
+    @patch("toolbox.mainline.Editor")
+    def test_only_tatafish_attempted_reports_no_usable_new_site_lineup(self, edit, _find_new):
+        scene = replace(self.scene, stage=(42, 63))
+        self.prepare_editor(edit.return_value, scene)
+        self.defeat(scene)
+        self.defeat(scene)
+
+        edit.return_value.apply.assert_called_once()
+        self.assertEqual(self.worker.status.attempts, 1)
+        self.assertIn("本关没有可用的 Clash of Critters 阵容", self.worker.status.message)
+        self.assertFalse(self.worker.enabled.is_set())
+
+    @patch("toolbox.mainline.Editor")
+    def test_42_63_tries_the_imported_fourteen_unit_lineup_after_tatafish(self, edit):
+        scene = replace(self.scene, stage=(42, 63))
+        tatafish = tatafish_guide(*scene.stage)
+        new = next(guide for guide in clashofcritters_guides(*scene.stage) if len(guide.units) == 14)
+        self.assertEqual(new.stages, (61, 62, 63, 64))
+        editor = edit.return_value
+        self.prepare_editor(editor, scene)
+        self.defeat(scene)
+        self.assertEqual(self.worker.session.tried[scene.stage], {tatafish.key})
+
+        editor.io.read.return_value = self.frame, replace(scene, count=14, full=False)
+        self.defeat(scene)
+        self.assertEqual(self.worker.transition, "confirm-short")
+        self.assertEqual(self.worker.status.guide_url, new.url)
+        self.assertEqual(self.worker.status.attempts, 1)
+
+        self.observe(Scene("confirm-short", point=(318, 541)))
+        self.assertEqual(self.worker.session.tried[scene.stage], {tatafish.key, new.key})
+        self.assertEqual(self.worker.status.attempts, 2)
+        self.assertEqual([call.args[0] for call in editor.apply.call_args_list], [tatafish, new])
 
     @patch("toolbox.mainline.Editor")
     def test_chapter_31_tries_all_distinct_new_site_boards_then_pauses(self, edit):
