@@ -1,0 +1,90 @@
+name: 构建正式启动器
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 同时将启动器发布到 GitHub Release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build:
+    name: 构建 tt_toolbox.exe
+    runs-on: windows-latest
+    outputs:
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          architecture: x64
+
+      - name: 编译正式更新渠道的启动器
+        env:
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          GITCODE_REPO: ${{ vars.GITCODE_REPO }}
+        run: |
+          if (-not $env:GITCODE_REPO -or $env:GITCODE_REPO -ieq 'gcw_shqPCBGC/tt_toolbox_test') {
+            throw '请将仓库变量 GITCODE_REPO 设置为 GitCode 正式仓库。'
+          }
+          python tools/build_sfx.py --output "$env:RUNNER_TEMP/tt_toolbox.exe"
+
+      - name: 上传 EXE 到本次运行
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tt_toolbox-exe-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tt_toolbox.exe
+          if-no-files-found: error
+
+      - name: 提供下载链接
+        env:
+          DOWNLOAD_URL: ${{ steps.artifact.outputs.artifact-url }}
+        run: |
+          "[下载启动器 ZIP（含 tt_toolbox.exe）]($env:DOWNLOAD_URL)" >> $env:GITHUB_STEP_SUMMARY
+
+  release:
+    name: 发布启动器到 GitHub Release
+    if: ${{ inputs.publish_release }}
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: 取回同一份 EXE
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: ${{ runner.temp }}/formal-launcher
+
+      - name: 扫描待发布的 EXE
+        run: |
+          Update-MpSignature -UpdateSource MMPC -ErrorAction Stop
+          ./tools/scan_portable.ps1 -Directory "$env:RUNNER_TEMP/formal-launcher" -LauncherOnly
+
+      - name: 发布独立启动器 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "launcher-build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $exe = "$env:RUNNER_TEMP/formal-launcher/tt_toolbox.exe"
+          gh release create $tag $exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest=false --title "塔塔冒险队工具箱 · 正式启动器 $tag" --notes '下载 tt_toolbox.exe 后运行。'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "[查看启动器 Release]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/tag/$tag)" >> $env:GITHUB_STEP_SUMMARY
