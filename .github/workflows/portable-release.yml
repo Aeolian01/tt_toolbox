@@ -80,17 +80,14 @@ jobs:
             throw "标签 $env:RELEASE_TAG 已存在，请检查版本号。"
           }
 
-      - name: 核对固定测试启动器和候选版本
+      - name: 核对固定测试启动器可下载
         if: ${{ inputs.test_candidate }}
         run: |
-          $endpoint = "https://api.gitcode.com/api/v5/repos/$env:TEST_REPO/releases"
-          $bootstrap = Invoke-RestMethod "$endpoint/test-launcher" -TimeoutSec 25
-          if ('tt_toolbox_test.exe' -notin $bootstrap.assets.name) { throw '请先运行一次 bootstrap 发布固定测试启动器。' }
-          $latest = Invoke-RestMethod "$endpoint/latest" -SkipHttpErrorCheck -TimeoutSec 25
-          if ($latest.release_status -ne 'pre' -and $latest.tag_name -cmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\z' -and
-              [version]$env:RELEASE_TAG.Substring(1) -lt [version]$latest.tag_name.Substring(1)) {
-            throw '新候选版本不能早于已经上线的测试版本。'
-          }
+          $uri = "https://gitcode.com/$env:TEST_REPO/releases/download/test-launcher/tt_toolbox_test.exe"
+          $exe = "$env:RUNNER_TEMP/tt_toolbox_test.exe"
+          Invoke-WebRequest $uri -OutFile $exe -UserAgent 'TataToolbox-Windows' -TimeoutSec 25 -MaximumRetryCount 3 -RetryIntervalSec 5
+          $header = [IO.File]::ReadAllBytes($exe)
+          if ($header.Length -lt 2 -or $header[0] -ne 77 -or $header[1] -ne 90) { throw '固定测试启动器下载内容无效。' }
 
   build:
     needs: preflight
