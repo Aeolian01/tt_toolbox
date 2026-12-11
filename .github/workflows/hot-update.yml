@@ -1,111 +1,19 @@
-name: 脚本资源热更新
-run-name: 热更新 ${{ inputs.phase }} ${{ inputs.tag }}
+name: 热更新 · 发布测试版
+run-name: 测试更新 ${{ inputs.tag }}
 
 on:
   workflow_dispatch:
     inputs:
-      phase:
-        description: 发布候选、上线、升级测试启动器或单独发布运行库
-        type: choice
-        options: [test, official, bootstrap, runtime-seed, runtime]
-        required: true
       tag:
-        description: test 或 official 的热更版本号，其余阶段留空
+        description: 新热更版本号，例如 v2026.12.11.6
         type: string
-      test_run_id:
-        description: official 必填，填写已通过本地验收的测试 Actions 运行 ID
-        type: string
+        required: true
 
 permissions:
   contents: read
 
-env:
-  TEST_REPO: gcw_shqPCBGC/tt_toolbox_test
-
-defaults:
-  run:
-    shell: pwsh
-
 jobs:
-  bootstrap:
-    if: ${{ inputs.phase == 'bootstrap' && github.ref == 'refs/heads/main' }}
-    runs-on: windows-latest
-    concurrency:
-      group: portable-release
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-          architecture: x64
-      - name: 发布固定测试启动器
-        env:
-          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
-          OFFICIAL_REPO: ${{ vars.GITCODE_REPO }}
-          GITCODE_TOKEN: ${{ secrets.GITCODE_TEST_TOKEN || secrets.GITCODE_TOKEN }}
-        run: |
-          if (-not $env:OFFICIAL_REPO -or $env:TEST_REPO -ieq $env:OFFICIAL_REPO) { throw '测试仓库必须与正式仓库分开。' }
-          $env:GITCODE_REPO = $env:TEST_REPO
-          ./tools/publish_bootstrap.ps1 -TestChannel
-          "[下载固定测试启动器](https://gitcode.com/$env:TEST_REPO/releases/download/test-launcher-v2.1/tt_toolbox_test.exe)" >> $env:GITHUB_STEP_SUMMARY
-
-  runtime:
-    if: ${{ (inputs.phase == 'runtime-seed' || inputs.phase == 'runtime') && github.ref == 'refs/heads/main' }}
-    runs-on: windows-latest
-    concurrency:
-      group: portable-release
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-          architecture: x64
-      - name: 从已验证版本迁移或构建新运行库
-        env:
-          PHASE: ${{ inputs.phase }}
-          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
-        run: |
-          $directory = "$env:RUNNER_TEMP/runtime"
-          if ($env:PHASE -eq 'runtime-seed') {
-            python tools/runtime_bundle.py seed --repo $env:GITHUB_REPOSITORY --directory $directory
-            exit $LASTEXITCODE
-          }
-          $zip = "$env:RUNNER_TEMP/runtime-only.zip"
-          Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
-          python tools/build_portable.py --runtime-only --runtime "$env:RUNNER_TEMP/python.zip" --output $zip
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Update-MpSignature -UpdateSource MMPC -ErrorAction Stop
-          ./tools/scan_portable.ps1 -Directory $env:RUNNER_TEMP -ZipName 'runtime-only.zip' -UpdatesOnly
-          python tools/runtime_bundle.py build --archive $zip --directory $directory
-
-      - name: 签名并发布到测试仓库
-        env:
-          GITCODE_TOKEN: ${{ secrets.GITCODE_TEST_TOKEN || secrets.GITCODE_TOKEN }}
-          OFFICIAL_REPO: ${{ vars.GITCODE_REPO }}
-          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
-          UPDATE_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
-        run: |
-          if (-not $env:OFFICIAL_REPO -or $env:TEST_REPO -ieq $env:OFFICIAL_REPO) { throw '测试仓库必须与正式仓库分开。' }
-          $env:GITCODE_REPO = $env:TEST_REPO
-          $directory = "$env:RUNNER_TEMP/runtime"
-          $tag = python tools/runtime_bundle.py tag --directory $directory
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./tools/sign_update.ps1 -Directory $directory -FileName 'tt-runtime.json'
-          python tools/publish_gitcode.py --directory $directory --version $tag --runtime
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "- 运行库基线：$tag" >> $env:GITHUB_STEP_SUMMARY
-
   test:
-    if: ${{ inputs.phase == 'test' }}
     uses: ./.github/workflows/portable-release.yml
     permissions:
       contents: write
@@ -116,94 +24,3 @@ jobs:
     secrets:
       GITCODE_TEST_TOKEN: ${{ secrets.GITCODE_TEST_TOKEN || secrets.GITCODE_TOKEN }}
       UPDATE_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
-
-  official:
-    if: ${{ inputs.phase == 'official' && github.ref == 'refs/heads/main' }}
-    runs-on: windows-latest
-    concurrency:
-      group: portable-release
-      cancel-in-progress: false
-    permissions:
-      actions: read
-      contents: write
-    env:
-      RELEASE_TAG: ${{ inputs.tag }}
-      TEST_RUN_ID: ${{ inputs.test_run_id }}
-    steps:
-      - name: 核对测试运行与正式版本号
-        id: candidate
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ($env:RELEASE_TAG -cnotmatch '\Av[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9}\z' -or $env:TEST_RUN_ID -notmatch '\A[1-9][0-9]*\z') {
-            throw '正式上传需要有效版本号和已验收的测试 Actions 运行 ID。'
-          }
-          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:TEST_RUN_ID" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($run.conclusion -ne 'success' -or $run.head_branch -ne 'main' -or $run.event -ne 'workflow_dispatch' -or
-              $run.path.Split('@')[0] -cne '.github/workflows/hot-update.yml' -or
-              $run.display_title -cne "热更新 test $env:RELEASE_TAG" -or $run.head_sha -cnotmatch '\A[0-9a-f]{40}\z') {
-            throw '该运行不是指定版本在 main 上成功完成的测试发布。'
-          }
-          $latest = gh release view --repo $env:GITHUB_REPOSITORY --json tagName | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ([version]$env:RELEASE_TAG.Substring(1) -le [version]$latest.tagName.Substring(1)) {
-            throw '热更版本须高于当前 GitHub 正式版。'
-          }
-          "sha=$($run.head_sha)" >> $env:GITHUB_OUTPUT
-          "artifact=signed-$env:RELEASE_TAG-$($run.run_attempt)" >> $env:GITHUB_OUTPUT
-
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ steps.candidate.outputs.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-          architecture: x64
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ steps.candidate.outputs.artifact }}
-          run-id: ${{ inputs.test_run_id }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/signed
-
-      - name: 核验签名并发布相同分片到 GitHub
-        env:
-          GH_TOKEN: ${{ github.token }}
-          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
-          CANDIDATE_SHA: ${{ steps.candidate.outputs.sha }}
-          GITCODE_REPO: ${{ vars.GITCODE_REPO }}
-          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
-        run: |
-          if (git tag --list $env:RELEASE_TAG) { throw '版本标签已存在。GitCode 同步失败时请用 mirror_only 重试。' }
-          if (-not $env:GITCODE_REPO -or $env:GITCODE_REPO -ieq $env:TEST_REPO) { throw '正式仓库必须与测试仓库分开。' }
-          $directory = "$env:RUNNER_TEMP/signed"
-          ./tools/verify_signed_update.ps1 -Directory $directory -Version $env:RELEASE_TAG -FileName 'tt-update-v2.json'
-          ./tools/ensure_official_runtime.ps1 -Manifest "$directory/manifest.json" -TestRepo $env:TEST_REPO
-          ./tools/publish_bootstrap.ps1
-          $compat = "$env:RUNNER_TEMP/compat"
-          python tools/runtime_bundle.py legacy --provider github --repo $env:GITHUB_REPOSITORY --directory $compat
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item -LiteralPath "$compat/tt-update.json" -Destination "$directory/tt-update.json"
-          $notes = "$env:RUNNER_TEMP/update-notes.md"
-          $log = "release-notes/$env:RELEASE_TAG.md"
-          @(
-            if (Test-Path -LiteralPath $log -PathType Leaf) { (Get-Content -LiteralPath $log -Raw).TrimEnd(); '' }
-            "Windows x64 热更新。已有启动器可在工具箱内检查更新。"
-            ''
-            "[下载支持独立运行库的启动器](https://github.com/$env:GITHUB_REPOSITORY/releases/tag/launcher-v2)"
-            "[完整离线包](https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v2026.12.11.1)"
-          ) | Set-Content -LiteralPath $notes -Encoding utf8
-          $files = @("$directory/tt-update-v2.json", "$directory/tt-update.json") + @(Get-ChildItem -LiteralPath $directory -Filter '*.part' -File | ForEach-Object FullName)
-          gh release create $env:RELEASE_TAG @files --repo $env:GITHUB_REPOSITORY --target $env:CANDIDATE_SHA --latest --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: 将同一批签名分片同步到 GitCode 正式仓库
-        env:
-          GITCODE_REPO: ${{ vars.GITCODE_REPO }}
-          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
-        run: |
-          if (-not $env:GITCODE_REPO -or $env:GITCODE_REPO -ieq $env:TEST_REPO) { throw '正式仓库必须与测试仓库分开。' }
-          python tools/publish_gitcode.py --directory "$env:RUNNER_TEMP/signed" --version $env:RELEASE_TAG --updates-only

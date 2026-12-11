@@ -1,0 +1,76 @@
+name: 维护 · 发布运行库
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 日常维护选构建新运行库，迁移选项复用 v2026.12.11.1 的旧分片
+        type: choice
+        options:
+          - 构建新运行库
+          - 迁移已有运行库
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TEST_REPO: gcw_shqPCBGC/tt_toolbox_test
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  runtime:
+    runs-on: windows-latest
+    concurrency:
+      group: portable-release
+      cancel-in-progress: false
+    steps:
+      - name: 检查发布分支
+        run: |
+          if ($env:GITHUB_REF -cne 'refs/heads/main') { throw '请在 Use workflow from 选择 main。' }
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: 从已验证版本迁移或构建新运行库
+        env:
+          SOURCE: ${{ inputs.source }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+        run: |
+          $directory = "$env:RUNNER_TEMP/runtime"
+          if ($env:SOURCE -eq '迁移已有运行库') {
+            python tools/runtime_bundle.py seed --repo $env:GITHUB_REPOSITORY --directory $directory
+            exit $LASTEXITCODE
+          }
+          $zip = "$env:RUNNER_TEMP/runtime-only.zip"
+          Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
+          python tools/build_portable.py --runtime-only --runtime "$env:RUNNER_TEMP/python.zip" --output $zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Update-MpSignature -UpdateSource MMPC -ErrorAction Stop
+          ./tools/scan_portable.ps1 -Directory $env:RUNNER_TEMP -ZipName 'runtime-only.zip' -UpdatesOnly
+          python tools/runtime_bundle.py build --archive $zip --directory $directory
+
+      - name: 签名并发布到测试仓库
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TEST_TOKEN || secrets.GITCODE_TOKEN }}
+          OFFICIAL_REPO: ${{ vars.GITCODE_REPO }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          UPDATE_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
+        run: |
+          if (-not $env:OFFICIAL_REPO -or $env:TEST_REPO -ieq $env:OFFICIAL_REPO) { throw '测试仓库必须与正式仓库分开。' }
+          $env:GITCODE_REPO = $env:TEST_REPO
+          $directory = "$env:RUNNER_TEMP/runtime"
+          $tag = python tools/runtime_bundle.py tag --directory $directory
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tools/sign_update.ps1 -Directory $directory -FileName 'tt-runtime.json'
+          python tools/publish_gitcode.py --directory $directory --version $tag --runtime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "- 运行库基线：$tag" >> $env:GITHUB_STEP_SUMMARY

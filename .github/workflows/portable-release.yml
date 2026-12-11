@@ -316,9 +316,11 @@ jobs:
         run: |
           "- 候选版本：$env:RELEASE_TAG" >> $env:GITHUB_STEP_SUMMARY
           "- 构建提交：$env:GITHUB_SHA" >> $env:GITHUB_STEP_SUMMARY
-          "- Actions 运行 ID：$env:GITHUB_RUN_ID" >> $env:GITHUB_STEP_SUMMARY
+          $testRun = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/attempts/$env:GITHUB_RUN_ATTEMPT"
+          '- 正式发布填写：`{0}`' -f $testRun >> $env:GITHUB_STEP_SUMMARY
           "- [固定测试启动器](https://gitcode.com/$env:TEST_REPO/releases/download/test-launcher-v2.1/tt_toolbox_test.exe)" >> $env:GITHUB_STEP_SUMMARY
           "- [候选分片](https://gitcode.com/$env:TEST_REPO/releases/tag/$env:RELEASE_TAG)" >> $env:GITHUB_STEP_SUMMARY
+          "- 验收通过后，[打开发正式版 Action]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/workflows/hot-update-official.yml)，粘贴上面的值。" >> $env:GITHUB_STEP_SUMMARY
 
   mirror-gitcode:
     needs: publish

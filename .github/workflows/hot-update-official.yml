@@ -1,0 +1,131 @@
+name: 热更新 · 验收后发正式版
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_run_id:
+        description: 本地验收通过后，粘贴测试 Action 摘要里的「正式发布填写」
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TEST_REPO: gcw_shqPCBGC/tt_toolbox_test
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  official:
+    runs-on: windows-latest
+    concurrency:
+      group: portable-release
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+    env:
+      TEST_RUN: ${{ inputs.test_run_id }}
+    steps:
+      - name: 核对测试运行与正式版本号
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:GITHUB_REF -cne 'refs/heads/main') { throw '请在 Use workflow from 选择 main。' }
+          $inputValue = $env:TEST_RUN.Trim()
+          $expectedAttempt = '1'
+          $runUrl = [regex]::Escape("$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/")
+          if ($inputValue -match '\A[1-9][0-9]*\z') {
+            $runId = $inputValue
+          } elseif ($inputValue -match "\A${runUrl}(?<id>[1-9][0-9]*)(?:/attempts/(?<attempt>[1-9][0-9]*))?/?\z") {
+            $runId = $Matches.id
+            if ($Matches.attempt) { $expectedAttempt = $Matches.attempt }
+          } else {
+            throw '请粘贴测试 Action 摘要中的「正式发布填写」或该次测试的数字运行 ID。'
+          }
+
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($run.conclusion -ne 'success' -or $run.head_branch -ne 'main' -or $run.event -ne 'workflow_dispatch' -or
+              $run.path.Split('@')[0] -cne '.github/workflows/hot-update.yml' -or
+              $run.head_sha -cnotmatch '\A[0-9a-f]{40}\z') {
+            throw '请选择 main 上已成功完成的「热更新 · 发布测试版」运行。'
+          }
+          if ($run.display_title -cnotmatch '\A(?:测试更新|热更新 test) (?<tag>v[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9})\z') {
+            throw '无法从这次测试运行识别热更版本。'
+          }
+          $tag = $Matches.tag
+          if ([string]$run.run_attempt -ne $expectedAttempt) {
+            throw '这次测试已重新运行。请验收最新尝试，然后粘贴该次摘要中的「正式发布填写」。'
+          }
+          $latest = gh release view --repo $env:GITHUB_REPOSITORY --json tagName | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ([version]$tag.Substring(1) -le [version]$latest.tagName.Substring(1)) {
+            throw "测试版 $tag 必须高于当前 GitHub 正式版 $($latest.tagName)。"
+          }
+          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+          "run_id=$runId" >> $env:GITHUB_OUTPUT
+          "sha=$($run.head_sha)" >> $env:GITHUB_OUTPUT
+          "artifact=signed-$tag-$expectedAttempt" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.candidate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.candidate.outputs.artifact }}
+          run-id: ${{ steps.candidate.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/signed
+
+      - name: 核验签名并发布相同分片到 GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          CANDIDATE_SHA: ${{ steps.candidate.outputs.sha }}
+          GITCODE_REPO: ${{ vars.GITCODE_REPO }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          if (git tag --list $env:RELEASE_TAG) { throw '版本标签已存在。GitCode 同步失败时请用 mirror_only 重试。' }
+          if (-not $env:GITCODE_REPO -or $env:GITCODE_REPO -ieq $env:TEST_REPO) { throw '正式仓库必须与测试仓库分开。' }
+          $directory = "$env:RUNNER_TEMP/signed"
+          ./tools/verify_signed_update.ps1 -Directory $directory -Version $env:RELEASE_TAG -FileName 'tt-update-v2.json'
+          ./tools/ensure_official_runtime.ps1 -Manifest "$directory/manifest.json" -TestRepo $env:TEST_REPO
+          ./tools/publish_bootstrap.ps1
+          $compat = "$env:RUNNER_TEMP/compat"
+          python tools/runtime_bundle.py legacy --provider github --repo $env:GITHUB_REPOSITORY --directory $compat
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath "$compat/tt-update.json" -Destination "$directory/tt-update.json"
+          $notes = "$env:RUNNER_TEMP/update-notes.md"
+          $log = "release-notes/$env:RELEASE_TAG.md"
+          @(
+            if (Test-Path -LiteralPath $log -PathType Leaf) { (Get-Content -LiteralPath $log -Raw).TrimEnd(); '' }
+            "Windows x64 热更新。已有启动器可在工具箱内检查更新。"
+            ''
+            "[下载支持独立运行库的启动器](https://github.com/$env:GITHUB_REPOSITORY/releases/tag/launcher-v2)"
+            "[完整离线包](https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v2026.12.11.1)"
+          ) | Set-Content -LiteralPath $notes -Encoding utf8
+          $files = @("$directory/tt-update-v2.json", "$directory/tt-update.json") + @(Get-ChildItem -LiteralPath $directory -Filter '*.part' -File | ForEach-Object FullName)
+          gh release create $env:RELEASE_TAG @files --repo $env:GITHUB_REPOSITORY --target $env:CANDIDATE_SHA --latest --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "- [GitHub 正式版 $env:RELEASE_TAG]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/tag/$env:RELEASE_TAG)" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: 将同一批签名分片同步到 GitCode 正式仓库
+        env:
+          GITCODE_REPO: ${{ vars.GITCODE_REPO }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          if (-not $env:GITCODE_REPO -or $env:GITCODE_REPO -ieq $env:TEST_REPO) { throw '正式仓库必须与测试仓库分开。' }
+          python tools/publish_gitcode.py --directory "$env:RUNNER_TEMP/signed" --version $env:RELEASE_TAG --updates-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "- [GitCode 正式版 $env:RELEASE_TAG](https://gitcode.com/$env:GITCODE_REPO/releases/tag/$env:RELEASE_TAG)" >> $env:GITHUB_STEP_SUMMARY

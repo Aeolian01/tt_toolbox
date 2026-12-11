@@ -161,13 +161,17 @@ GitHub Release 已发布时，可填写同一标签并勾选 `mirror_only` 重�
 
 ### 脚本资源先测试后发布
 
-打开 **Actions → 脚本资源热更新** 并选择 `main`。测试仓库是 [`gcw_shqPCBGC/tt_toolbox_test`](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test)。测试上传优先使用 `GITCODE_TEST_TOKEN`。也可以用同时拥有两个仓库写入权限的 `GITCODE_TOKEN`。
+在 GitHub Actions 选择 `main`，然后运行对应入口。
 
-1. 迁移时运行一次 `runtime-seed`，把已发布的运行库分片复制到独立 Release。运行 `bootstrap`，发布固定的 [`tt_toolbox_test.exe`](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test/releases/download/test-launcher-v2.1/tt_toolbox_test.exe)。后续候选继续使用这个 EXE。测试数据在 `%LOCALAPPDATA%\TataToolboxTest\TataToolbox`。
-2. 运行 `test`，填写热更版本标签。工作流锁定提交，将主程序和功能资源打包、验证及签名后上传测试仓库。测试从独立 Release 取得运行库。Actions 摘要提供候选版本、构建提交、运行 ID 和下载入口。
-3. 本地验收通过后，运行 `official`，填写同一标签和对应测试运行 ID。工作流取回原签名清单和分片，校验后用原提交发布 GitHub Release，再同步 GitCode 正式仓库。该流程的更新 Release 只包含签名清单和分片。
+1. **热更新 · 发布测试版**。只填新热更版本号。工作流锁定提交，把签名清单和分片上传到 [GitCode 测试仓库](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test)。
+2. **本地验收**。从测试运行的 Summary 下载 [固定测试启动器](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test/releases/download/test-launcher-v2.1/tt_toolbox_test.exe)，打开工具箱并检查更新。以后测试继续使用同一个 EXE。测试数据保存在 `%LOCALAPPDATA%\TataToolboxTest\TataToolbox`。
+3. **热更新 · 验收后发正式版**。只粘贴测试 Summary 里的「正式发布填写」。工作流从对应测试运行取得热更版本和原提交，验证原签名清单和分片后，先发布 GitHub Release，再同步 GitCode 正式仓库。
 
-调整 Python、依赖或 ADB 时，先运行 `runtime` 构建并发布新的测试运行库。把运行摘要中的运行库标签写入 `tools/runtime-baseline.json`，再发布应用候选一起验收。首次正式迁移时，工作流会发布支持独立运行库的固定 `tt_toolbox.exe`，后续版本继续复用它。
+只需发布或补发测试 EXE 时，运行 **启动器 · 发布或补发测试 EXE**。表单无需填写参数，已有测试 EXE 会被复用。正式启动器由正式发布流程检查，缺失时发布。
+
+调整 Python、依赖或 ADB 时，运行 **维护 · 发布运行库** 并选择「构建新运行库」。将运行摘要中的运行库标签写入 `tools/runtime-baseline.json`，再发布应用测试版一起验收。「迁移已有运行库」用于复用 `v2026.12.11.1` 的分片。
+
+测试上传优先使用 `GITCODE_TEST_TOKEN`。也可使用同时拥有测试仓库和正式仓库写入权限的 `GITCODE_TOKEN`。
 
 更新公告是可选的。公告只写用户可见的新功能、修复和操作变化。测试结果和发布过程记录在 Actions。需要公告时，将说明写入 `release-notes/<完整版本标签>.md`，和本版改动一起提交并推送到待发布分支。Release 会先显示公告，再显示下载说明和 SHA-256。对应文件缺失、为空或只有空白时，照常发布，页面只显示下载说明和校验值。
 
