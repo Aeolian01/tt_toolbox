@@ -268,14 +268,22 @@ def import_hunt(source, target, notices):
 
 def load_settings(data=DATA, siblings=ROOT.parent, bundled_hunt=BUNDLED_HUNT):
     settings, notices = _load_settings(data, siblings)
-    target = data / "hunt"
-    if bundled_hunt is not None and not os.path.lexists(target / "profile.json"):
-        try:
-            copy_hunt_profile(bundled_hunt, target, bundled=True)
-            notices.append("已安装内置围猎校准 r3（1080×2400）。")
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, cv2.error) as exc:
-            notices.append(f"内置围猎校准未能安装，围猎保持仅观察 · {exc}")
+    if bundled_hunt is not None:
+        notice = install_bundled_hunt(data, bundled_hunt)
+        if notice:
+            notices.append(notice)
     return settings, notices
+
+
+def install_bundled_hunt(data, source):
+    target = data / "hunt"
+    if os.path.lexists(target / "profile.json"):
+        return ""
+    try:
+        copy_hunt_profile(source, target, bundled=True)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, cv2.error) as exc:
+        return f"内置围猎校准未能安装，围猎保持仅观察 · {exc}"
+    return "已安装内置围猎校准 r3（1080×2400）。"
 
 
 def _load_settings(data, siblings):

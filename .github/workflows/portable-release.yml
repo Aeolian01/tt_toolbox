@@ -22,7 +22,7 @@ env:
   ZIP_NAME: tt_toolbox-${{ inputs.tag }}.zip
 
 concurrency:
-  group: portable-release-${{ inputs.tag }}
+  group: portable-release
   cancel-in-progress: false
 
 jobs:
@@ -36,8 +36,8 @@ jobs:
 
       - name: 检查版本号
         run: |
-          if ($env:RELEASE_TAG -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9._-]*\z') {
-            throw '版本标签须以字母或数字开头，只能包含字母、数字、点、下划线和连字符。'
+          if ($env:RELEASE_TAG -cnotmatch '\Av[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9}\z') {
+            throw '版本标签须为 v年.月.日.构建号，例如 v2026.12.05.4。'
           }
           git check-ref-format "refs/tags/$env:RELEASE_TAG"
           if ($LASTEXITCODE -ne 0) {
@@ -70,11 +70,17 @@ jobs:
           Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
           gh release download hunt-calibration-1080x2400 --repo $env:GITHUB_REPOSITORY --pattern hunt-calibration-1080x2400-r3.zip --dir $env:RUNNER_TEMP
 
-      - name: 构建含塔塔鱼攻略的便携 ZIP 和自解压 EXE
+      - name: 构建离线 ZIP、热更新 EXE 和分包
+        env:
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          GITCODE_REPO: ${{ vars.GITCODE_REPO }}
         run: |
+          if (-not $env:GITCODE_REPO) { throw '请先配置公开的 GITCODE_REPO（owner/repo）。' }
           python tools/build_portable.py --runtime "$env:RUNNER_TEMP/python.zip" --calibration "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip" --output "$env:RUNNER_TEMP/$env:ZIP_NAME"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tools/build_sfx.py --zip "$env:RUNNER_TEMP/$env:ZIP_NAME" --version $env:RELEASE_TAG --output "$env:RUNNER_TEMP/tt_toolbox.exe"
+          python tools/build_update.py --zip "$env:RUNNER_TEMP/$env:ZIP_NAME" --version $env:RELEASE_TAG --output "$env:RUNNER_TEMP/updates"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/build_sfx.py --output "$env:RUNNER_TEMP/tt_toolbox.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m zipfile -c "$env:RUNNER_TEMP/$env:EXE_ZIP_NAME" "$env:RUNNER_TEMP/tt_toolbox.exe"
 
@@ -86,6 +92,7 @@ jobs:
           path: |
             ${{ runner.temp }}/${{ env.EXE_ZIP_NAME }}
             ${{ runner.temp }}/${{ env.ZIP_NAME }}
+            ${{ runner.temp }}/updates/
           if-no-files-found: error
           compression-level: 0
 
@@ -96,6 +103,7 @@ jobs:
       exe_hash: ${{ steps.scan.outputs.exe_hash }}
       exe_zip_hash: ${{ steps.scan.outputs.exe_zip_hash }}
       zip_hash: ${{ steps.scan.outputs.zip_hash }}
+      update_hash: ${{ steps.chunks.outputs.update_hash }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -121,9 +129,17 @@ jobs:
         with:
           python-version: '3.13'
           architecture: x64
-      - name: 验证首次解压、离线塔塔鱼攻略和重复启动
+      - name: 验证离线版启动、攻略与校准
         run: |
-          python tools/verify_portable.py --zip "$env:RUNNER_TEMP/reviewed/$env:ZIP_NAME" --exe "$env:RUNNER_TEMP/reviewed/tt_toolbox.exe" --version $env:RELEASE_TAG
+          python tools/verify_portable.py --zip "$env:RUNNER_TEMP/reviewed/$env:ZIP_NAME"
+
+      - name: 校验分包与离线 ZIP 一致并验证热更新
+        id: chunks
+        run: |
+          $updates = "$env:RUNNER_TEMP/reviewed/updates"
+          python tools/verify_update.py --directory $updates --zip "$env:RUNNER_TEMP/reviewed/$env:ZIP_NAME" --exercise
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "update_hash=$((Get-FileHash -LiteralPath "$updates/manifest.json").Hash)" >> $env:GITHUB_OUTPUT
 
   publish:
     needs: [build, verify]
@@ -135,6 +151,7 @@ jobs:
       EXE_HASH: ${{ needs.verify.outputs.exe_hash }}
       EXE_ZIP_HASH: ${{ needs.verify.outputs.exe_zip_hash }}
       ZIP_HASH: ${{ needs.verify.outputs.zip_hash }}
+      UPDATE_HASH: ${{ needs.verify.outputs.update_hash }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -146,7 +163,25 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.artifact_id }}
           path: ${{ runner.temp }}/reviewed
 
-      - name: 发布正式 Release 并附上两个 ZIP
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          architecture: x64
+
+      - name: 签名已审核更新清单
+        env:
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          UPDATE_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
+        run: |
+          $updates = "$env:RUNNER_TEMP/reviewed/updates"
+          if ((Get-FileHash -LiteralPath "$updates/manifest.json").Hash -cne $env:UPDATE_HASH) {
+            throw '下载的更新清单与已审核产物不符。'
+          }
+          python tools/verify_update.py --directory $updates
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tools/sign_update.ps1 -Directory $updates
+
+      - name: 发布 GitHub Release 和签名分包
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -164,9 +199,34 @@ jobs:
               $announcement.TrimEnd()
               ""
             }
-            "Windows x64。两个版本均内置 Python、ADB、1080×2400 围猎 r3 校准和塔塔鱼攻略和主线识别图标。", "",
-            "- 启动版：解压 $env:EXE_ZIP_NAME，双击 tt_toolbox.exe。",
-            "- 目录版：完整解压 $env:ZIP_NAME，双击 start-toolbox.bat。", "",
+            "Windows x64。", "",
+            "- 启动版：解压 $env:EXE_ZIP_NAME，双击 tt_toolbox.exe。首次联网安装，后续可在界面检查更新。",
+            "- 离线目录版：完整解压 $env:ZIP_NAME，双击 start-toolbox.bat。已包含运行库、围猎 r3 校准和主线资源。", "",
             "SHA-256", "", "- $env:EXE_ZIP_NAME — $env:EXE_ZIP_HASH", "- 包内 tt_toolbox.exe — $env:EXE_HASH",
             "- $env:ZIP_NAME — $env:ZIP_HASH") | Set-Content -LiteralPath $notes -Encoding utf8
-          gh release create $env:RELEASE_TAG "$directory/$env:EXE_ZIP_NAME" "$directory/$env:ZIP_NAME" --repo $env:GITHUB_REPOSITORY --target $env:RELEASE_SHA --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
+          $files = @("$directory/$env:EXE_ZIP_NAME", "$directory/$env:ZIP_NAME", "$directory/updates/tt-update.json")
+          $files += @(Get-ChildItem -LiteralPath "$directory/updates" -Filter '*.part' -File | ForEach-Object FullName)
+          gh release create $env:RELEASE_TAG @files --repo $env:GITHUB_REPOSITORY --target $env:RELEASE_SHA --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
+
+  mirror-gitcode:
+    needs: publish
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: 同步已发布产物并验证 GitCode 匿名下载
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITCODE_REPO: ${{ vars.GITCODE_REPO }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          $directory = "$env:RUNNER_TEMP/gitcode"
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --dir $directory --clobber --pattern 'tt-*.part' --pattern 'tt-update.json' --pattern $env:EXE_ZIP_NAME
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/publish_gitcode.py --directory $directory --version $env:RELEASE_TAG

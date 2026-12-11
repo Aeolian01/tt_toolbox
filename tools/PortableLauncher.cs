@@ -1,105 +1,203 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
+using System.Net;
 using System.Reflection;
-using System.Security.Cryptography;
+using System.Threading;
 using System.Windows.Forms;
 
 internal static class PortableLauncher
 {
-    private const string Stamp = ".portable-sha256";
-
-    private static bool Ready(string root, string digest)
-    {
-        return File.Exists(Path.Combine(root, Stamp))
-            && File.ReadAllText(Path.Combine(root, Stamp)) == digest
-            && File.Exists(Path.Combine(root, "runtime", "pythonw.exe"))
-            && File.Exists(Path.Combine(root, "vendor", "adb", "adb.exe"))
-            && File.Exists(Path.Combine(root, "toolbox_app.py"));
-    }
-
-    private static void Install(string root, string digest)
-    {
-        if (Ready(root, digest)) return;
-
-        string parent = Path.GetDirectoryName(root);
-        Directory.CreateDirectory(parent);
-        string stage = Path.Combine(parent, ".install-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(stage);
-        try
-        {
-            string zip = Path.Combine(stage, "payload.zip");
-            using (Stream source = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
-            using (FileStream file = File.Create(zip))
-            using (SHA256 sha = SHA256.Create())
-            {
-                source.CopyTo(file);
-                file.Position = 0;
-                if (BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "") != digest)
-                    throw new InvalidDataException("内置 ZIP 校验失败，请重新下载 EXE。");
-            }
-            ZipFile.ExtractToDirectory(zip, stage);
-            string unpacked = Path.Combine(stage, "tt_toolbox");
-            File.WriteAllText(Path.Combine(unpacked, Stamp), digest);
-            if (!Ready(unpacked, digest))
-                throw new InvalidDataException("便携包缺少启动文件。");
-            try
-            {
-                Directory.Move(unpacked, root);
-            }
-            catch (IOException)
-            {
-                // A second launch can finish installing the same payload first.
-                if (!Ready(root, digest))
-                {
-                    if (Directory.Exists(root))
-                        throw new IOException("版本目录与此 EXE 不匹配。请关闭工具箱，将下列目录改名后重试：" + Environment.NewLine + root);
-                    throw;
-                }
-            }
-        }
-        finally
-        {
-            Directory.Delete(stage, true);
-        }
-    }
+    private const string Title = "塔塔冒险队工具箱";
 
     [STAThread]
     private static int Main(string[] args)
     {
-        bool extractOnly = args.Length == 1 && args[0] == "--extract-only";
+        string local = Environment.GetEnvironmentVariable("LOCALAPPDATA")
+            ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         try
         {
-            string version, digest;
-            using (var metadata = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("release")))
+            Application.EnableVisualStyles();
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            var feed = new UpdateFeed();
+            var store = new UpdateStore(local, feed);
+            if (args.Length == 2 && args[0] == "--check" && (args[1] == "manual" || args[1] == "automatic"))
+                Check(feed, store, args[1] == "manual");
+            else if (args.Length == 3 && args[0] == "--resource")
             {
-                version = metadata.ReadLine();
-                digest = metadata.ReadLine();
+                using (store.Lock()) store.InstallResource(args[1], args[2]);
             }
-            string local = Environment.GetEnvironmentVariable("LOCALAPPDATA")
-                ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string root = Path.GetFullPath(Path.Combine(local, "TataToolbox", "app", version));
-            Install(root, digest);
-            if (!extractOnly)
+            else if (args.Length == 1 && args[0] == "--stage-fixture" && feed.IsFixture)
             {
-                var start = new ProcessStartInfo(Path.Combine(root, "runtime", "pythonw.exe"), "-B toolbox_app.py");
-                start.WorkingDirectory = root;
-                start.UseShellExecute = false;
-                start.EnvironmentVariables["TCL_LIBRARY"] = Path.Combine(root, "runtime", "tcl", "tcl8.6");
-                start.EnvironmentVariables["TK_LIBRARY"] = Path.Combine(root, "runtime", "tcl", "tk8.6");
-                using (Process app = Process.Start(start)) { }
+                using (store.Lock())
+                {
+                    var update = feed.Latest(null);
+                    store.Stage(update, delegate { });
+                    store.SetState("pending", update.Manifest.version);
+                }
             }
+            else if (args.Length == 0)
+                Launch(feed, store);
+            else
+                return 2;
             return 0;
         }
         catch (Exception error)
         {
-            if (extractOnly)
-                Console.Error.WriteLine(error.Message);
-            else
-                MessageBox.Show(error.Message, "塔塔冒险队工具箱", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            string logs = Path.Combine(local, "TataToolbox", "logs");
+            try
+            {
+                Directory.CreateDirectory(logs);
+                File.AppendAllText(Path.Combine(logs, "update.log"), DateTime.Now + " " + error.Message + Environment.NewLine);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            if (args.Length == 0 || (args.Length == 2 && args[1] == "manual"))
+                MessageBox.Show(error.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
+        }
+    }
+
+    private static bool AppIsRunning()
+    {
+        Mutex mutex;
+        if (!Mutex.TryOpenExisting(@"Local\tt-fish-android-studio", out mutex)) return false;
+        mutex.Dispose();
+        return true;
+    }
+
+    private static void Launch(UpdateFeed feed, UpdateStore store)
+    {
+        // Avoid competing with the installed toolbox or an old portable copy.
+        using (store.Lock())
+        {
+            if (!feed.IsFixture && AppIsRunning()) return;
+            string current = store.ReadState("current");
+            string pending = store.ReadState("pending");
+            if (pending == null && current == null)
+            {
+                WithProgress("首次安装", progress =>
+                {
+                    progress("正在连接更新源…");
+                    var update = feed.Latest(null);
+                    store.Stage(update, progress);
+                    pending = update.Manifest.version;
+                    store.SetState("pending", pending);
+                });
+            }
+            if (pending != null && (current == null || UpdateFeed.AsVersion(pending) > UpdateFeed.AsVersion(current)))
+            {
+                try
+                {
+                    store.ReadInstalled(pending);
+                    StartApp(store.ReleasePath(pending), pending);
+                }
+                catch (Exception error)
+                {
+                    store.SetState("rejected", pending);
+                    store.SetState("pending", null);
+                    if (current == null) throw;
+                    store.ReadInstalled(current);
+                    StartApp(store.ReleasePath(current), current);
+                    if (!feed.IsFixture)
+                        MessageBox.Show("新版启动失败，已打开上一版本。\r\n" + error.Message,
+                            Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                store.SetState("current", pending);
+                store.SetState("pending", null);
+                return;
+            }
+            store.ReadInstalled(current);
+            StartApp(store.ReleasePath(current), current);
+        }
+    }
+
+    private static void Check(UpdateFeed feed, UpdateStore store, bool manual)
+    {
+        string current = store.ReadState("current");
+        if (current == null) return;
+        var installed = UpdateFeed.AsVersion(current);
+        var update = feed.Latest(installed);
+        string version = update.Manifest.version;
+        string pending = store.ReadState("pending");
+        if (pending != null && UpdateFeed.AsVersion(pending) >= UpdateFeed.AsVersion(version))
+        {
+            if (manual) MessageBox.Show("已准备好 " + pending + "，下次启动时更新。", Title);
+            return;
+        }
+        if (UpdateFeed.AsVersion(version) <= installed || version == store.ReadState("rejected"))
+        {
+            if (manual)
+                MessageBox.Show(UpdateFeed.AsVersion(version) <= installed ? "当前已是最新版本。"
+                    : "该新版曾启动失败，现继续使用当前版本。", Title);
+            return;
+        }
+        if (MessageBox.Show("发现新版 " + version + "。现在下载并在下次启动时切换？",
+            Title, MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+        WithProgress("下载更新", progress =>
+        {
+            using (store.Lock())
+            {
+                string alreadyPending = store.ReadState("pending");
+                if (alreadyPending != null && UpdateFeed.AsVersion(alreadyPending) >= UpdateFeed.AsVersion(version))
+                    return;
+                store.Stage(update, progress);
+                store.SetState("pending", version);
+            }
+        });
+        MessageBox.Show("已下载 " + version + "，下次启动时更新。", Title);
+    }
+
+    private static void StartApp(string directory, string version)
+    {
+        string ready = Path.Combine(directory, ".launch-" + Guid.NewGuid().ToString("N"));
+        var start = new ProcessStartInfo(Path.Combine(directory, "runtime", "pythonw.exe"), "-B toolbox_app.py");
+        start.WorkingDirectory = directory;
+        start.UseShellExecute = false;
+        start.EnvironmentVariables["TCL_LIBRARY"] = Path.Combine(directory, "runtime", "tcl", "tcl8.6");
+        start.EnvironmentVariables["TK_LIBRARY"] = Path.Combine(directory, "runtime", "tcl", "tk8.6");
+        start.EnvironmentVariables["TATA_TOOLBOX_LAUNCHER"] = Assembly.GetExecutingAssembly().Location;
+        start.EnvironmentVariables["TATA_TOOLBOX_VERSION"] = version;
+        start.EnvironmentVariables["TATA_TOOLBOX_READY"] = ready;
+        try
+        {
+            using (var app = Process.Start(start))
+            {
+                var timer = Stopwatch.StartNew();
+                while (!File.Exists(ready))
+                {
+                    if (app.HasExited) throw new IOException("新版未能打开工具箱窗口。");
+                    if (timer.ElapsedMilliseconds > 30000)
+                    {
+                        app.Kill();
+                        app.WaitForExit();
+                        throw new IOException("等待工具箱启动超时。");
+                    }
+                    Thread.Sleep(100);
+                }
+            }
+        }
+        finally { File.Delete(ready); }
+    }
+
+    private static void WithProgress(string title, Action<Action<string>> work)
+    {
+        using (var form = new Form { Text = title, Width = 420, Height = 110, ControlBox = false,
+            StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog })
+        using (var label = new Label { Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleCenter })
+        using (var worker = new BackgroundWorker { WorkerReportsProgress = true })
+        {
+            Exception failure = null;
+            form.Controls.Add(label);
+            worker.DoWork += delegate { work(message => worker.ReportProgress(0, message)); };
+            worker.ProgressChanged += (sender, args) => label.Text = (string)args.UserState;
+            worker.RunWorkerCompleted += (sender, args) => { failure = args.Error; form.Close(); };
+            form.Shown += delegate { worker.RunWorkerAsync(); };
+            form.ShowDialog();
+            if (failure != null) throw new IOException(failure.Message, failure);
         }
     }
 }

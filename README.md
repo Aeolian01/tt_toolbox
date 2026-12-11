@@ -8,12 +8,12 @@
 
 ### 启动工具箱
 
-Windows 10/11 x64 用户可任选一种便携包。两种包都内置 Python 和 ADB。
+Windows 10/11 x64 用户可任选一种便携包。
 
 | 下载文件 | 启动方法 |
 | --- | --- |
-| `tt_toolbox-exe-<版本号>.zip` | 完整解压后双击 `tt_toolbox.exe`。首次启动会校验内置 ZIP，并解压到 `%LOCALAPPDATA%\TataToolbox\app\<版本号>\`。 |
-| `tt_toolbox-<版本号>.zip` | 完整解压，打开其中的 `tt_toolbox` 文件夹，双击 `start-toolbox.bat`。 |
+| `tt_toolbox-exe-<版本号>.zip` | 解压后双击 `tt_toolbox.exe`。首次联网安装主程序和公共运行库，之后可在工具箱内检查更新。首次使用主线或围猎时下载对应资源。 |
+| `tt_toolbox-<版本号>.zip` | 完整离线包，已包含 Python、ADB 和功能资源。完整解压后进入 `tt_toolbox` 文件夹，双击 `start-toolbox.bat`。 |
 
 较早的 Release 使用 `tt_toolbox-exe.zip` 和 `tt_toolbox.zip`，启动方法相同。
 
@@ -114,7 +114,9 @@ py -3.13 -m venv .venv
 
 ## 升级与本机数据
 
-升级前先关闭旧窗口。EXE 启动版使用各版本自己的程序目录。目录版请将新版完整解压到新文件夹。Git 用户可在干净的 `main` 分支执行 `git pull --ff-only`，重新安装 `requirements.txt` 中的依赖，再启动工具箱。
+新版 EXE 会在工具箱打开后检查更新，也可以点「检查更新」。确认下载后，关闭工具箱再双击同一个 EXE，新版本即会生效。运行库按内容复用。更新优先从 GitCode 下载，失败时尝试 GitHub Release。旧版自解压 EXE 用户需要下载并换用一次新版启动器。
+
+目录版请将新版完整解压到新文件夹。Git 用户可在干净的 `main` 分支执行 `git pull --ff-only`，重新安装 `requirements.txt` 中的依赖，再启动工具箱。
 
 设置、截图和围猎账本位于 `%LOCALAPPDATA%\TataToolbox\`。首次运行时会尝试导入相邻旧助手的设置和围猎数据。钓鱼、遗迹和总攻的本轮计数保留到工具箱退出。围猎账本写入磁盘，重开后请连接原模拟器，核对累计和待确认扣费，再按 F8。
 
@@ -137,7 +139,7 @@ py -3.13 -m venv .venv
 
 ## 测试与许可
 
-在便携版目录可直接运行测试。源码环境将命令中的 `.\runtime\python.exe` 换为 `.\.venv\Scripts\python.exe`。
+在离线便携版目录可直接运行测试。源码环境将命令中的 `.\runtime\python.exe` 换为 `.\.venv\Scripts\python.exe`。
 
 ```powershell
 .\runtime\python.exe -B -m unittest discover -s tests -v
@@ -146,25 +148,33 @@ py -3.13 -m venv .venv
 <details>
 <summary>维护者：构建 Windows 便携包</summary>
 
-在 GitHub 打开 **Actions → Windows 便携版发布 → Run workflow**，填写未使用的版本标签。工作流先检查版本号。构建、验证和发布标签均使用触发工作流时的同一提交。工作流用该标签命名两个 ZIP，在独立的 Windows 运行器上更新 Defender 病毒库，扫描两个 ZIP 和包内 EXE，再测试两个版本的首次启动和重复启动。全部通过后，发布任务取回同一份构建附件，核对三项 SHA-256，并将两个 ZIP 和校验值发布到该版本的正式 Release。扫描或测试失败时，工作流停止发布。
+首次发布前，在 GitHub 仓库的 Actions 配置中设置变量 `GITCODE_REPO`（带初始提交的公开仓库，格式为 `owner/repo`）和 `UPDATE_PUBLIC_KEY`（RSA XML 公钥）。相应 RSA XML 私钥保存为 Secret `UPDATE_PRIVATE_KEY`，GitCode 发行版写入令牌保存为 Secret `GITCODE_TOKEN`。后续发布沿用同一签名密钥，已分发的 EXE 使用内置公钥校验更新。
+
+在 GitHub 打开 **Actions → Windows 便携版发布 → Run workflow**，填写未使用的 `v年.月.日.构建号` 标签。构建产物通过 Defender 扫描、离线启动测试和分包复核后，工作流签名更新清单并发布至 GitHub。随后将轻量 EXE 和相同的签名分包同步到 GitCode，校验匿名下载结果后标记为最新发行版。
 
 更新公告是可选的。需要公告时，将 Markdown 文件和本版改动一起提交并推送到待发布分支。文件名必须与运行工作流时填写的完整标签一致，例如标签 `v2026.12.07.2` 对应 `release-notes/v2026.12.07.2.md`。Release 会先显示公告，再显示下载说明和 SHA-256。对应文件缺失、为空或只有空白时，照常发布，页面只显示下载说明和校验值。[查看公告示例](release-notes/v2026.12.07.1.md)
 
 需要在本地复核时，下载该次运行的 `windows-portable-<运行尝试次数>` 附件并解压。在已更新 Defender 病毒库的隔离 Windows 环境中执行以下命令，将 ZIP 文件名换成附件里的实际名称。此前未带版本号的 ZIP 可省略两个文件名参数。已有检出需要单独查明原因并记录复核结论。
 
 ```powershell
-./tools/scan_portable.ps1 -Directory <候选文件目录> -OfflineOnly -ExeZipName tt_toolbox-exe-v1.0.zip -ZipName tt_toolbox-v1.0.zip
+./tools/scan_portable.ps1 -Directory <候选文件目录> -OfflineOnly -ExeZipName tt_toolbox-exe-v2026.12.11.1.zip -ZipName tt_toolbox-v2026.12.11.1.zip
 ```
 
 在 Windows x64 上用 Python 3.13 构建。将官方 `python-3.13.17-amd64.zip` 和围猎 r3 校准 ZIP 放在项目目录的上一级，执行下列命令。脚本校验这两个文件，从 Git 的当前提交读取项目文件和依赖版本。可加 `--wheels 目录` 使用本地 wheel 离线构建。[Python 运行包](https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip) · [围猎 r3](https://github.com/Aeolian01/tt_toolbox/releases/download/hunt-calibration-1080x2400/hunt-calibration-1080x2400-r3.zip)
 
 ```powershell
 py -3.13 tools/build_portable.py --runtime ../python-3.13.17-amd64.zip --calibration ../hunt-calibration-1080x2400-r3.zip --output ../tt_toolbox.zip
-py -3.13 tools/build_sfx.py --zip ../tt_toolbox.zip --version v1.0 --output ../tt_toolbox.exe
+py -3.13 tools/build_update.py --zip ../tt_toolbox.zip --version v2026.12.11.1 --output ../updates
+py -3.13 tools/build_sfx.py --output ../tt_toolbox.exe
 py -3.13 -m zipfile -c ../tt_toolbox-exe.zip ../tt_toolbox.exe
 ```
 
-完成安全复核后，可用 `py -3.13 tools/verify_portable.py --zip ../tt_toolbox.zip --exe ../tt_toolbox.exe --version v1.0` 运行启动与功能测试。
+构建启动器时，`UPDATE_PUBLIC_KEY` 和 `GITCODE_REPO` 从当前环境读取。使用下列命令验收离线版与更新链路。热更新验收使用本机 HTTP 镜像和临时签名密钥。
+
+```powershell
+py -3.13 tools/verify_portable.py --zip ../tt_toolbox.zip
+py -3.13 tools/verify_update.py --directory ../updates --zip ../tt_toolbox.zip --exercise
+```
 
 </details>
 

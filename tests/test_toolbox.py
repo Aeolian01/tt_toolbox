@@ -415,6 +415,10 @@ class ConnectionTests(unittest.TestCase):
                            connection_results=SimpleQueue())
                 app.observe.get.return_value = False
                 app.closing = False
+                app.update_launcher = None
+                app.resource_failed = set()
+                app.ensure_resources.side_effect = lambda mode: App.ensure_resources(app, mode)
+                app.select_mode.side_effect = lambda: App.select_mode(app)
                 app.coordinator = Coordinator(Path("data"), FakeMode)
                 monitor = app.monitor = ConnectionMonitor(sys.executable, "", app.connection_results)
                 app.start.side_effect = lambda: App.start(app)

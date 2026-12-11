@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Exercise both release assets under a disposable Windows user-data path."""
+"""Exercise the offline portable ZIP under a disposable Windows user-data path."""
 import argparse
 import hashlib
 import json
@@ -96,9 +96,9 @@ def check_gui_launch(root, data, env, command):
     history = snapshot.parent / "mainline-portrait-history.json"
     hashes = None
     if history.exists():
-        if (root / "extras" / history.name).read_bytes() != history.read_bytes():
-            raise ValueError("The cache upgrade history differs from the release snapshot")
         hashes = json.loads(history.read_bytes())
+        if json.loads((root / "extras" / history.name).read_bytes()) != hashes:
+            raise ValueError("The cache upgrade history differs from the release snapshot")
         for directory in (snapshot, root / "extras/mainline-cache", cache):
             if {p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()} != hashes.keys():
                 raise ValueError(f"Unexpected or missing mainline cache files in {directory}")
@@ -134,51 +134,14 @@ def verify_zip(archive):
         root = stage / "tt_toolbox"
         user = stage / "user"
         env = dict(os.environ, LOCALAPPDATA=str(user))
+        subprocess.run([root / "runtime/python.exe", "-B", "-m", "unittest", "discover", "-s", "tests"],
+                       cwd=root, env=env, check=True)
         check_gui_launch(root, user / "TataToolbox", env, ["cmd.exe", "/d", "/c", "start-toolbox.bat"])
         print("Verified ZIP startup, installed r3 for both multipliers and preserved the custom profile.")
 
 
-def verify(exe, archive, version):
-    exe = exe.resolve()
-    with archive.open("rb") as payload:
-        digest = hashlib.file_digest(payload, "sha256").hexdigest().upper()
-    with TemporaryDirectory(prefix="Tata 验证 ") as folder:
-        data = Path(folder) / "TataToolbox"
-        env = dict(os.environ, LOCALAPPDATA=folder)
-        ledger = data / "hunt/session.json"
-        ledger.parent.mkdir(parents=True)
-        ledger.write_bytes(b'{"spent":1234}')
-        root = data / "app" / version
-        stamp = root / ".portable-sha256"
-        command = [exe, "--extract-only"]
-        with subprocess.Popen(command, env=env) as first:
-            subprocess.run(command, env=env, check=True)
-            if first.wait(timeout=120):
-                raise RuntimeError("Concurrent installation failed")
-        if stamp.read_text() != digest:
-            raise ValueError("The EXE payload does not match the release ZIP")
-        os.utime(stamp, (1_700_000_000, 1_700_000_000))
-        original_mtime = stamp.stat().st_mtime_ns
-        subprocess.run(command, env=env, check=True)
-        if stamp.stat().st_mtime_ns != original_mtime or ledger.read_bytes() != b'{"spent":1234}':
-            raise RuntimeError("The cached installation or user data was replaced")
-        subprocess.run([root / "runtime/python.exe", "-B", "-m", "unittest", "discover", "-s", "tests"],
-                       cwd=root, env=env, check=True)
-
-        check_gui_launch(root, data, env, [exe])
-        if ledger.read_bytes() != b'{"spent":1234}':
-            raise RuntimeError("Installing the calibration replaced the ledger")
-        print("Verified EXE payload, concurrent extraction, cache reuse, r3 installation and user data.")
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--exe", type=Path)
     parser.add_argument("--zip", type=Path, required=True)
-    parser.add_argument("--version")
     args = parser.parse_args()
-    if bool(args.exe) != bool(args.version):
-        parser.error("--exe and --version must be supplied together")
     verify_zip(args.zip)
-    if args.exe:
-        verify(args.exe, args.zip, args.version)

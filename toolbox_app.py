@@ -6,6 +6,7 @@ from datetime import datetime
 import os
 from pathlib import Path
 import queue
+import subprocess
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 import webbrowser
@@ -16,8 +17,9 @@ from toolbox.android import saved_adb_path
 from toolbox.backup_dialog import t2_icon
 from toolbox.connections import ConnectionMonitor
 from toolbox.desktop_lock import SingleInstance
-from toolbox.local import (DATA, DEFAULTS, MAINLINE_CLEAR_DIRECTORY, install_mainline_cache, load_settings,
-                           parse_exit_seconds, parse_mvp_uids, setting_values, write_json, write_png)
+from toolbox.local import (BUNDLED_HUNT, DATA, DEFAULTS, MAINLINE_CLEAR_DIRECTORY, install_bundled_hunt,
+                           install_mainline_cache, load_settings, parse_exit_seconds, parse_mvp_uids,
+                           setting_values, write_json, write_png)
 from toolbox.modes import Coordinator, MODES
 from toolbox.mvp import SETTLEMENT_TEXT
 from toolbox.wave import SCHEDULE_TEXT
@@ -44,20 +46,27 @@ class App:
         self.connection_results = queue.SimpleQueue()
         self.monitor = None
         self.closing = False
+        self.update_launcher = os.environ.get("TATA_TOOLBOX_LAUNCHER")
+        self.update_version = os.environ.get("TATA_TOOLBOX_VERSION")
+        self.update_process = None
+        self.resource_processes = {}
+        self.resource_failed = set()
+        self.resources_ready = set()
         self.backup_dialog = None
         self.frame = self.photo = None
         self.key_state = key_state or ctypes.windll.user32.GetAsyncKeyState
         self.keys = {code: bool(self.key_state(code) & 0x8000) for code in (0x77, 0x78)}
         try:
-            self.settings, notices = load_settings(data)
+            self.settings, notices = load_settings(data, bundled_hunt=None if self.update_launcher else BUNDLED_HUNT)
             self.settings_ready = True
         except (OSError, ValueError) as exc:
             self.settings, notices = deepcopy(DEFAULTS), [f"读取本机设置失败 · {exc}"]
             self.settings_ready = False
-        try:
-            install_mainline_cache(data / "mainline-cache")
-        except OSError as exc:
-            notices.append(f"主线识别图标或旧攻略清理失败 · {exc}")
+        if not self.update_launcher:
+            try:
+                install_mainline_cache(data / "mainline-cache")
+            except OSError as exc:
+                notices.append(f"主线识别图标或旧攻略清理失败 · {exc}")
         device = self.settings["device"]
         self.adb = tk.StringVar(value=saved_adb_path(device["adb"]))
         self.serial = tk.StringVar(value=device["serial"])
@@ -70,7 +79,7 @@ class App:
         self.import_note = "\n".join(notices)
         self.note = tk.StringVar(value=self.import_note)
 
-        root.title(TITLE)
+        root.title(f"{TITLE} {self.update_version}" if self.update_version else TITLE)
         root.protocol("WM_DELETE_WINDOW", self.close)
         style = ttk.Style(root)
         style.theme_use("clam")
@@ -87,6 +96,8 @@ class App:
             row=0, column=0, sticky="w", pady=(0, 9))
         files = ttk.Frame(page)
         files.grid(row=0, column=1, sticky="e", pady=(0, 9))
+        if self.update_launcher:
+            ttk.Button(files, text="检查更新", command=self.check_update).pack(side="left", padx=(0, 5))
         ttk.Button(files, text="保存画面", command=self.save_frame).pack(side="left")
         ttk.Button(files, text="打开截图目录", command=lambda: self.open_directory("captures")).pack(
             side="left", padx=5)
@@ -139,6 +150,8 @@ class App:
             ttk.Label(panel, textvariable=var, style=label_style, wraplength=435,
                       justify="left").pack(fill="x", anchor="w", pady=(9, 0))
         self.connect()
+        if self.update_launcher:
+            root.after(1500, self.check_update, "automatic")
         root.update_idletasks()
         root.minsize(max(790, root.winfo_reqwidth()), 730)
         root.after(45, self.poll)
@@ -372,11 +385,82 @@ class App:
         if self.closing:
             return
         self.monitor.reopen_gate.set(False)
-        self.coordinator.select(self.mode, self.device, self.observe.get())
         self.note.set(self.import_note)
+        self.resource_failed.discard(self.mode)
+        self.select_mode()
+
+    def check_update(self, trigger="manual"):
+        if self.closing or not self.update_launcher:
+            return
+        if self.update_process is not None and self.update_process.poll() is None:
+            if trigger == "manual":
+                self.note.set("正在检查或下载更新。")
+            return
+        try:
+            self.update_process = subprocess.Popen([self.update_launcher, "--check", trigger])
+        except OSError as exc:
+            if trigger == "manual":
+                self.note.set(f"未能打开更新器 · {exc}")
+
+    def select_mode(self):
+        mode = self.mode
+        ready = self.ensure_resources(mode)
+        device = self.device if ready else None
+        self.coordinator.select(mode, device, self.observe.get())
+        return ready
+
+    def ensure_resources(self, mode):
+        if not self.update_launcher or mode not in {"mainline", "hunt"} or mode in self.resources_ready:
+            return True
+        if mode == "hunt" and (self.data / "hunt/profile.json").is_file():
+            return True
+        if mode in self.resource_failed:
+            return False
+        if mode not in self.resource_processes:
+            try:
+                process = subprocess.Popen([self.update_launcher, "--resource", self.update_version, mode])
+            except OSError as exc:
+                self.resource_failed.add(mode)
+                self.note.set(f"未能启动资源下载 · {exc}")
+                return False
+            self.resource_processes[mode] = process
+            self.root.after(100, self.finish_resources, mode)
+        self.note.set("正在准备主线攻略与识别图标…" if mode == "mainline" else "正在准备围猎校准…")
+        return False
+
+    def finish_resources(self, mode):
+        if self.closing:
+            return
+        result = self.resource_processes[mode].poll()
+        if result is None:
+            self.root.after(100, self.finish_resources, mode)
+            return
+        del self.resource_processes[mode]
+        try:
+            if result:
+                raise OSError("资源下载失败，请检查网络后重试。")
+            if mode == "mainline":
+                install_mainline_cache(self.data / "mainline-cache")
+                notice = "主线资源已就绪。"
+            else:
+                notice = install_bundled_hunt(self.data, BUNDLED_HUNT)
+                if not (self.data / "hunt/profile.json").is_file():
+                    raise OSError(notice)
+            self.resources_ready.add(mode)
+        except OSError as exc:
+            self.resource_failed.add(mode)
+            if mode == self.mode:
+                self.note.set(str(exc))
+            return
+        if mode == self.mode:
+            self.select_mode()
+            self.note.set(notice)
 
     def start(self):
         if self.closing or (self.mode == "mainline" and self.backup_dialog is not None):
+            return
+        self.resource_failed.discard(self.mode)
+        if not self.ensure_resources(self.mode):
             return
         if not self.device or self.device.gate.disconnected:
             self.note.set("等待模拟器上线，连接后请重新按 F8。")
@@ -435,14 +519,14 @@ class App:
             self.adb.set(adb)
             self.serial.set(device.serial)
             self.connection.set(f"{device.name} · {device.serial}")
-            self.coordinator.select(self.mode, device, self.observe.get())
-            hint = "取消「仅观察」后按 F8 开始任务。" if self.observe.get() else "按 F8 开始或继续任务。"
-            if self.coordinator.resume_from:
-                self.monitor.reopen_gate.set(True)
-                hint = "安卓系统进程已重启，正在恢复原任务。按 F9 可取消。"
-            else:
-                hint = "当前仅预览。" + hint
-            self.note.set("\n".join(filter(None, (self.import_note, hint))))
+            if self.select_mode():
+                hint = "取消「仅观察」后按 F8 开始任务。" if self.observe.get() else "按 F8 开始或继续任务。"
+                if self.coordinator.resume_from:
+                    self.monitor.reopen_gate.set(True)
+                    hint = "安卓系统进程已重启，正在恢复原任务。按 F9 可取消。"
+                else:
+                    hint = "当前仅预览。" + hint
+                self.note.set("\n".join(filter(None, (self.import_note, hint))))
             self.settings["device"] = {"adb": saved_adb_path(device.adb), "serial": device.serial}
             if self.settings_ready:
                 try:
@@ -549,6 +633,8 @@ def main():
             root.destroy()
             return
         App(root)
+        if ready := os.environ.get("TATA_TOOLBOX_READY"):
+            root.after_idle(lambda: Path(ready).touch())
         root.mainloop()
 
 
