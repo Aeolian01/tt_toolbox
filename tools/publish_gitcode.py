@@ -87,7 +87,9 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
                 payload["sha"] = current["sha"]
             api("POST" if current is None else "PUT", path, payload=payload, root=repository)
         url = f"https://raw.gitcode.com/{repo}/raw/main/{asset.name}"
-        for attempt in range(16):
+        # GitCode serves the raw manifest with a five-minute cache lifetime.
+        deadline = time.monotonic() + 330
+        while True:
             request = Request(url, headers={"User-Agent": "TataToolbox-Windows", "Cache-Control": "no-cache"})
             try:
                 with urlopen(request, timeout=20) as response:
@@ -95,8 +97,10 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
                         return
             except URLError:
                 pass
-            if attempt < 15:
-                time.sleep(4)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(10, remaining))
         raise RuntimeError("GitCode 静态更新清单未通过匿名下载校验。")
 
     parts = sorted(directory.glob("tt-*.part"))
