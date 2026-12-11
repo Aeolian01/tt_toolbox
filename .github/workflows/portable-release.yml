@@ -116,7 +116,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             if ($env:TEST_CANDIDATE -ne 'true') { exit $LASTEXITCODE }
             $asset = 'tt-f19abe6f7996961cfa9f19a059035c67cc69eb45ab2a0fe4cb7a17b077ebbda6-001.part'
-            $uri = "https://gitcode.com/$env:TEST_REPO/releases/download/v2026.12.11.2/$asset"
+            $uri = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v2026.12.11.1/$asset"
             Invoke-WebRequest $uri -UserAgent TataToolbox-Windows -TimeoutSec 35 -MaximumRetryCount 3 -RetryIntervalSec 3 -OutFile "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip"
             exit 0
           }
@@ -301,11 +301,7 @@ jobs:
           if (-not $env:OFFICIAL_REPO -or $env:GITCODE_REPO -ieq $env:OFFICIAL_REPO) {
             throw '测试仓库必须与正式仓库分开。'
           }
-          $compat = "$env:RUNNER_TEMP/compat"
-          python tools/runtime_bundle.py legacy --repo $env:TEST_REPO --directory $compat
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $updates = "$env:RUNNER_TEMP/reviewed/updates"
-          Copy-Item -LiteralPath "$compat/tt-update.json" -Destination "$updates/tt-update.json"
           python tools/publish_gitcode.py --directory $updates --version $env:RELEASE_TAG --test-candidate
 
       - name: 保存已测试候选产物

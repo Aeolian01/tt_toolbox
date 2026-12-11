@@ -110,18 +110,18 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
             raise ValueError("缺少发布所需的更新分片。")
         if runtime:
             assets = [*parts, directory / "tt-runtime.json"]
-        elif updates_only or test_candidate:
+        elif test_candidate:
+            signed = index.read_bytes()
+            build = build_id(signed)
+            if not build:
+                raise ValueError("测试发布缺少构建标识。")
+            attachment = directory / f"tt-test-{build[0]}.{build[1]}.json"
+            attachment.write_bytes(signed)
+            assets = [*parts, attachment]
+        elif updates_only:
             assets = [*parts, manifest]
             if index.is_file():
-                if test_candidate:
-                    build = build_id(index.read_bytes())
-                    if not build:
-                        raise ValueError("测试发布缺少构建标识。")
-                    attachment = directory / f"tt-test-{build[0]}.{build[1]}.json"
-                    attachment.write_bytes(index.read_bytes())
-                    assets.append(attachment)
-                else:
-                    assets.append(index)
+                assets.append(index)
         else:
             assets = [*parts, launcher, manifest]
     if any(not asset.is_file() for asset in assets):
