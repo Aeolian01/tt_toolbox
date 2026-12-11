@@ -14,11 +14,13 @@ from fisher.vision import read_image
 from toolbox.mainline import Runtime
 from toolbox.mainline_catalog import (BACKUP_CORE, BACKUP_POOL, CORE_CELLS, DEFAULT_BACKUP_CORE, FRONT_ROW, REAR_ROW,
                                       YELLOW_CELLS, YELLOW_GROUP_BY_CELL, backup_catalog, backup_limit)
-from toolbox.mainline_formation import Portraits
-from toolbox.mainline_guides import family_by_sprite, source_board, source_label, tatafish_chapter, tatafish_guide
+from toolbox.mainline_formation import FormationError, Portraits
+from toolbox.mainline_guides import (CLASH_OF_CRITTERS, clashofcritters_guides, family_by_sprite, source_board,
+                                     source_label, tatafish_chapter, tatafish_guide)
 from toolbox.mainline_lanes import (BACKUP_TEMPLATE, BEATS, best_backup,
                                     enemy_lanes, family_roles, net_advantage)
 from toolbox.mainline_vision import Scene
+from tools.import_clashofcritters import import_lineups
 
 
 ASSETS = Path(__file__).with_name("assets")
@@ -76,6 +78,44 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(guide.key[14], "sparkit")
         self.assertEqual(guide.matching_sprites["lickflicker"], "poakie")
         self.assertEqual(guide.matching_sprites["flarevix"], "sparkit")
+
+    def test_clashofcritters_54_10_preserves_published_slots_and_exact_stage_link(self):
+        self.assertIsNone(tatafish_guide(54, 10))
+        guide = clashofcritters_guides(54, 10)[0]
+        self.assertEqual(guide.stages, (10,))
+        self.assertEqual(guide.key, (
+            None, None, None, None, None,
+            "zappur", "voltkit", "pyropup", "manteeny", None,
+            "zapuni", "cheerling", "funglet", "ashlarva", "voltfawn",
+            "taptail", "frostnip", "droppit", "dewgrub", "blueflick",
+            None, None, None, None, "buddi",
+        ))
+        ranged = next(guide for guide in clashofcritters_guides(54, 2) if guide.stages == (1, 2, 3, 4))
+        self.assertEqual(ranged.url, f"{CLASH_OF_CRITTERS}/stages/54/2/")
+        self.assertTrue(guide.cached)
+        self.assertIn("Clash of Critters", source_label(guide.url))
+
+    def test_clashofcritters_import_filters_invalid_boards_and_preserves_priority(self):
+        families = list(dict.fromkeys(family_by_sprite().values()))[:15]
+
+        def image(offset, **flags):
+            board = [[family, 1, 1, "l"] for family in families]
+            return {"n": 15, "placeable": True, "needsHuman": False,
+                    "cells": [0] * offset + board + [0] * (10 - offset), **flags}
+
+        unknown = image(5)
+        unknown["cells"][5] = ["unsupported", 1, 1, "l"]
+        duplicate = image(5)
+        duplicate["cells"][5] = duplicate["cells"][6]
+        payload = {"posts": [
+            {"chapter": 54, "start": 5, "end": 9, "images": [image(0), image(1, humanReviewed=True)]},
+            {"chapter": 54, "start": 7, "end": 7, "images": [image(2), image(3), image(2), unknown,
+                                                               duplicate, image(4, needsHuman=True),
+                                                               image(5, placeable=False), image(6, n=13)]},
+        ]}
+        records = import_lineups(payload, set(families))[54]
+        self.assertEqual([(start, end, board.index(families[0])) for start, end, board in records],
+                         [(5, 9, 1), (7, 7, 2), (7, 7, 3), (5, 9, 0)])
 
     def test_portrait_cache_is_read_after_restart_without_network(self):
         frame = np.random.default_rng(13).integers(0, 256, (96, 96, 4), dtype=np.uint8)
@@ -320,41 +360,137 @@ class GuideRoutingTests(unittest.TestCase):
         guide.assert_not_called()
         self.assertEqual(self.worker.send.call_count, 3)
 
+    def defeat(self, scene):
+        self.observe(Scene("battle", scene.stage))
+        self.observe(Scene("defeat", point=(173, 857)))
+        self.observe(scene)
+
+    def prepare_editor(self, editor, scene):
+        editor.scan.side_effect = lambda sprites: set(sprites.values())
+        editor.apply.return_value = lambda *_: True
+        editor.io.read.return_value = self.frame, scene
+
     @patch("toolbox.mainline.Editor")
     def test_failed_stage_without_a_guide_pauses_before_editing(self, edit):
-        scene = replace(self.scene, stage=(38, 8))
+        scene = replace(self.scene, stage=(85, 80))
         self.observe(Scene("battle", scene.stage))
         self.assertTrue(self.worker.enabled.is_set())
         self.assertEqual(self.worker.session.stage, scene.stage)
         self.observe(Scene("defeat", point=(173, 857)))
         self.observe(scene)
         self.assertFalse(self.worker.enabled.is_set())
-        self.assertIn("本关没有塔塔鱼攻略", self.worker.status.message)
+        self.assertIn("本关没有可用的攻略阵容", self.worker.status.message)
         edit.assert_not_called()
         self.assertEqual(self.worker.send.call_args.args[1], (173, 857))
         self.worker.send.assert_called_once()
 
     @patch("toolbox.mainline.Editor")
-    def test_defeat_does_not_repeat_the_same_verified_guide_formation(self, edit):
+    def test_defeat_skips_the_verified_original_board_and_uses_the_other_source(self, edit):
         guide = tatafish_guide(*self.scene.stage)
+        new = next(candidate for candidate in clashofcritters_guides(*self.scene.stage) if candidate.key != guide.key)
         self.worker.verified_board = guide.key, Mock(return_value=True)
+        self.prepare_editor(edit.return_value, self.scene)
         self.observe(self.scene)
-        self.observe(Scene("battle", self.scene.stage))
-        self.observe(Scene("defeat", point=(173, 857)))
-        self.observe(self.scene)
+        self.defeat(self.scene)
 
-        edit.assert_not_called()
+        self.assertEqual(self.worker.session.original_board, guide.key)
+        edit.return_value.apply.assert_called_once_with(new, new.matching_sprites)
+        self.assertEqual(self.worker.status.guide_url, new.url)
+        self.assertEqual(self.worker.send.call_count, 3)
+
+    @patch("toolbox.mainline.Editor")
+    def test_overlapping_guides_use_tatafish_first_and_skip_the_same_board_in_the_other_source(self, edit):
+        tatafish = tatafish_guide(*self.scene.stage)
+        new = next(guide for guide in clashofcritters_guides(*self.scene.stage) if guide.key != tatafish.key)
+        duplicate = replace(tatafish, source_url=new.url)
+        self.enterContext(patch("toolbox.mainline.clashofcritters_guides", return_value=(duplicate, new)))
+        self.prepare_editor(edit.return_value, self.scene)
+        self.defeat(self.scene)
+        self.assertEqual(self.worker.status.guide_url, tatafish.url)
+        self.assertEqual(self.worker.status.attempts, 1)
+        self.defeat(self.scene)
+
+        self.assertEqual([call.args[0] for call in edit.return_value.apply.call_args_list], [tatafish, new])
+        self.assertEqual(self.worker.status.guide_url, new.url)
+        self.assertEqual(self.worker.status.attempts, 2)
+
+    @patch("toolbox.mainline.Editor")
+    def test_chapter_31_tries_all_distinct_new_site_boards_then_pauses(self, edit):
+        scene = replace(self.scene, stage=(31, 50), boss=True)
+        guides = clashofcritters_guides(*scene.stage)
+        self.assertGreater(len(guides), 2)
+        self.assertEqual(len({guide.key for guide in guides}), len(guides))
+        self.prepare_editor(edit.return_value, scene)
+        for _ in guides:
+            self.defeat(scene)
+            self.assertTrue(self.worker.enabled.is_set())
+        self.defeat(scene)
+
         self.assertFalse(self.worker.enabled.is_set())
-        self.assertIn("本关已尝试塔塔鱼", self.worker.status.message)
+        self.assertIn("攻略阵容已试完", self.worker.status.message)
+        self.assertEqual(self.worker.status.attempts, len(guides))
+        self.assertEqual([call.args[0] for call in edit.return_value.apply.call_args_list], list(guides))
+
+    @patch("toolbox.mainline.BoardInput.read")
+    @patch("toolbox.mainline.Editor")
+    def test_new_site_skips_missing_tatari_and_starts_only_a_complete_board(self, edit, read):
+        scene = replace(self.scene, stage=(54, 10), boss=True)
+        first, second = clashofcritters_guides(*scene.stage)
+        read.return_value = self.frame, scene
+        editor = edit.return_value
+        self.prepare_editor(editor, scene)
+        missing = next(iter(first.matching_sprites.values()))
+        editor.cached_missing = set()
+        editor.scan.side_effect = (set(first.matching_sprites.values()) - {missing},
+                                   set(second.matching_sprites.values()))
+        self.defeat(scene)
+
+        editor.apply.assert_called_once_with(second, second.matching_sprites)
+        self.assertEqual(self.worker.session.tried[scene.stage], {second.key})
         self.assertEqual(self.worker.send.call_count, 2)
 
     @patch("toolbox.mainline.Editor")
-    def test_native_auto_follows_different_guides_and_only_changes_formation_after_defeat(self, edit):
+    def test_cancelling_a_roster_scan_does_not_try_the_next_guide(self, edit):
+        def cancel(_):
+            self.worker.pause()
+            return set()
+
+        edit.return_value.scan.side_effect = cancel
+        self.defeat(self.scene)
+        edit.return_value.scan.assert_called_once()
+        edit.return_value.apply.assert_not_called()
+        self.assertFalse(self.worker.session.tried)
+        self.worker.send.assert_called_once()
+
+    @patch("toolbox.mainline.Editor")
+    def test_formation_verification_failure_does_not_fall_through(self, edit):
         editor = edit.return_value
-        editor.scan.side_effect = lambda sprites: set(sprites.values())
-        editor.apply.return_value = lambda *_: True
+        self.prepare_editor(editor, self.scene)
+        editor.apply.side_effect = FormationError("阵容复核未通过")
+        with self.assertRaisesRegex(FormationError, "阵容复核未通过"):
+            self.defeat(self.scene)
+        editor.apply.assert_called_once()
+        self.worker.send.assert_called_once()
+        self.assertFalse(self.worker.session.tried)
+
+    @patch("toolbox.mainline.Editor")
+    def test_rechecking_after_a_missing_unit_stops_if_stage_changed(self, edit):
+        self.worker.capture = Mock(return_value=(self.frame, replace(self.scene, stage=(42, 9))))
+        edit.return_value.scan.return_value = set()
+        edit.return_value.cached_missing = set()
+        with self.assertRaisesRegex(FormationError, "未确认原关卡"):
+            self.defeat(self.scene)
+        edit.return_value.scan.assert_called_once()
+        edit.return_value.apply.assert_not_called()
+        self.worker.send.assert_called_once()
+
+    @patch("toolbox.mainline.tatafish_guide", wraps=tatafish_guide)
+    @patch("toolbox.mainline.Editor")
+    def test_native_auto_follows_different_guides_and_only_changes_formation_after_defeat(self, edit, find_guide):
+        editor = edit.return_value
         boss = replace(self.scene, stage=(42, 10), boss=True)
-        editor.io.read.return_value = self.frame, boss
+        self.prepare_editor(editor, boss)
+        find_new = self.enterContext(patch("toolbox.mainline.clashofcritters_guides", wraps=clashofcritters_guides))
         guide = tatafish_guide(*boss.stage)
         self.assertNotEqual(guide.key, tatafish_guide(*self.scene.stage).key)
         defeat = Scene("defeat", point=(173, 857))
@@ -366,21 +502,17 @@ class GuideRoutingTests(unittest.TestCase):
         self.assertTrue(self.worker.enabled.is_set())
         self.assertEqual(self.worker.session.stage, boss.stage)
         self.assertEqual(self.worker.status.guide_url, "")
+        find_guide.assert_not_called()
+        find_new.assert_not_called()
         edit.assert_not_called()
         self.worker.send.assert_called_once()
 
         self.observe(defeat)
         self.assertEqual(self.worker.session.failed, boss.stage)
         self.observe(boss)
+        find_guide.assert_called_once_with(*boss.stage)
+        find_new.assert_called_once_with(*boss.stage)
         editor.apply.assert_called_once_with(guide, guide.matching_sprites)
         self.assertEqual(self.worker.status.guide_url, guide.url)
         self.assertEqual(self.worker.session.tried, {boss.stage: {guide.key}})
         self.assertEqual(self.worker.send.call_count, 3)
-
-        self.observe(Scene("battle", boss.stage))
-        self.observe(defeat)
-        self.observe(boss)
-        self.assertFalse(self.worker.enabled.is_set())
-        self.assertIn("本关已尝试塔塔鱼", self.worker.status.message)
-        editor.apply.assert_called_once()
-        self.assertEqual(self.worker.send.call_count, 4)

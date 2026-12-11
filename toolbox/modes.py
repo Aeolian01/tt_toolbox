@@ -254,7 +254,7 @@ class ModeRuntime:
                 chapter, stage = status.stage
                 phase = f"{chapter}-{stage} · {phase}"
             source = source_label(status.guide_url)
-            counts = "本关阵容已使用" if source and status.attempts else ""
+            counts = f"本关已试 {status.attempts} 套攻略阵容" if status.attempts else ""
             return Status(phase, status.message, counts, status.frame,
                           runtime.enabled.is_set(), source, status.guide_url, status.unrecognized)
         if self.mode == "wave":

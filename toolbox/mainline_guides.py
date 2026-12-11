@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Read bundled Tatafish formations and map portrait forms to their families."""
+"""Read bundled stage formations and map portrait forms to their families."""
 from dataclasses import dataclass
 from functools import cache
 from http.client import HTTPException
@@ -12,14 +12,18 @@ from urllib.request import Request, urlopen
 from .mainline_catalog import backup_name
 
 
+ROOT = Path(__file__).resolve().parents[1]
 TATAFISH = "https://www.bilibili.com"
 TATAFISH_START_CHAPTER = 39
+CLASH_OF_CRITTERS = "https://clashofcritters.cc"
+CLASH_OF_CRITTERS_SNAPSHOT = ROOT / "assets/mainline/clashofcritters/lineups.json"
 LINEUP_SIZES = (14, 15)
+SOURCE_NAMES = {TATAFISH: "塔塔鱼（国服）", CLASH_OF_CRITTERS: "Clash of Critters"}
 
 
 @cache
 def family_by_sprite():
-    path = Path(__file__).resolve().parents[1] / "assets" / "mainline" / "tatari-families.json"
+    path = ROOT / "assets/mainline/tatari-families.json"
     families = json.loads(path.read_text(encoding="utf-8"))["families"]
     return {sprite: family for family, variants in families.items() for sprite in variants}
 
@@ -36,11 +40,20 @@ def sprite_tiers():
 
 
 def guide_source(url):
-    return TATAFISH if url.startswith(TATAFISH + "/video/") else ""
+    if url.startswith(TATAFISH + "/video/"):
+        return TATAFISH
+    if url.startswith(CLASH_OF_CRITTERS + "/stages/"):
+        return CLASH_OF_CRITTERS
+    return ""
+
+
+def source_name(url):
+    return SOURCE_NAMES.get(guide_source(url), "")
 
 
 def source_label(url):
-    return "攻略来源 · 塔塔鱼（国服）" if guide_source(url) else ""
+    name = source_name(url)
+    return f"攻略来源 · {name}" if name else ""
 
 
 @dataclass(frozen=True)
@@ -116,11 +129,18 @@ def source_board(cells):
                  for cell in cells)
 
 
+def family_board(cells):
+    board = source_board(cells)
+    if board is None:
+        return None
+    return tuple(Unit(unit.family, backup_name(unit.family), "") if unit else None for unit in board)
+
+
 @cache
 def tatafish_chapter(chapter):
     if chapter < TATAFISH_START_CHAPTER:
         return ()
-    path = Path(__file__).resolve().parents[1] / "assets" / "mainline" / "tatafish" / f"{chapter}.json"
+    path = ROOT / "assets/mainline/tatafish" / f"{chapter}.json"
     try:
         records = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -136,13 +156,42 @@ def tatafish_chapter(chapter):
                 or any(type(stage) is not int or not 1 <= stage <= 999 for stage in stages)
                 or not isinstance(cells, list) or not isinstance(url, str) or guide_source(url) != TATAFISH):
             continue
-        board = source_board(cells)
+        board = family_board(cells)
         if board is not None:
-            units = tuple(Unit(unit.family, backup_name(unit.family), "") if unit else None for unit in board)
-            guides.append(Guide(chapter, tuple(stages), f"stage-{chapter}-{min(stages)}", "", units,
+            guides.append(Guide(chapter, tuple(stages), f"stage-{chapter}-{min(stages)}", "", board,
                                 source_url=url, cached=True))
     return tuple(guides)
 
 
 def tatafish_guide(chapter, stage):
     return next((guide for guide in tatafish_chapter(chapter) if stage in guide.stages), None)
+
+
+@cache
+def clashofcritters_snapshot():
+    try:
+        chapters = json.loads(CLASH_OF_CRITTERS_SNAPSHOT.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return chapters if isinstance(chapters, dict) else {}
+
+
+def clashofcritters_guides(chapter, stage):
+    records = clashofcritters_snapshot().get(str(chapter))
+    if not isinstance(records, list):
+        return ()
+    url = f"{CLASH_OF_CRITTERS}/stages/{chapter}/{stage}/"
+    guides = {}
+    for record in records:
+        if not isinstance(record, list) or len(record) != 3:
+            continue
+        start, end, cells = record
+        if (type(start) is not int or type(end) is not int or not 1 <= start <= stage <= end <= 80
+                or not isinstance(cells, list)):
+            continue
+        board = family_board(cells)
+        if board is not None:
+            guide = Guide(chapter, tuple(range(start, end + 1)), f"stage-{chapter}-{stage}", "", board,
+                          source_url=url, cached=True)
+            guides.setdefault(guide.key, guide)
+    return tuple(guides.values())

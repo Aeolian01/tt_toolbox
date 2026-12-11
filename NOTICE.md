@@ -18,7 +18,7 @@ AOSP 的 ADB 主程序采用 Apache-2.0，第三方组件按各自的许可分�
 
 ## 主线攻略和图标
 
-主线阵容数据来自塔塔鱼的国服主线攻略。塔塔识别图标来自 Critter Formations 及其参考配阵工具。[塔塔鱼主线合集](https://space.bilibili.com/3707003878771563/channel/collectiondetail?sid=9067038) · [Critter Formations](https://critterformations.com/) · [配阵工具](https://jeremycanlas.github.io/clash-of-critters-horde-planner/)
+主线阵容数据来自塔塔鱼的国服主线攻略和 Clash of Critters 的公开玩家布阵。塔塔识别图标来自 Critter Formations 及其参考配阵工具。 [塔塔鱼主线合集](https://space.bilibili.com/3707003878771563/channel/collectiondetail?sid=9067038) · [Clash of Critters 主线攻略](https://clashofcritters.cc/stages/) · [Critter Formations](https://critterformations.com/) · [配阵工具](https://jeremycanlas.github.io/clash-of-critters-horde-planner/)
 
 ## 便携版 Python 和依赖
 

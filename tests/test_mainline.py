@@ -477,6 +477,7 @@ class ReplayTests(unittest.TestCase):
         families = {unit.family for unit in guide.units}
         lost = {guide.units[-1].family}
         self.enterContext(patch("toolbox.mainline.tatafish_guide", return_value=guide))
+        self.enterContext(patch("toolbox.mainline.clashofcritters_guides", return_value=()))
         self.worker.portraits.load = Mock()
         editor = edit.return_value
         editor.scan.side_effect = (families, families - lost)
@@ -495,6 +496,7 @@ class ReplayTests(unittest.TestCase):
     @patch("toolbox.mainline.tatafish_guide")
     def test_no_verified_lineup_skips_placement_and_lists_missing_units(self, fetch, editor):
         fetch.return_value = lineup()
+        self.enterContext(patch("toolbox.mainline.clashofcritters_guides", return_value=()))
         self.session.stage = self.session.failed = PREP.stage
         self.worker.portraits.load = Mock()
         edit = editor.return_value

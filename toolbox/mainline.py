@@ -15,7 +15,7 @@ from .game import GameRecovery, WAIT_FOR_GAME
 from .mainline_clears import ClearScreenshots, read_player_level
 from .mainline_formation import (RECOGNITION_ATTEMPTS, Editor, FormationError, Portraits, RosterCache, RosterChanged,
                                  UnrecognizedUnits)
-from .mainline_guides import LINEUP_SIZES, Unit, guide_source, tatafish_guide
+from .mainline_guides import LINEUP_SIZES, Unit, clashofcritters_guides, guide_source, tatafish_guide
 from .mainline_catalog import BACKUP_POOL, DEFAULT_BACKUP_CORE, backup_template
 from .mainline_lanes import enemy_lanes
 from .mainline_vision import Detector, Scene, SIZE
@@ -84,7 +84,8 @@ class Session:
                 self.shortened_boards.setdefault(self.stage, set()).add(deployed)
 
     def played_boards(self):
-        played = self.attempt_keys().union(self.shortened_boards.get(self.stage, ()), self.backups.get(self.stage, ()))
+        played = set(self.tried.get(self.stage, ()))
+        played.update(self.shortened_boards.get(self.stage, ()), self.backups.get(self.stage, ()))
         if self.original_board is not None:
             played.add(self.original_board)
         return played
@@ -481,24 +482,57 @@ class Runtime:
 
     def fight_with_guide(self, epoch, frame, scene):
         self.set_stage(scene.stage)
-        guide = tatafish_guide(*scene.stage)
-        if guide is None:
-            self.halt(epoch, frame, scene, "本关没有塔塔鱼攻略。当前内置第 39 至 53 章，已暂停。")
+        tatafish = tatafish_guide(*scene.stage)
+        guides = ((tatafish,) if tatafish else ()) + clashofcritters_guides(*scene.stage)
+        if not guides:
+            self.halt(epoch, frame, scene, "本关没有可用的攻略阵容，已暂停。")
             return
-        self.session.select_source(guide.url, cached=guide.cached)
-        if guide.key == self.session.original_board or guide.key in self.session.tried.get(scene.stage, ()):
-            self.halt(epoch, frame, scene, "本关已尝试塔塔鱼阵容，请核对战斗结果。")
+
+        seen = self.session.played_boards()
+        io = BoardInput(self, epoch, scene.stage)
+        if self.session.failed == scene.stage and not seen and self.verified_board is not None:
+            # Native chaining can start a stage without passing through start_fight().
+            key, verify = self.verified_board
+            if any(guide.key == key for guide in guides):
+                frame, scene = io.read()
+                if scene.count == sum(family is not None for family in key) and verify(frame, io.native_frame):
+                    self.session.original_board = key
+                    seen.add(key)
+
+        missing = False
+        for guide in guides:
+            if not self.live(epoch):
+                return
+            if guide.key in seen:
+                continue
+            seen.add(guide.key)
+            if missing:
+                frame, scene = io.read()
+            self.session.select_source(guide.url, cached=guide.cached)
+            self.publish(frame, scene, f"正在核对本关攻略阵容，共 {len(guide.units)} 只。")
+            editor = Editor(io, self.portraits, self.roster)
+            try:
+                try:
+                    self.arrange_guide(epoch, editor, frame, scene, guide)
+                except RosterChanged:
+                    frame, scene = editor.io.read()
+                    self.roster.reset()
+                    editor.verify_all = True
+                    self.publish(frame, scene, "正在用当前待上阵列表复核缓存结果。")
+                    self.arrange_guide(epoch, editor, frame, scene, guide)
+            except RosterChanged:
+                raise
+            except UnrecognizedUnits as exc:
+                self.session.note_missing(guide, exc.families)
+                missing = True
+                continue
             return
-        self.publish(frame, scene, f"正在核对塔塔鱼本关阵容，共 {len(guide.units)} 只。")
-        editor = Editor(BoardInput(self, epoch, scene.stage), self.portraits, self.roster)
-        try:
-            self.arrange_guide(epoch, editor, frame, scene, guide)
-        except RosterChanged:
-            fresh, current = editor.io.read()
-            self.roster.reset()
-            editor.verify_all = True
-            self.publish(fresh, current, "正在用当前待上阵列表复核缓存结果。")
-            self.arrange_guide(epoch, editor, fresh, current, guide)
+
+        if missing:
+            names = "、".join(item.unit.name for item in self.session.unrecognized.values())
+            self.halt(epoch, self.status.frame, scene, f"本关没有可用的未试攻略阵容。缺少或未确认 · {names}")
+        else:
+            self.halt(epoch, frame, scene, "本关攻略阵容已试完，已暂停。")
 
     def arrange_guide(self, epoch, editor, frame, scene, guide):
         count = len(guide.units)
@@ -507,7 +541,7 @@ class Runtime:
             fresh, current = editor.io.read()
             if current.count == count and verify(fresh, editor.io.native_frame):
                 self.session.recognized(unit.family for unit in guide.units)
-                self.publish(fresh, current, "当前站位与塔塔鱼攻略一致，沿用已上阵的塔塔。")
+                self.publish(fresh, current, "当前站位与攻略一致，沿用已上阵的塔塔。")
                 self.start_fight(epoch, fresh, current, verify=verify, attempt=(guide, guide.key),
                                  expected_count=count)
                 return
@@ -516,7 +550,7 @@ class Runtime:
         try:
             self.portraits.load(sprites, cached_only=True)
         except (OSError, ValueError, cv2.error):
-            self.halt(epoch, frame, scene, "无法读取塔塔鱼阵容的识别图标，请检查主线图标。")
+            self.halt(epoch, frame, scene, "无法读取攻略阵容的识别图标，请检查主线图标。")
             return
         present = editor.scan(sprites)
         if not self.live(epoch):
@@ -526,18 +560,11 @@ class Runtime:
         if absent:
             if editor.cached_missing and not editor.verify_all:
                 raise RosterChanged(editor.cached_missing)
-            self.session.note_missing(guide, absent)
-            names = "、".join(unit.name for unit in guide.units if unit.family in absent)
-            self.halt(epoch, self.status.frame, scene, f"塔塔鱼阵容缺少或未确认 · {names}")
-            return
+            raise UnrecognizedUnits(absent)
         message = ("已复用待上阵塔塔缓存，正在逐格布阵。" if editor.reused_roster
-                   else "塔塔鱼阵容已核齐，正在逐格布阵。")
+                   else "攻略阵容已核齐，正在逐格布阵。")
         self.publish(self.status.frame, scene, message)
-        try:
-            verify = editor.apply(guide, sprites)
-        except UnrecognizedUnits as exc:
-            self.session.note_missing(guide, exc.families)
-            raise
+        verify = editor.apply(guide, sprites)
         fresh, current = editor.io.read()
         self.verified_board = guide.key, verify
         self.start_fight(epoch, fresh, current, verify=verify, attempt=(guide, guide.key), expected_count=count)

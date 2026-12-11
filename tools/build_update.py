@@ -21,7 +21,8 @@ def component_for(path):
         return "runtime"
     if path.is_relative_to("extras/hunt"):
         return "hunt"
-    if root == "extras" or path.is_relative_to("assets/mainline/tatafish"):
+    if root == "extras" or path.parts[:3] in {("assets", "mainline", "tatafish"),
+                                              ("assets", "mainline", "clashofcritters")}:
         return "mainline"
     if root in {"assets", "fisher", "hunt", "rally", "toolbox", "toolbox_app.py",
                 "release-notes", "LICENSE", "NOTICE.md", "README.md", "HUNT-CALIBRATION.md"}:
