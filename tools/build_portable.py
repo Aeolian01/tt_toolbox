@@ -18,11 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "tt_toolbox/"
 PYTHON_SHA256 = "b26ca4b4ee51e157836049934d2b8eabd55939be296f3130254251b6df96ec2f"
 R3_SHA256 = "37d38c56fbe2b5246925340ae1311c5e4dda73e7f17da6e29ad551d18f464ea3"
+R3_UPDATE_SHA256 = "f19abe6f7996961cfa9f19a059035c67cc69eb45ab2a0fe4cb7a17b077ebbda6"
 
 
-def check_digest(path, expected):
+def check_digest(path, *expected):
     with path.open("rb") as source:
-        if hashlib.file_digest(source, "sha256").hexdigest() != expected:
+        if hashlib.file_digest(source, "sha256").hexdigest() not in expected:
             raise ValueError(f"Unexpected SHA-256 for {path.name}")
 
 
@@ -48,7 +49,7 @@ def include_package(relative):
 def add_calibration(bundle, calibration):
     with ZipFile(calibration) as source:
         for member in source.infolist():
-            name = member.filename
+            name = member.filename.removeprefix("extras/")
             if name != "hunt/profile.json" and not re.fullmatch(r"hunt/templates/[\w-]+\.png", name):
                 raise ValueError(f"Unexpected r3 calibration file: {name}")
             bundle.writestr(PREFIX + "extras/" + name, source.read(member))
@@ -107,7 +108,7 @@ def build(args):
     if not args.without_runtime:
         check_digest(args.runtime, PYTHON_SHA256)
     if not args.runtime_only:
-        check_digest(args.calibration, R3_SHA256)
+        check_digest(args.calibration, R3_SHA256, R3_UPDATE_SHA256)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent) as folder:
         stage = Path(folder)

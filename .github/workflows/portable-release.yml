@@ -113,6 +113,13 @@ jobs:
             Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
           }
           gh release download hunt-calibration-1080x2400 --repo $env:GITHUB_REPOSITORY --pattern hunt-calibration-1080x2400-r3.zip --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) {
+            if ($env:TEST_CANDIDATE -ne 'true') { exit $LASTEXITCODE }
+            $asset = 'tt-f19abe6f7996961cfa9f19a059035c67cc69eb45ab2a0fe4cb7a17b077ebbda6-001.part'
+            $uri = "https://gitcode.com/$env:TEST_REPO/releases/download/v2026.12.11.2/$asset"
+            Invoke-WebRequest $uri -UserAgent TataToolbox-Windows -TimeoutSec 35 -MaximumRetryCount 3 -RetryIntervalSec 3 -OutFile "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip"
+            exit 0
+          }
 
       - name: 构建离线校验包和分片
         env:
