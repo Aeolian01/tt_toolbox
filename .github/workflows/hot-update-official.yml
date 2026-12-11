@@ -88,7 +88,7 @@ jobs:
           ref: ${{ steps.candidate.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: 取回本次工作流的镜像脚本
+      - name: 取回本次工作流的发布脚本
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
@@ -115,17 +115,19 @@ jobs:
           GITCODE_REPO: ${{ vars.GITCODE_REPO }}
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
         run: |
+          $releaseTarget = @('--target', $env:CANDIDATE_SHA)
           if (git tag --list $env:RELEASE_TAG) {
             $tagCommit = git rev-parse --verify "refs/tags/$env:RELEASE_TAG^{commit}"
             if ($LASTEXITCODE -ne 0 -or $tagCommit -cne $env:CANDIDATE_SHA) {
               throw '已有 Git 标签与候选构建提交不同。'
             }
+            $releaseTarget = @('--verify-tag')
           }
           if (-not $env:GITCODE_REPO -or $env:GITCODE_REPO -ieq $env:TEST_REPO) { throw '正式仓库必须与测试仓库分开。' }
           $directory = "$env:RUNNER_TEMP/signed"
           ./tools/verify_signed_update.ps1 -Directory $directory -Version $env:RELEASE_TAG -FileName 'tt-update-v2.json'
-          ./tools/ensure_official_runtime.ps1 -Manifest "$directory/manifest.json" -TestRepo $env:TEST_REPO
-          ./tools/publish_bootstrap.ps1
+          ./release-tools/tools/ensure_official_runtime.ps1 -Manifest "$directory/manifest.json" -TestRepo $env:TEST_REPO -RuntimeBundle 'tools/runtime_bundle.py'
+          ./release-tools/tools/publish_bootstrap.ps1 -BuildScript 'tools/build_sfx.py'
           $files = @("$directory/tt-update-v2.json") + @(Get-ChildItem -LiteralPath $directory -Filter '*.part' -File | ForEach-Object FullName)
           if ($env:LEGACY_MANIFEST -eq 'true') {
             $compat = "$env:RUNNER_TEMP/compat"
@@ -145,7 +147,7 @@ jobs:
               "[完整离线包](https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v2026.12.11.1)"
             }
           ) | Set-Content -LiteralPath $notes -Encoding utf8
-          gh release create $env:RELEASE_TAG @files --repo $env:GITHUB_REPOSITORY --target $env:CANDIDATE_SHA --latest --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
+          gh release create $env:RELEASE_TAG @files --repo $env:GITHUB_REPOSITORY @releaseTarget --latest --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "- [GitHub 正式版 $env:RELEASE_TAG]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/tag/$env:RELEASE_TAG)" >> $env:GITHUB_STEP_SUMMARY
 

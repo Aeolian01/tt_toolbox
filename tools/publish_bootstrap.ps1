@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-param([switch]$TestChannel)
+param([switch]$TestChannel, [string]$BuildScript = "$PSScriptRoot/build_sfx.py")
 
 $ErrorActionPreference = 'Stop'
 $directory = Join-Path $env:RUNNER_TEMP 'bootstrap-v2'
@@ -14,7 +14,7 @@ if ($status -ne 200) {
     if ($status -ne 404) { throw "启动器发布前检查失败，HTTP $status。" }
     $flags = @()
     if ($TestChannel) { $flags += '--test-channel' }
-    python "$PSScriptRoot/build_sfx.py" --output $exe @flags
+    python $BuildScript --output $exe @flags
     if ($LASTEXITCODE -ne 0) { throw '生成启动器失败。' }
     Update-MpSignature -UpdateSource MMPC -ErrorAction Stop
     $defender = Get-MpComputerStatus
@@ -25,7 +25,7 @@ if ($status -ne 200) {
     & "$env:ProgramFiles/Windows Defender/MpCmdRun.exe" -Scan -ScanType 3 -File $exe -DisableRemediation
     if ($LASTEXITCODE -ne 0) { throw '启动器未通过 Defender 扫描。' }
     if (-not $TestChannel) {
-        gh release create $tag $exe --repo $env:GITHUB_REPOSITORY --target (git rev-parse HEAD) --latest=false --title '塔塔冒险队工具箱 · 固定启动器' --notes '下载 tt_toolbox.exe 后运行。'
+        gh release create $tag $exe --repo $env:GITHUB_REPOSITORY --latest=false --title '塔塔冒险队工具箱 · 固定启动器' --notes '下载 tt_toolbox.exe 后运行。'
         if ($LASTEXITCODE -ne 0) { throw '发布 GitHub 启动器失败。' }
     }
 }
