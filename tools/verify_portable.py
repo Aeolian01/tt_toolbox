@@ -47,7 +47,9 @@ def check_gui_launch(root, data, env, command):
         "with patch('packaged_app.ConnectionMonitor.start'):\n"
         "    app = App(root, key_state=lambda key: 0)\n"
         "root.update_idletasks()\n"
-        "assert root.title() == TITLE and app.observe.get()\n"
+        "version_file = Path('version.txt')\n"
+        "version = version_file.read_text(encoding='ascii').strip() if version_file.exists() else None\n"
+        "assert root.title() == (f'{TITLE} {version}' if version else TITLE) and app.observe.get()\n"
         # Decode a 32x32 grey H.264 frame using the same path as the emulator preview.
         "codec = CodecContext.create('h264', 'r')\n"
         "sample = b64decode('AAAAAWdkAAqs2UloQAAAAwBAAAAMg8SJZYAAAAABaOvjyyLAAAAAAWWIhAAr//7Y5/MhHNA1VLNWIX8=')\n"

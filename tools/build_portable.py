@@ -120,6 +120,8 @@ def build(args):
                 add_runtime(bundle, args, stage)
             if not args.runtime_only:
                 add_calibration(bundle, args.calibration)
+                if args.version:
+                    bundle.writestr(PREFIX + "version.txt", args.version + "\n")
         archive.replace(args.output)
 
 
@@ -128,6 +130,7 @@ if __name__ == "__main__":
     parser.add_argument("--runtime", type=Path, help="python-3.13.17-amd64.zip")
     parser.add_argument("--calibration", type=Path, help="1080x2400 r3 calibration ZIP")
     parser.add_argument("--output", required=True, type=Path, help="destination for the finished ZIP")
+    parser.add_argument("--version", help="optional version displayed in the offline toolbox")
     parser.add_argument("--wheels", type=Path, help="optional local directory of Windows x64 wheels")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--without-runtime", action="store_true")
@@ -137,4 +140,7 @@ if __name__ == "__main__":
         parser.error("--runtime is required")
     if not args.runtime_only and args.calibration is None:
         parser.error("--calibration is required")
+    if args.version and (args.runtime_only or not re.fullmatch(
+            r"v[0-9]{1,4}(?:\.[0-9]{1,2}){2}(?:\.[0-9]{1,9})?", args.version)):
+        parser.error("--version must be an application version such as v2026.11.2")
     build(args)

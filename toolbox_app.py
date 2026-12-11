@@ -28,6 +28,7 @@ from toolbox.windows import enable_dpi_awareness
 
 
 TITLE = "塔塔冒险队工具箱"
+VERSION_PATTERN = re.compile(r"v[0-9]{1,4}(?:\.[0-9]{1,2}){2}(?:\.[0-9]{1,9})?")
 FIELDS = {
     "fish": (("max_casts", "最多抛竿次数"), ("latency", "点击延迟（毫秒）"),
              ("video_delay", "画面延迟（毫秒）"), ("bait_below", "打窝等级低于（1～99）"),
@@ -49,6 +50,13 @@ class App:
         self.closing = False
         self.update_launcher = os.environ.get("TATA_TOOLBOX_LAUNCHER")
         self.update_version = os.environ.get("TATA_TOOLBOX_VERSION")
+        if not self.update_version:
+            try:
+                version = Path(__file__).with_name("version.txt").read_text(encoding="ascii").strip()
+                if VERSION_PATTERN.fullmatch(version):
+                    self.update_version = version
+            except (OSError, UnicodeError):
+                pass
         self.update_process = None
         self.release_notes_window = None
         self.resource_processes = {}
@@ -411,10 +419,9 @@ class App:
             self.release_notes_window.lift()
             return
         directory = Path(__file__).with_name("release-notes")
-        pattern = re.compile(r"v[0-9]{1,4}(?:\.[0-9]{1,2}){2}\.[0-9]{1,9}")
-        versions = {file.stem: file for file in directory.glob("*.md") if pattern.fullmatch(file.stem)}
+        versions = {file.stem: file for file in directory.glob("*.md") if VERSION_PATTERN.fullmatch(file.stem)}
         current = self.update_version
-        if current and pattern.fullmatch(current):
+        if current and VERSION_PATTERN.fullmatch(current):
             versions.setdefault(current, directory / f"{current}.md")
         ordered = sorted(versions, key=lambda version: tuple(map(int, version[1:].split("."))), reverse=True)
 
@@ -425,7 +432,8 @@ class App:
         frame = ttk.Frame(window, padding=12)
         frame.pack(fill="both", expand=True)
         if current:
-            ttk.Label(frame, text=f"当前热更版本 {current}").pack(anchor="w", pady=(0, 6))
+            label = "当前热更版本" if self.update_launcher else "当前版本"
+            ttk.Label(frame, text=f"{label} {current}").pack(anchor="w", pady=(0, 6))
         selected = tk.StringVar(window, value=current if current in versions else next(iter(ordered), ""))
         picker = ttk.Combobox(frame, textvariable=selected, values=ordered, state="readonly")
         picker.pack(fill="x", pady=(0, 6))
