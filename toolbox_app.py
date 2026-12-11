@@ -6,6 +6,7 @@ from datetime import datetime
 import os
 from pathlib import Path
 import queue
+import re
 import subprocess
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -49,6 +50,7 @@ class App:
         self.update_launcher = os.environ.get("TATA_TOOLBOX_LAUNCHER")
         self.update_version = os.environ.get("TATA_TOOLBOX_VERSION")
         self.update_process = None
+        self.release_notes_window = None
         self.resource_processes = {}
         self.resource_failed = set()
         self.resources_ready = set()
@@ -79,7 +81,8 @@ class App:
         self.import_note = "\n".join(notices)
         self.note = tk.StringVar(value=self.import_note)
 
-        root.title(f"{TITLE} {self.update_version}" if self.update_version else TITLE)
+        title = f"{TITLE}（测试）" if os.environ.get("TATA_TOOLBOX_TEST_CHANNEL") == "1" else TITLE
+        root.title(f"{title} {self.update_version}" if self.update_version else title)
         root.protocol("WM_DELETE_WINDOW", self.close)
         style = ttk.Style(root)
         style.theme_use("clam")
@@ -98,6 +101,7 @@ class App:
         files.grid(row=0, column=1, sticky="e", pady=(0, 9))
         if self.update_launcher:
             ttk.Button(files, text="检查更新", command=self.check_update).pack(side="left", padx=(0, 5))
+        ttk.Button(files, text="更新日志", command=self.show_release_notes).pack(side="left", padx=(0, 5))
         ttk.Button(files, text="保存画面", command=self.save_frame).pack(side="left")
         ttk.Button(files, text="打开截图目录", command=lambda: self.open_directory("captures")).pack(
             side="left", padx=5)
@@ -401,6 +405,53 @@ class App:
         except OSError as exc:
             if trigger == "manual":
                 self.note.set(f"未能打开更新器 · {exc}")
+
+    def show_release_notes(self):
+        if self.release_notes_window is not None and self.release_notes_window.winfo_exists():
+            self.release_notes_window.lift()
+            return
+        directory = Path(__file__).with_name("release-notes")
+        pattern = re.compile(r"v[0-9]{1,4}(?:\.[0-9]{1,2}){2}\.[0-9]{1,9}")
+        versions = {file.stem: file for file in directory.glob("*.md") if pattern.fullmatch(file.stem)}
+        current = self.update_version
+        if current and pattern.fullmatch(current):
+            versions.setdefault(current, directory / f"{current}.md")
+        ordered = sorted(versions, key=lambda version: tuple(map(int, version[1:].split("."))), reverse=True)
+
+        window = self.release_notes_window = tk.Toplevel(self.root)
+        window.title("更新日志")
+        window.geometry("580x430")
+        window.transient(self.root)
+        frame = ttk.Frame(window, padding=12)
+        frame.pack(fill="both", expand=True)
+        if current:
+            ttk.Label(frame, text=f"当前热更版本 {current}").pack(anchor="w", pady=(0, 6))
+        selected = tk.StringVar(window, value=current if current in versions else next(iter(ordered), ""))
+        picker = ttk.Combobox(frame, textvariable=selected, values=ordered, state="readonly")
+        picker.pack(fill="x", pady=(0, 6))
+        body = ttk.Frame(frame)
+        body.pack(fill="both", expand=True)
+        view = tk.Text(body, wrap="word", font=("Microsoft YaHei UI", 10), padx=8, pady=8)
+        scrollbar = ttk.Scrollbar(body, command=view.yview)
+        view.configure(yscrollcommand=scrollbar.set)
+        view.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        def display(_event=None):
+            file = versions.get(selected.get())
+            try:
+                note = file.read_text(encoding="utf-8-sig").strip() if file else ""
+            except (OSError, UnicodeError):
+                note = ""
+            note = re.sub(r"^#{1,6} +", "", note, flags=re.MULTILINE).replace("**", "")
+            view.configure(state="normal")
+            view.delete("1.0", "end")
+            view.insert("1.0", note or "此版本暂无更新日志。")
+            view.configure(state="disabled")
+
+        picker.bind("<<ComboboxSelected>>", display)
+        window.bind("<Escape>", lambda _event: window.destroy())
+        display()
 
     def select_mode(self):
         mode = self.mode

@@ -16,6 +16,7 @@ public sealed class LauncherConfig
     public string github { get; set; }
     public string key { get; set; }
     public string fixture { get; set; }
+    public bool test_channel { get; set; }
 }
 
 public sealed class SignedUpdate
@@ -83,6 +84,7 @@ internal sealed class UpdateFeed
     }
 
     internal bool IsFixture { get { return !String.IsNullOrEmpty(config.fixture); } }
+    internal bool IsTestChannel { get { return config.test_channel; } }
 
     internal static Version AsVersion(string value)
     {
@@ -160,6 +162,11 @@ internal sealed class UpdateFeed
             if (candidate != null && (installed == null || AsVersion(candidate.Manifest.version) > installed))
                 return candidate;
         }
+        if (IsTestChannel)
+        {
+            if (candidate == null) throw new InvalidDataException("无法从 GitCode 测试仓库读取有效更新。");
+            return candidate;
+        }
         try
         {
             string fallback = String.IsNullOrEmpty(config.fixture)
@@ -197,7 +204,7 @@ internal sealed class UpdateFeed
                 }
                 catch (Exception error)
                 {
-                    if (!Recoverable(error)) throw;
+                    if (IsTestChannel || !Recoverable(error)) throw;
                     File.Delete(temporary);
                 }
             }

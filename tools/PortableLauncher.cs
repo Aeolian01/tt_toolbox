@@ -22,6 +22,7 @@ internal static class PortableLauncher
             Application.EnableVisualStyles();
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             var feed = new UpdateFeed();
+            if (feed.IsTestChannel) local = Path.Combine(local, "TataToolboxTest");
             var store = new UpdateStore(local, feed);
             if (args.Length == 2 && args[0] == "--check" && (args[1] == "manual" || args[1] == "automatic"))
                 Check(feed, store, args[1] == "manual");
@@ -92,7 +93,7 @@ internal static class PortableLauncher
                 try
                 {
                     store.ReadInstalled(pending);
-                    StartApp(store.ReleasePath(pending), pending);
+                    StartApp(store.ReleasePath(pending), pending, feed.IsTestChannel);
                 }
                 catch (Exception error)
                 {
@@ -100,7 +101,7 @@ internal static class PortableLauncher
                     store.SetState("pending", null);
                     if (current == null) throw;
                     store.ReadInstalled(current);
-                    StartApp(store.ReleasePath(current), current);
+                    StartApp(store.ReleasePath(current), current, feed.IsTestChannel);
                     if (!feed.IsFixture)
                         MessageBox.Show("新版启动失败，已打开上一版本。\r\n" + error.Message,
                             Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -111,7 +112,7 @@ internal static class PortableLauncher
                 return;
             }
             store.ReadInstalled(current);
-            StartApp(store.ReleasePath(current), current);
+            StartApp(store.ReleasePath(current), current, feed.IsTestChannel);
         }
     }
 
@@ -151,7 +152,7 @@ internal static class PortableLauncher
         MessageBox.Show("已下载 " + version + "，下次启动时更新。", Title);
     }
 
-    private static void StartApp(string directory, string version)
+    private static void StartApp(string directory, string version, bool testChannel)
     {
         string ready = Path.Combine(directory, ".launch-" + Guid.NewGuid().ToString("N"));
         var start = new ProcessStartInfo(Path.Combine(directory, "runtime", "pythonw.exe"), "-B toolbox_app.py");
@@ -161,6 +162,7 @@ internal static class PortableLauncher
         start.EnvironmentVariables["TK_LIBRARY"] = Path.Combine(directory, "runtime", "tcl", "tk8.6");
         start.EnvironmentVariables["TATA_TOOLBOX_LAUNCHER"] = Assembly.GetExecutingAssembly().Location;
         start.EnvironmentVariables["TATA_TOOLBOX_VERSION"] = version;
+        start.EnvironmentVariables["TATA_TOOLBOX_TEST_CHANNEL"] = testChannel ? "1" : "0";
         start.EnvironmentVariables["TATA_TOOLBOX_READY"] = ready;
         try
         {

@@ -18,7 +18,10 @@ from .mainline_catalog import (BACKUP_POOL, DEFAULT_BACKUP_CORE, migrate_backup,
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "TataToolbox"
+LOCAL_APP_DATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
+if os.environ.get("TATA_TOOLBOX_TEST_CHANNEL") == "1":
+    LOCAL_APP_DATA /= "TataToolboxTest"
+DATA = LOCAL_APP_DATA / "TataToolbox"
 BUNDLED_HUNT = ROOT / "extras/hunt" if (ROOT / "runtime/python.exe").is_file() else None
 DEFAULT_HUNT_EXIT_SECONDS = 8
 MAINLINE_CLEAR_DIRECTORY = "mainline-clears"

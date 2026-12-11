@@ -2,6 +2,24 @@ name: Windows 便携版发布
 run-name: 发布便携版 ${{ inputs.tag }}
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      test_candidate:
+        required: true
+        type: boolean
+      test_repo:
+        required: true
+        type: string
+    secrets:
+      GITCODE_TOKEN:
+        required: false
+      GITCODE_TEST_TOKEN:
+        required: true
+      UPDATE_PRIVATE_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -29,6 +47,8 @@ env:
   EXE_ZIP_NAME: tt_toolbox-exe-${{ inputs.tag }}.zip
   ZIP_NAME: tt_toolbox-${{ inputs.tag }}.zip
   RELEASE_PREVIEW: ${{ inputs.preview }}
+  TEST_CANDIDATE: ${{ inputs.test_candidate }}
+  TEST_REPO: ${{ inputs.test_repo }}
 
 concurrency:
   group: portable-release
@@ -46,6 +66,9 @@ jobs:
 
       - name: 检查版本号
         run: |
+          if ($env:TEST_CANDIDATE -eq 'true' -and $env:GITHUB_REF -cne 'refs/heads/main') {
+            throw '候选更新只能从 main 构建。'
+          }
           if ($env:RELEASE_TAG -cnotmatch '\Av[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9}\z') {
             throw '版本标签须为 v年.月.日.构建号，例如 v2026.12.05.4。'
           }
@@ -55,6 +78,18 @@ jobs:
           }
           if (git tag --list $env:RELEASE_TAG) {
             throw "标签 $env:RELEASE_TAG 已存在，请检查版本号。"
+          }
+
+      - name: 核对固定测试启动器和候选版本
+        if: ${{ inputs.test_candidate }}
+        run: |
+          $endpoint = "https://api.gitcode.com/api/v5/repos/$env:TEST_REPO/releases"
+          $bootstrap = Invoke-RestMethod "$endpoint/test-launcher" -TimeoutSec 25
+          if ('tt_toolbox_test.exe' -notin $bootstrap.assets.name) { throw '请先运行一次 bootstrap 发布固定测试启动器。' }
+          $latest = Invoke-RestMethod "$endpoint/latest" -SkipHttpErrorCheck -TimeoutSec 25
+          if ($latest.release_status -ne 'pre' -and $latest.tag_name -cmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\z' -and
+              [version]$env:RELEASE_TAG.Substring(1) -lt [version]$latest.tag_name.Substring(1)) {
+            throw '新候选版本不能早于已经上线的测试版本。'
           }
 
   build:
@@ -80,16 +115,17 @@ jobs:
           Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
           gh release download hunt-calibration-1080x2400 --repo $env:GITHUB_REPOSITORY --pattern hunt-calibration-1080x2400-r3.zip --dir $env:RUNNER_TEMP
 
-      - name: 构建离线 ZIP、热更新 EXE 和分包
+      - name: 构建离线校验包和分片
         env:
           UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
           GITCODE_REPO: ${{ vars.GITCODE_REPO }}
         run: |
-          if (-not $env:GITCODE_REPO) { throw '请先配置公开的 GITCODE_REPO（owner/repo）。' }
           python tools/build_portable.py --runtime "$env:RUNNER_TEMP/python.zip" --calibration "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip" --output "$env:RUNNER_TEMP/$env:ZIP_NAME"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/build_update.py --zip "$env:RUNNER_TEMP/$env:ZIP_NAME" --version $env:RELEASE_TAG --output "$env:RUNNER_TEMP/updates"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:TEST_CANDIDATE -eq 'true') { return }
+          if (-not $env:GITCODE_REPO) { throw '请先配置公开的 GITCODE_REPO（owner/repo）。' }
           python tools/build_sfx.py --output "$env:RUNNER_TEMP/tt_toolbox.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m zipfile -c "$env:RUNNER_TEMP/$env:EXE_ZIP_NAME" "$env:RUNNER_TEMP/tt_toolbox.exe"
@@ -124,11 +160,11 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.artifact_id }}
           path: ${{ runner.temp }}/reviewed
 
-      - name: 更新 Defender 病毒库并扫描两个 ZIP 和包内 EXE
+      - name: 更新 Defender 病毒库并扫描待发布内容
         id: scan
         run: |
           Update-MpSignature -UpdateSource MMPC -ErrorAction Stop
-          $report = ./tools/scan_portable.ps1 -Directory "$env:RUNNER_TEMP/reviewed" -ExeZipName $env:EXE_ZIP_NAME -ZipName $env:ZIP_NAME
+          $report = ./tools/scan_portable.ps1 -Directory "$env:RUNNER_TEMP/reviewed" -ExeZipName $env:EXE_ZIP_NAME -ZipName $env:ZIP_NAME -UpdatesOnly:($env:TEST_CANDIDATE -eq 'true')
           Write-Host $report
           $hashes = ($report | ConvertFrom-Json -AsHashtable).sha256
           "exe_hash=$($hashes['tt_toolbox.exe'])" >> $env:GITHUB_OUTPUT
@@ -184,6 +220,9 @@ jobs:
           UPDATE_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
         run: |
           $updates = "$env:RUNNER_TEMP/reviewed/updates"
+          if ($env:TEST_CANDIDATE -eq 'true' -and (Get-FileHash -LiteralPath "$env:RUNNER_TEMP/reviewed/$env:ZIP_NAME").Hash -cne $env:ZIP_HASH) {
+            throw '离线校验包与已扫描产物不符。'
+          }
           if ((Get-FileHash -LiteralPath "$updates/manifest.json").Hash -cne $env:UPDATE_HASH) {
             throw '下载的更新清单与已审核产物不符。'
           }
@@ -192,6 +231,7 @@ jobs:
           ./tools/sign_update.ps1 -Directory $updates
 
       - name: 发布 GitHub Release 和签名分包
+        if: ${{ !inputs.test_candidate }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -224,9 +264,41 @@ jobs:
           if ($env:RELEASE_PREVIEW -eq 'true') { $releaseFlags = @('--prerelease') }
           gh release create $env:RELEASE_TAG @files @releaseFlags --repo $env:GITHUB_REPOSITORY --target $env:RELEASE_SHA --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
 
+      - name: 发布候选分片到 GitCode 测试仓库
+        if: ${{ inputs.test_candidate }}
+        env:
+          GITCODE_REPO: ${{ inputs.test_repo }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TEST_TOKEN }}
+          OFFICIAL_REPO: ${{ vars.GITCODE_REPO }}
+        run: |
+          if (-not $env:OFFICIAL_REPO -or $env:GITCODE_REPO -ieq $env:OFFICIAL_REPO) {
+            throw '测试仓库必须与正式仓库分开。'
+          }
+          python tools/publish_gitcode.py --directory "$env:RUNNER_TEMP/reviewed/updates" --version $env:RELEASE_TAG --test-candidate
+
+      - name: 保存已测试候选产物
+        if: ${{ inputs.test_candidate }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: signed-${{ inputs.tag }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/reviewed/updates/tt-update.json
+            ${{ runner.temp }}/reviewed/updates/*.part
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: 记录本地验收入口
+        if: ${{ inputs.test_candidate }}
+        run: |
+          "- 候选版本：$env:RELEASE_TAG" >> $env:GITHUB_STEP_SUMMARY
+          "- 构建提交：$env:GITHUB_SHA" >> $env:GITHUB_STEP_SUMMARY
+          "- Actions 运行 ID：$env:GITHUB_RUN_ID" >> $env:GITHUB_STEP_SUMMARY
+          "- [固定测试启动器](https://gitcode.com/$env:TEST_REPO/releases/download/test-launcher/tt_toolbox_test.exe)" >> $env:GITHUB_STEP_SUMMARY
+          "- [候选分片](https://gitcode.com/$env:TEST_REPO/releases/tag/$env:RELEASE_TAG)" >> $env:GITHUB_STEP_SUMMARY
+
   mirror-gitcode:
     needs: publish
-    if: ${{ !cancelled() && (inputs.mirror_only || needs.publish.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.test_candidate && (inputs.mirror_only || needs.publish.result == 'success') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -244,12 +316,15 @@ jobs:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
         run: |
           $directory = "$env:RUNNER_TEMP/gitcode"
-          $release = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json tagName,isDraft,isPrerelease
+          $release = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json tagName,isDraft,isPrerelease,assets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $release = $release | ConvertFrom-Json
           if ($release.isDraft -or $release.tagName -cne $env:RELEASE_TAG) { throw '需要已发布的 GitHub Release。' }
-          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --dir $directory --clobber --pattern 'tt-*.part' --pattern 'tt-update.json' --pattern $env:EXE_ZIP_NAME
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $patterns = @('--pattern', 'tt-*.part', '--pattern', 'tt-update.json')
           $mirrorFlags = @()
-          if ($release.isPrerelease) { $mirrorFlags = @('--preview') }
+          if ($env:EXE_ZIP_NAME -in $release.assets.name) { $patterns += @('--pattern', $env:EXE_ZIP_NAME) }
+          else { $mirrorFlags += '--updates-only' }
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --dir $directory --clobber @patterns
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($release.isPrerelease) { $mirrorFlags += '--preview' }
           python tools/publish_gitcode.py --directory $directory --version $env:RELEASE_TAG @mirrorFlags

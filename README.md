@@ -2,7 +2,7 @@
 
 在 Windows 上连接一台 Android Studio 或 MuMu 模拟器，自动运行《塔塔冒险队》国服的钓鱼、遗迹、夺金总攻、围猎、主线、臭潮和夺金 MVP 红包。工具箱启动时默认勾选「仅观察」，可以先看实时画面和识别结果。
 
-本文对应 `main` 分支。便携版的功能、下载文件和 SHA-256 以对应版本的发布说明为准。要使用 `main` 上的最新功能，可[从源码运行](#从源码运行)。[下载 Windows 便携版](https://github.com/Aeolian01/tt_toolbox/releases/latest)
+本文对应 `main` 分支。便携版的功能、下载文件和 SHA-256 以对应版本的发布说明为准。要使用 `main` 上的最新功能，可[从源码运行](#从源码运行)。[下载 Windows 启动器和离线包](https://github.com/Aeolian01/tt_toolbox/releases/tag/v2026.12.11.1)
 
 ## 首次使用
 
@@ -116,6 +116,8 @@ py -3.13 -m venv .venv
 
 新版 EXE 会在工具箱打开后检查更新，也可以点「检查更新」。确认下载后，关闭工具箱再双击同一个 EXE，新版本即会生效。运行库按内容复用。更新优先从 GitCode 下载，失败时尝试 GitHub Release。旧版自解压 EXE 用户需要下载并换用一次新版启动器。
 
+「更新日志」显示当前生效的热更版本和随包提供的历史说明，可以离线查看。
+
 目录版请将新版完整解压到新文件夹。Git 用户可在干净的 `main` 分支执行 `git pull --ff-only`，重新安装 `requirements.txt` 中的依赖，再启动工具箱。
 
 设置、截图和围猎账本位于 `%LOCALAPPDATA%\TataToolbox\`。首次运行时会尝试导入相邻旧助手的设置和围猎数据。钓鱼、遗迹和总攻的本轮计数保留到工具箱退出。围猎账本写入磁盘，重开后请连接原模拟器，核对累计和待确认扣费，再按 F8。
@@ -154,6 +156,14 @@ py -3.13 -m venv .venv
 
 验证分发链路时可勾选 `preview`。两端都会保留为预发布版，工具箱继续使用正式版更新入口。
 GitHub Release 已发布时，可填写同一标签并勾选 `mirror_only` 重试 GitCode 同步。工作流会从 GitHub 取得相同附件和发行状态。
+
+### 脚本资源先测试后发布
+
+打开 **Actions → 脚本资源热更新** 并选择 `main`。测试仓库是 [`gcw_shqPCBGC/tt_toolbox_test`](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test)。测试上传优先使用 `GITCODE_TEST_TOKEN`。也可以用同时拥有两个仓库写入权限的 `GITCODE_TOKEN`。
+
+1. 首次运行 `bootstrap`，发布固定的 [`tt_toolbox_test.exe`](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test/releases/download/test-launcher/tt_toolbox_test.exe)。后续候选继续使用这个 EXE。测试数据在 `%LOCALAPPDATA%\TataToolboxTest\TataToolbox`。
+2. 运行 `test`，填写热更版本标签。工作流锁定提交，完成构建、验证和签名后，将清单与分片上传测试仓库。Actions 摘要提供候选版本、构建提交、运行 ID 和下载入口。
+3. 本地验收通过后，运行 `official`，填写同一标签和对应测试运行 ID。工作流取回原签名清单和分片，校验后用原提交发布 GitHub Release，再同步 GitCode 正式仓库。该流程的更新 Release 只包含签名清单和分片。
 
 更新公告是可选的。需要公告时，将 Markdown 文件和本版改动一起提交并推送到待发布分支。文件名必须与运行工作流时填写的完整标签一致，例如标签 `v2026.12.07.2` 对应 `release-notes/v2026.12.07.2.md`。Release 会先显示公告，再显示下载说明和 SHA-256。对应文件缺失、为空或只有空白时，照常发布，页面只显示下载说明和校验值。[查看公告示例](release-notes/v2026.12.07.1.md)
 

@@ -24,7 +24,7 @@ def component_for(path):
     if root == "extras" or path.is_relative_to("assets/mainline/tatafish"):
         return "mainline"
     if root in {"assets", "fisher", "hunt", "rally", "toolbox", "toolbox_app.py",
-                "LICENSE", "NOTICE.md", "README.md", "HUNT-CALIBRATION.md"}:
+                "release-notes", "LICENSE", "NOTICE.md", "README.md", "HUNT-CALIBRATION.md"}:
         return "app"
     return None
 
