@@ -2,14 +2,6 @@ name: 维护 · 发布运行库
 
 on:
   workflow_dispatch:
-    inputs:
-      source:
-        description: 日常维护选构建新运行库，迁移选项复用 v2026.12.11.1 的旧分片
-        type: choice
-        options:
-          - 构建新运行库
-          - 迁移已有运行库
-        required: true
 
 permissions:
   contents: read
@@ -43,16 +35,9 @@ jobs:
         with:
           python-version: '3.13'
           architecture: x64
-      - name: 从已验证版本迁移或构建新运行库
-        env:
-          SOURCE: ${{ inputs.source }}
-          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+      - name: 构建并扫描公共运行库
         run: |
           $directory = "$env:RUNNER_TEMP/runtime"
-          if ($env:SOURCE -eq '迁移已有运行库') {
-            python tools/runtime_bundle.py seed --repo $env:GITHUB_REPOSITORY --directory $directory
-            exit $LASTEXITCODE
-          }
           $zip = "$env:RUNNER_TEMP/runtime-only.zip"
           Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
           python tools/build_portable.py --runtime-only --runtime "$env:RUNNER_TEMP/python.zip" --output $zip
