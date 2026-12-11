@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Mirror a verified GitHub update release to a public GitCode repository."""
 import argparse
+from base64 import b64decode, b64encode
 from hashlib import file_digest
 import json
 import os
@@ -17,13 +18,14 @@ from build_update import VERSION
 
 def publish(directory, version, repo, token, source, *, preview=False, updates_only=False,
             bootstrap=False, test_candidate=False, runtime=False):
-    bootstrap_files = {"test-launcher": "tt_toolbox_test.exe", "test-launcher-v2": "tt_toolbox_test.exe",
+    bootstrap_files = {"test-launcher": "tt_toolbox_test.exe", "test-launcher-v2.1": "tt_toolbox_test.exe",
                        "launcher-v2": "tt_toolbox.exe"}
     valid_tag = version in bootstrap_files if bootstrap else (
         re.fullmatch(r"runtime-[0-9a-f]{64}", version) if runtime else VERSION.fullmatch(version))
     if not REPO.fullmatch(repo) or not REPO.fullmatch(source) or not valid_tag or not token:
         raise ValueError("请提供有效的 GitCode 仓库、令牌及版本号。")
-    base = f"https://api.gitcode.com/api/v5/repos/{repo}/releases"
+    repository = f"https://api.gitcode.com/api/v5/repos/{repo}"
+    base = repository + "/releases"
     browser = f"https://gitcode.com/{repo}/releases/download/{version}"
     title = f"塔塔冒险队工具箱 {version}"
     description = f"Windows x64 工具箱启动版及更新分包。\n\n[源码与完整离线包](https://github.com/{source}/releases/tag/{version})"
@@ -38,26 +40,51 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
     elif test_candidate:
         title = f"塔塔冒险队工具箱 · 测试 {version}"
         description = ("候选更新，供本地验收。\n\n"
-                       f"[固定测试启动器](https://gitcode.com/{repo}/releases/download/test-launcher-v2/tt_toolbox_test.exe)")
+                       f"[固定测试启动器](https://gitcode.com/{repo}/releases/download/test-launcher-v2.1/tt_toolbox_test.exe)")
     elif updates_only:
         description = (f"Windows x64 工具箱热更新 {version}。\n\n"
                        f"[下载启动器](https://gitcode.com/{repo}/releases/download/launcher-v2/tt_toolbox.exe)")
     elif preview:
         description = "预发布版，仅用于验证 GitCode 下载和签名。\n\n" + description
 
-    def api(method, suffix="", params=None, payload=None):
+    def api(method, suffix="", params=None, payload=None, *, root=base, allow_missing=False):
         query = urlencode({"access_token": token, **(params or {})})
         data = json.dumps(payload).encode() if payload else None
-        request = Request(f"{base}{suffix}?{query}", data, method=method, headers={"Content-Type": "application/json"})
+        request = Request(f"{root}{suffix}?{query}", data, method=method, headers={"Content-Type": "application/json"})
         try:
             with urlopen(request, timeout=25) as response:
                 return json.load(response)
         except HTTPError as error:
-            if method == "GET" and suffix == f"/{version}" and error.code == 404:
+            if method == "GET" and (suffix == f"/{version}" or allow_missing) and error.code == 404:
                 return None
             raise RuntimeError(f"GitCode 发行版 API 失败，HTTP {error.code}。") from None
         except URLError:
             raise RuntimeError("无法连接 GitCode 发行版 API。") from None
+
+    def publish_index(asset):
+        path = f"/contents/{asset.name}"
+        current = api("GET", path, {"ref": "main"}, root=repository, allow_missing=True)
+        signed = asset.read_bytes()
+        if current is None or b64decode(current.get("content", "")) != signed:
+            payload = {"content": b64encode(signed).decode("ascii"), "branch": "main",
+                       "message": f"更新工具箱热更清单 {version}",
+                       "author[name]": "TataToolbox Release",
+                       "author[email]": "tt-toolbox-release@users.noreply.github.com"}
+            if current is not None:
+                payload["sha"] = current["sha"]
+            api("POST" if current is None else "PUT", path, payload=payload, root=repository)
+        url = f"https://raw.gitcode.com/{repo}/raw/main/{asset.name}"
+        for attempt in range(8):
+            request = Request(url, headers={"User-Agent": "TataToolbox-Windows", "Cache-Control": "no-cache"})
+            try:
+                with urlopen(request, timeout=20) as response:
+                    if response.read(len(signed) + 1) == signed:
+                        return
+            except URLError:
+                pass
+            if attempt < 7:
+                time.sleep(4)
+        raise RuntimeError("GitCode 静态更新清单未通过匿名下载校验。")
 
     parts = sorted(directory.glob("tt-*.part"))
     launcher = directory / f"tt_toolbox-exe-{version}.zip"
@@ -119,6 +146,9 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
         if not release or not (release.get("prerelease") or release.get("release_status") == "pre"):
             raise RuntimeError("GitCode 发行版应保持预发布状态。")
         return
+    index = directory / "tt-update-v2.json"
+    if index in assets:
+        publish_index(index)
     api("PATCH", f"/{version}", payload={"name": title, "body": description, "release_status": "latest"})
     latest = api("GET", "/latest")
     if latest.get("tag_name") != version:

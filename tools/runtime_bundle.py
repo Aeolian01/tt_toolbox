@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Prepare, fetch and verify content-addressed Windows runtime releases."""
 import argparse
-from hashlib import file_digest, sha256
+from hashlib import sha256
 import json
 from pathlib import Path, PurePosixPath
 import re
-from shutil import copyfileobj
 import subprocess
 from tempfile import TemporaryDirectory
 from urllib.request import Request, urlopen

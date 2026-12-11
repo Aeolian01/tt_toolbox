@@ -51,7 +51,7 @@ jobs:
           if (-not $env:OFFICIAL_REPO -or $env:TEST_REPO -ieq $env:OFFICIAL_REPO) { throw '测试仓库必须与正式仓库分开。' }
           $env:GITCODE_REPO = $env:TEST_REPO
           ./tools/publish_bootstrap.ps1 -TestChannel
-          "[下载固定测试启动器](https://gitcode.com/$env:TEST_REPO/releases/download/test-launcher-v2/tt_toolbox_test.exe)" >> $env:GITHUB_STEP_SUMMARY
+          "[下载固定测试启动器](https://gitcode.com/$env:TEST_REPO/releases/download/test-launcher-v2.1/tt_toolbox_test.exe)" >> $env:GITHUB_STEP_SUMMARY
 
   runtime:
     if: ${{ (inputs.phase == 'runtime-seed' || inputs.phase == 'runtime') && github.ref == 'refs/heads/main' }}

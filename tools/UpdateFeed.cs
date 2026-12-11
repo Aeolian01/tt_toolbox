@@ -164,6 +164,22 @@ internal sealed class UpdateFeed
             if (candidate != null && (installed == null || AsVersion(candidate.Manifest.version) > installed))
                 return candidate;
         }
+        if (!IsFixture && !String.IsNullOrEmpty(config.gitcode))
+        {
+            try
+            {
+                // GitCode can rate-limit its anonymous Release API while raw downloads still work.
+                string uri = "https://raw.gitcode.com/" + config.gitcode + "/raw/main/" + V2FileName;
+                var indexed = Verify(ReadText(uri));
+                if (indexed.Manifest.format == 2 &&
+                    (candidate == null || AsVersion(indexed.Manifest.version) > AsVersion(candidate.Manifest.version)))
+                {
+                    candidate = indexed;
+                    if (installed == null || AsVersion(candidate.Manifest.version) > installed) return candidate;
+                }
+            }
+            catch (Exception error) { if (!Recoverable(error)) throw; }
+        }
         if (IsTestChannel)
         {
             if (candidate == null) throw new InvalidDataException("无法从 GitCode 测试仓库读取有效更新。");

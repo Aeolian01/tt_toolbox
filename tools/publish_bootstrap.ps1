@@ -4,7 +4,7 @@ param([switch]$TestChannel)
 $ErrorActionPreference = 'Stop'
 $directory = Join-Path $env:RUNNER_TEMP 'bootstrap-v2'
 New-Item -ItemType Directory -Path $directory -Force | Out-Null
-$tag = if ($TestChannel) { 'test-launcher-v2' } else { 'launcher-v2' }
+$tag = if ($TestChannel) { 'test-launcher-v2.1' } else { 'launcher-v2' }
 $file = if ($TestChannel) { 'tt_toolbox_test.exe' } else { 'tt_toolbox.exe' }
 $exe = Join-Path $directory $file
 $base = if ($TestChannel) { "https://gitcode.com/$env:GITCODE_REPO" } else { "https://github.com/$env:GITHUB_REPOSITORY" }

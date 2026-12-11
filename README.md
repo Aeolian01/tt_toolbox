@@ -163,7 +163,7 @@ GitHub Release 已发布时，可填写同一标签并勾选 `mirror_only` 重�
 
 打开 **Actions → 脚本资源热更新** 并选择 `main`。测试仓库是 [`gcw_shqPCBGC/tt_toolbox_test`](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test)。测试上传优先使用 `GITCODE_TEST_TOKEN`。也可以用同时拥有两个仓库写入权限的 `GITCODE_TOKEN`。
 
-1. 迁移时运行一次 `runtime-seed`，把已发布的运行库分片复制到独立 Release。运行 `bootstrap`，发布固定的 [`tt_toolbox_test.exe`](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test/releases/download/test-launcher-v2/tt_toolbox_test.exe)。后续候选继续使用这个 EXE。测试数据在 `%LOCALAPPDATA%\TataToolboxTest\TataToolbox`。
+1. 迁移时运行一次 `runtime-seed`，把已发布的运行库分片复制到独立 Release。运行 `bootstrap`，发布固定的 [`tt_toolbox_test.exe`](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test/releases/download/test-launcher-v2.1/tt_toolbox_test.exe)。后续候选继续使用这个 EXE。测试数据在 `%LOCALAPPDATA%\TataToolboxTest\TataToolbox`。
 2. 运行 `test`，填写热更版本标签。工作流锁定提交，将主程序和功能资源打包、验证及签名后上传测试仓库。测试从独立 Release 取得运行库。Actions 摘要提供候选版本、构建提交、运行 ID 和下载入口。
 3. 本地验收通过后，运行 `official`，填写同一标签和对应测试运行 ID。工作流取回原签名清单和分片，校验后用原提交发布 GitHub Release，再同步 GitCode 正式仓库。该流程的更新 Release 只包含签名清单和分片。
 
