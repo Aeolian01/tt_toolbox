@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 新版本号，例如 v2026.12.05.4
+        description: 独立便携包版本号，或需要补同步的已有版本号
         required: true
         type: string
       preview:
@@ -31,7 +31,7 @@ on:
         type: boolean
         default: false
       mirror_only:
-        description: 使用已有 GitHub Release 重试 GitCode 同步
+        description: 补同步 GitHub Release，历史版本仅补附件
         type: boolean
         default: false
 
@@ -66,9 +66,7 @@ jobs:
 
       - name: 检查版本号
         run: |
-          if ($env:TEST_CANDIDATE -eq 'true' -and $env:GITHUB_REF -cne 'refs/heads/main') {
-            throw '候选更新只能从 main 构建。'
-          }
+          if ($env:GITHUB_REF -cne 'refs/heads/main') { throw '请在 Use workflow from 选择 main。' }
           if ($env:RELEASE_TAG -cnotmatch '\Av[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9}\z') {
             throw '版本标签须为 v年.月.日.构建号，例如 v2026.12.05.4。'
           }
@@ -88,6 +86,11 @@ jobs:
           Invoke-WebRequest $uri -OutFile $exe -UserAgent 'TataToolbox-Windows' -TimeoutSec 25 -MaximumRetryCount 3 -RetryIntervalSec 5
           $header = [IO.File]::ReadAllBytes($exe)
           if ($header.Length -lt 2 -or $header[0] -ne 77 -or $header[1] -ne 90) { throw '固定测试启动器下载内容无效。' }
+
+  regression:
+    needs: preflight
+    if: ${{ inputs.test_candidate }}
+    uses: ./.github/workflows/regression.yml
 
   build:
     needs: preflight
@@ -114,9 +117,8 @@ jobs:
           }
           gh release download hunt-calibration-1080x2400 --repo $env:GITHUB_REPOSITORY --pattern hunt-calibration-1080x2400-r3.zip --dir $env:RUNNER_TEMP
           if ($LASTEXITCODE -ne 0) {
-            if ($env:TEST_CANDIDATE -ne 'true') { exit $LASTEXITCODE }
             $asset = 'tt-f19abe6f7996961cfa9f19a059035c67cc69eb45ab2a0fe4cb7a17b077ebbda6-001.part'
-            $uri = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v2026.12.11.1/$asset"
+            $uri = "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/$asset"
             Invoke-WebRequest $uri -UserAgent TataToolbox-Windows -TimeoutSec 35 -MaximumRetryCount 3 -RetryIntervalSec 3 -OutFile "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip"
             exit 0
           }
@@ -136,7 +138,7 @@ jobs:
             python tools/build_update.py --zip "$env:RUNNER_TEMP/$env:ZIP_NAME" --version $env:RELEASE_TAG --output "$env:RUNNER_TEMP/updates" --runtime-descriptor "$runtime/manifest.json" --test-build $testBuild
             exit $LASTEXITCODE
           }
-          python tools/build_portable.py --runtime "$env:RUNNER_TEMP/python.zip" --calibration "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip" --output "$env:RUNNER_TEMP/$env:ZIP_NAME"
+          python tools/build_portable.py --runtime "$env:RUNNER_TEMP/python.zip" --calibration "$env:RUNNER_TEMP/hunt-calibration-1080x2400-r3.zip" --output "$env:RUNNER_TEMP/$env:ZIP_NAME" --version $env:RELEASE_TAG
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/build_update.py --zip "$env:RUNNER_TEMP/$env:ZIP_NAME" --version $env:RELEASE_TAG --output "$env:RUNNER_TEMP/updates"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -213,7 +215,10 @@ jobs:
           "update_hash=$((Get-FileHash -LiteralPath "$updates/manifest.json").Hash)" >> $env:GITHUB_OUTPUT
 
   publish:
-    needs: [build, verify]
+    needs: [build, verify, regression]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.verify.result == 'success' &&
+          (!inputs.test_candidate || needs.regression.result == 'success') }}
     runs-on: windows-latest
     permissions:
       contents: write
@@ -286,8 +291,9 @@ jobs:
             "- $env:ZIP_NAME — $env:ZIP_HASH") | Set-Content -LiteralPath $notes -Encoding utf8
           $files = @("$directory/$env:EXE_ZIP_NAME", "$directory/$env:ZIP_NAME", "$directory/updates/tt-update.json")
           $files += @(Get-ChildItem -LiteralPath "$directory/updates" -Filter '*.part' -File | ForEach-Object FullName)
-          $releaseFlags = @()
-          if ($env:RELEASE_PREVIEW -eq 'true') { $releaseFlags = @('--prerelease') }
+          # Only the accepted hot-update workflow may select a new default release.
+          $releaseFlags = @('--latest=false')
+          if ($env:RELEASE_PREVIEW -eq 'true') { $releaseFlags += '--prerelease' }
           gh release create $env:RELEASE_TAG @files @releaseFlags --repo $env:GITHUB_REPOSITORY --target $env:RELEASE_SHA --notes-file $notes --title "塔塔冒险队工具箱 $env:RELEASE_TAG"
 
       - name: 发布候选分片到 GitCode 测试仓库
@@ -318,7 +324,10 @@ jobs:
       - name: 记录本地验收入口
         if: ${{ inputs.test_candidate }}
         run: |
+          $build = (Get-Content -LiteralPath "$env:RUNNER_TEMP/reviewed/updates/manifest.json" -Raw | ConvertFrom-Json).test_build
           "- 候选版本：$env:RELEASE_TAG" >> $env:GITHUB_STEP_SUMMARY
+          "- 测试构建：$build（请核对工具箱标题栏）" >> $env:GITHUB_STEP_SUMMARY
+          "- 清单 SHA-256：$env:UPDATE_HASH" >> $env:GITHUB_STEP_SUMMARY
           "- 构建提交：$env:GITHUB_SHA" >> $env:GITHUB_STEP_SUMMARY
           $testRun = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/attempts/$env:GITHUB_RUN_ATTEMPT"
           '- 正式发布填写：`{0}`' -f $testRun >> $env:GITHUB_STEP_SUMMARY
@@ -342,9 +351,13 @@ jobs:
       - name: 同步已发布产物并验证 GitCode 匿名下载
         env:
           GH_TOKEN: ${{ github.token }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
           GITCODE_REPO: ${{ vars.GITCODE_REPO }}
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
         run: |
+          if ($env:GITHUB_REF -cne 'refs/heads/main') { throw '请在 Use workflow from 选择 main。' }
+          if ($env:RELEASE_TAG -cnotmatch '\Av[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9}\z') { throw '版本标签无效。' }
+          if (-not $env:GITCODE_REPO -or $env:GITCODE_REPO -ieq 'gcw_shqPCBGC/tt_toolbox_test') { throw '请配置 GitCode 正式仓库。' }
           $directory = "$env:RUNNER_TEMP/gitcode"
           $release = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json tagName,isDraft,isPrerelease,assets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -354,9 +367,11 @@ jobs:
           if ('tt-update.json' -in $release.assets.name) { $patterns += @('--pattern', 'tt-update.json') }
           if ('tt-update-v2.json' -in $release.assets.name) { $patterns += @('--pattern', 'tt-update-v2.json') }
           $mirrorFlags = @()
-          if ($env:EXE_ZIP_NAME -in $release.assets.name) { $patterns += @('--pattern', $env:EXE_ZIP_NAME) }
+          if ('tt-update-v2.json' -notin $release.assets.name -and $env:EXE_ZIP_NAME -in $release.assets.name) { $patterns += @('--pattern', $env:EXE_ZIP_NAME) }
           else { $mirrorFlags += '--updates-only' }
           gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --dir $directory --clobber @patterns
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($release.isPrerelease) { $mirrorFlags += '--preview' }
+          $fileName = if ('tt-update-v2.json' -in $release.assets.name) { 'tt-update-v2.json' } else { 'tt-update.json' }
+          ./tools/verify_signed_update.ps1 -Directory $directory -Version $env:RELEASE_TAG -FileName $fileName
           python tools/publish_gitcode.py --directory $directory --version $env:RELEASE_TAG @mirrorFlags

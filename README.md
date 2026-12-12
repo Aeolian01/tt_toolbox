@@ -2,17 +2,18 @@
 
 在 Windows 上连接一台 Android Studio 或 MuMu 模拟器，自动运行《塔塔冒险队》国服的钓鱼、遗迹、夺金总攻、围猎、主线、臭潮和夺金 MVP 红包。工具箱启动时默认勾选「仅观察」，可以先看实时画面和识别结果。
 
-本文对应 `main` 分支。便携版的功能、下载文件和 SHA-256 以对应版本的发布说明为准。要使用 `main` 上的最新功能，可[从源码运行](#从源码运行)。[下载 Windows 启动器](https://github.com/Aeolian01/tt_toolbox/releases/latest) · [完整离线包](https://github.com/Aeolian01/tt_toolbox/releases/tag/v2026.12.11.1)
+**首次安装**请[下载 Windows 启动器 tt_toolbox.exe](https://github.com/Aeolian01/tt_toolbox/releases/download/launcher-v2/tt_toolbox.exe)。已有新版启动器时，在工具箱内点「检查更新」。[查看最新热更新](https://github.com/Aeolian01/tt_toolbox/releases/latest) · [从 main 源码运行](#从源码运行)
 
 ## 首次使用
 
 ### 启动工具箱
 
-Windows 10/11 x64 用户可任选一种便携包。
+支持 Windows 10/11 x64。日常热更新的 `.part` 和 `.json` 由启动器自动处理，无需手动下载。独立便携版只在单独发布时提供 ZIP，见[发行版列表](https://github.com/Aeolian01/tt_toolbox/releases)。
 
 | 下载文件 | 启动方法 |
 | --- | --- |
-| `tt_toolbox-exe-<版本号>.zip` | 解压后双击 `tt_toolbox.exe`。首次联网安装主程序和公共运行库，之后可在工具箱内检查更新。首次使用主线或围猎时下载对应资源。 |
+| `tt_toolbox.exe` | 双击启动。首次联网安装主程序和公共运行库。首次使用主线或围猎时下载对应资源。 |
+| `tt_toolbox-exe-<版本号>.zip` | 独立便携版的启动器压缩包。解压后双击 `tt_toolbox.exe`。 |
 | `tt_toolbox-<版本号>.zip` | 完整离线包，已包含 Python、ADB 和功能资源。完整解压后进入 `tt_toolbox` 文件夹，双击 `start-toolbox.bat`。 |
 
 较早的 Release 使用 `tt_toolbox-exe.zip` 和 `tt_toolbox.zip`，启动方法相同。
@@ -56,7 +57,7 @@ Windows 10/11 x64 用户可任选一种便携包。
 
 可从游戏主页进入遗迹。默认火把预算为 **20 把**，也可勾选「无限火把预算」。工具箱识别 1、2、5、10、20、50、100 倍场，按当前倍率计算下一步所需火把，超过剩余预算时暂停。
 
-工具箱将基础胜率与好友助力相加。无 S 级宝物时，默认总胜率低于 **30%** 撤退。持有 S 级宝物时，默认低于 **60%** 撤退。等于阈值时继续。宝物品级影响本次决定时，工具箱会打开背包核对。背包打开 60 秒仍未读全、且此前未确认有 S 时，本次按无 S 阈值处理。结算或回到入口后重新判断持有状态。
+工具箱只把基础胜率相同的好友助力计入总胜率。数字模板和多次识别仍无法确认胜率时，会等待下一帧再判断。无 S 级宝物时，默认总胜率低于 **30%** 撤退。持有 S 级宝物时，默认低于 **60%** 撤退。等于阈值时继续。宝物品级影响本次决定时，工具箱会打开背包核对。背包打开 60 秒仍未读全、且此前未确认有 S 时，本次按无 S 阈值处理。结算或回到入口后重新判断持有状态。
 
 ### 夺金总攻
 
@@ -82,7 +83,7 @@ Windows 10/11 x64 用户可任选一种便携包。
 
 1. **1 倍场攒锁定。** 工具箱持续扫射，达到「目标锁定库存」就退场，默认 **5 个**。
 2. **200 倍场找萨满。** 确认目标后开锁。从本场首次开锁计时，默认 **8 秒**退场，可填小数。确认脱锁，或确认击杀且场上没有其他萨满时，可提前退场。
-3. **按预算核对余额。** 默认总预算为 **20,000 金猎币**。开锁前重读余额仍无法确认时，有预算会换房重试，勾选「总预算无上限」则可继续。本轮累计只计入已核实的余额差。
+3. **按预算核对余额。** 默认总预算为 **20,000 金猎币**。200 倍场会核对多张裁图的读数，金额有分歧时扩大范围复读。开锁前重读余额仍无法确认时，有预算会换房重试，勾选「总预算无上限」则可继续。本轮累计只计入已核实的余额差。
 
 改预算或退场时间前先按 **F9**。若游戏仍在自动开火，可等待效果结束或手动退场。改好设置后按 **F8** 续跑。
 
@@ -139,6 +140,7 @@ py -3.13 -m venv .venv
 | 找不到设备或预览为空 | 等安卓启动完成，在工具箱目录运行 `.\vendor\adb\adb.exe devices`。核对目标序列号或 MuMu 端口，点「连接或重载」。若提示设备被其他塔塔助手占用，请先关闭旧窗口。 |
 | 看得到画面，但工具箱一直等待 | 核对功能标签、游戏前台和状态提示。需要自动操作时取消「仅观察」，按 F8。围猎还需核对校准尺寸。 |
 | 无法启动 Windows OCR | 在 Windows 语言设置中安装英语和简体中文的 OCR 组件，再点「连接或重载」。 |
+| 围猎提示已在另一台设备登录 | 请先确认登录设备，再手动登录游戏。工具箱不会点击「重启」。 |
 | 反复识别同一画面 | 检查弹窗遮挡和竖屏比例。连续约 8 秒未确认时会加强复核，约 30 秒后提示检查遮挡。可用「保存画面」记录当时页面，再到「打开日志目录」查原因。 |
 
 ## 测试与许可
@@ -154,17 +156,19 @@ py -3.13 -m venv .venv
 
 首次发布前，在 GitHub 仓库的 Actions 配置中设置变量 `GITCODE_REPO`（带初始提交的公开仓库，格式为 `owner/repo`）和 `UPDATE_PUBLIC_KEY`（RSA XML 公钥）。相应 RSA XML 私钥保存为 Secret `UPDATE_PRIVATE_KEY`，GitCode 发行版写入令牌保存为 Secret `GITCODE_TOKEN`。后续发布沿用同一签名密钥，已分发的 EXE 使用内置公钥校验更新。
 
-在 GitHub 打开 **Actions → Windows 便携版发布 → Run workflow**，填写未使用的 `v年.月.日.构建号` 标签。构建产物通过 Defender 扫描、离线启动测试和分包复核后，工作流签名更新清单并发布至 GitHub。随后将轻量 EXE 和相同的签名分包同步到 GitCode，校验匿名下载结果后标记为最新发行版。
+日常更新走下方的「脚本资源先测试后发布」。推送到 `main` 会自动运行完整回归测试。
+
+如果单独提供离线包，在 `main` 上运行 **Windows 便携版发布**，填写未使用的 `v年.月.日.构建号` 标签，与热更新分开编号。工作流在离线版中写入版本号，完成扫描、单元测试、启动和分包复核后发布独立 GitHub Release。GitCode 附件保持预发布状态。两端都保留当前默认热更新版本。
 
 验证分发链路时可勾选 `preview`。两端都会保留为预发布版，工具箱继续使用正式版更新入口。
-GitHub Release 已发布时，可填写同一标签并勾选 `mirror_only` 重试 GitCode 同步。工作流会从 GitHub 取得相同附件和发行状态。
+GitHub Release 已发布时，在 `main` 上填写原标签并勾选 `mirror_only` 重试 GitCode 同步。工作流从 GitHub 下载并验签，补齐缺失附件，核对匿名下载的 SHA-256。仅 GitHub 最新正式热更新可以刷新 GitCode 的静态清单和最新版本。同步历史版只补附件，遇到同版清单冲突或 GitCode 版本更高时停止覆盖。
 
 ### 脚本资源先测试后发布
 
 在 GitHub Actions 选择 `main`，然后运行对应入口。
 
-1. **热更新 · 发布测试版**。可以继续填写同一测试版本号。每次运行锁定提交，把签名清单和分片上传到 [GitCode 测试仓库](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test)，并更新测试渠道指向的构建。
-2. **本地验收**。从测试运行的 Summary 下载 [固定测试启动器](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test/releases/download/test-launcher-v3/tt_toolbox_test.exe)，打开工具箱并检查更新。旧测试启动器需换用一次，之后同版本覆盖继续使用同一个 EXE。测试数据保存在 `%LOCALAPPDATA%\TataToolboxTest\TataToolbox`。
+1. **热更新 · 发布测试版**。可以重复使用测试版本号。每次运行锁定提交，并行构建和运行完整回归测试。测试、扫描和更新演练全部通过后，才签名并上传到 [GitCode 测试仓库](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test)。
+2. **本地验收**。首次从 Summary 下载[固定测试启动器](https://gitcode.com/gcw_shqPCBGC/tt_toolbox_test/releases/download/test-launcher-v3/tt_toolbox_test.exe)，之后复用同一个 EXE。检查更新并重新打开，核对标题栏或更新日志的版本号及「测试构建」与 Summary 一致。只重试发布步骤时会保留原构建编号。测试数据保存在 `%LOCALAPPDATA%\TataToolboxTest\TataToolbox`。
 3. **热更新 · 验收后发正式版**。只粘贴测试 Summary 里的「正式发布填写」。工作流从对应测试运行取得热更版本和原提交，验证原签名清单和分片后，先发布 GitHub Release，再同步 GitCode 正式仓库。
 
 正式 Action 会将版本标签绑定到已验收的提交。若验收提交的工作流文件与当前 `main` 不同，可在仓库 Actions Secrets 配置 `RELEASE_TAG_TOKEN`，供 Action 自动创建标签。令牌只需授权本仓库的 Contents 和 Workflows 写权限。

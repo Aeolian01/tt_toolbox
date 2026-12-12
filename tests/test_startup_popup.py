@@ -272,6 +272,18 @@ class StartupPopupTests(unittest.TestCase):
             switch(camp, 5.3)
             self.assertEqual(self.clicks, [(540, 492), (540, 2192), (95, 315)])
 
+    def test_wave_prizes_outside_the_middle_row_need_the_ranking_backdrop(self):
+        reward = wave_rewards()
+        reward[330:535] = 30
+        cv2.circle(reward, (216, 600), 36, (30, 190, 235), -1)
+        self.assertIsNone(find_popup_target(reward, SIZE, after_wave_ranking=True))
+        reward[:320] = cv2.GaussianBlur(wave_ranking()[:320], (13, 13), 0) // 4
+        self.assertEqual(find_popup_target(reward, SIZE), (WAVE_REWARDS, (216, 877)))
+        for top, bottom, left, right in ((540, 660, 150, 280), (851, 901, 20, 130), (851, 901, 180, 250)):
+            changed = reward.copy()
+            changed[top:bottom, left:right] = 30
+            self.assertIsNone(find_popup_target(changed, SIZE))
+
     def test_close_mark_can_be_reenabled_during_return_to_camp(self):
         reward = dialog()
         self.step(reward, 1, active_page=True)

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """One Windows window for the emulator assistants."""
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import ctypes
 from datetime import datetime
@@ -12,6 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 import webbrowser
 
+import cv2
 from PIL import Image, ImageTk
 
 from toolbox.android import saved_adb_path
@@ -40,6 +42,35 @@ FIELDS = {
 }
 
 
+def preview_image(frame, width=270, height=600):
+    rows, cols = frame.shape[:2]
+    scale = min(width / cols, height / rows)
+    if scale < 1:
+        size = max(1, round(cols * scale)), max(1, round(rows * scale))
+        frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+    return Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+
+
+def channel_label(version):
+    if os.environ.get("TATA_TOOLBOX_TEST_CHANNEL") != "1":
+        return ""
+    install = os.environ.get("TATA_TOOLBOX_INSTALL_KEY", "")
+    tag, _, build = install.partition("-")
+    if tag == version and re.fullmatch(r"[1-9]\d{0,8}\.[1-9]\d{0,8}", build):
+        return f"测试构建 {build}"
+    return "测试"
+
+
+def install_resources(mode, data):
+    if mode == "mainline":
+        install_mainline_cache(data / "mainline-cache")
+        return "主线资源已就绪。"
+    notice = install_bundled_hunt(data, BUNDLED_HUNT)
+    if not (data / "hunt/profile.json").is_file():
+        raise OSError(notice)
+    return notice
+
+
 class App:
     def __init__(self, root, data=DATA, key_state=None):
         self.root, self.data = root, data
@@ -60,6 +91,8 @@ class App:
         self.update_process = None
         self.release_notes_window = None
         self.resource_processes = {}
+        self.resource_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="resource-install")
+        self.resource_jobs = {}
         self.resource_failed = set()
         self.resources_ready = set()
         self.backup_dialog = None
@@ -72,11 +105,6 @@ class App:
         except (OSError, ValueError) as exc:
             self.settings, notices = deepcopy(DEFAULTS), [f"读取本机设置失败 · {exc}"]
             self.settings_ready = False
-        if not self.update_launcher:
-            try:
-                install_mainline_cache(data / "mainline-cache")
-            except OSError as exc:
-                notices.append(f"主线识别图标或旧攻略清理失败 · {exc}")
         device = self.settings["device"]
         self.adb = tk.StringVar(value=saved_adb_path(device["adb"]))
         self.serial = tk.StringVar(value=device["serial"])
@@ -89,7 +117,8 @@ class App:
         self.import_note = "\n".join(notices)
         self.note = tk.StringVar(value=self.import_note)
 
-        title = f"{TITLE}（测试）" if os.environ.get("TATA_TOOLBOX_TEST_CHANNEL") == "1" else TITLE
+        self.build_label = channel_label(self.update_version)
+        title = f"{TITLE}（{self.build_label}）" if self.build_label else TITLE
         root.title(f"{title} {self.update_version}" if self.update_version else title)
         root.protocol("WM_DELETE_WINDOW", self.close)
         style = ttk.Style(root)
@@ -161,6 +190,8 @@ class App:
                                  (self.note, "TLabel")):
             ttk.Label(panel, textvariable=var, style=label_style, wraplength=435,
                       justify="left").pack(fill="x", anchor="w", pady=(9, 0))
+        if not self.update_launcher:
+            self.begin_install("mainline")
         self.connect()
         if self.update_launcher:
             root.after(1500, self.check_update, "automatic")
@@ -222,6 +253,15 @@ class App:
                        command=lambda: self.open_directory(self.clear_screenshot_path)).pack(side="left", padx=(5, 0))
             self.clear_screenshot_folder = tk.StringVar(value=str(self.clear_screenshot_path))
             ttk.Label(tab, textvariable=self.clear_screenshot_folder, wraplength=440).pack(anchor="w")
+            report_actions = ttk.Frame(tab)
+            report_actions.pack(anchor="w", pady=(5, 0))
+            self.battle_report = None
+            self.battle_report_window = None
+            self.report_button = ttk.Button(report_actions, text="查看战报", state="disabled",
+                                            command=self.show_battle_report)
+            self.report_button.pack(side="left")
+            self.report_label = ttk.Label(report_actions)
+            self.report_label.pack(side="left", padx=(8, 0))
             self.missing_rows = ()
             self.missing_images = []
             self.missing_panel = ttk.Frame(tab)
@@ -367,6 +407,23 @@ class App:
         except OSError as exc:
             self.note.set(f"画面保存失败 · {exc}")
 
+    def show_battle_report(self):
+        report = self.battle_report
+        if report is None:
+            return
+        window = self.battle_report_window
+        if window is None or not window.winfo_exists():
+            window = self.battle_report_window = tk.Toplevel(self.root)
+            window.transient(self.root)
+            window.bind("<Escape>", lambda _: window.destroy())
+            window.preview = ttk.Label(window)
+            window.preview.pack(padx=8, pady=8)
+        window.title(f"失败战报 · {report.label}")
+        image = preview_image(report.frame, 432, max(300, self.root.winfo_screenheight() - 140))
+        window.photo = ImageTk.PhotoImage(image, master=window)
+        window.preview.configure(image=window.photo)
+        window.lift()
+
     def open_directory(self, name):
         path = self.data / name
         try:
@@ -433,7 +490,8 @@ class App:
         frame.pack(fill="both", expand=True)
         if current:
             label = "当前热更版本" if self.update_launcher else "当前版本"
-            ttk.Label(frame, text=f"{label} {current}").pack(anchor="w", pady=(0, 6))
+            heading = " · ".join(filter(None, (f"{label} {current}", self.build_label)))
+            ttk.Label(frame, text=heading).pack(anchor="w", pady=(0, 6))
         selected = tk.StringVar(window, value=current if current in versions else next(iter(ordered), ""))
         picker = ttk.Combobox(frame, textvariable=selected, values=ordered, state="readonly")
         picker.pack(fill="x", pady=(0, 6))
@@ -468,8 +526,7 @@ class App:
         if self.closing or not self.update_launcher:
             return
         parent = self.release_notes_window
-        processes = [self.update_process, *self.resource_processes.values()]
-        if any(process is not None and process.poll() is None for process in processes):
+        if self.resource_jobs or self.resource_processes or (self.update_process and self.update_process.poll() is None):
             messagebox.showinfo("清理所有缓存", "请等更新或资源下载结束后再清理。", parent=parent)
             return
         if not messagebox.askokcancel(
@@ -494,13 +551,18 @@ class App:
         return ready
 
     def ensure_resources(self, mode):
-        if not self.update_launcher or mode not in {"mainline", "hunt"} or mode in self.resources_ready:
+        if mode not in {"mainline", "hunt"} or (mode == "hunt" and not self.update_launcher):
             return True
-        if mode == "hunt" and (self.data / "hunt/profile.json").is_file():
+        if mode in self.resources_ready or (mode == "hunt" and (self.data / "hunt/profile.json").is_file()):
             return True
         if mode in self.resource_failed:
             return False
-        if mode not in self.resource_processes:
+        if mode in self.resource_jobs:
+            self.note.set("正在安装主线识别图标…" if mode == "mainline" else "正在安装围猎校准…")
+            return False
+        if not self.update_launcher:
+            self.begin_install(mode)
+        elif mode not in self.resource_processes:
             try:
                 install_key = os.environ.get("TATA_TOOLBOX_INSTALL_KEY", self.update_version)
                 process = subprocess.Popen([self.update_launcher, "--resource", install_key, mode])
@@ -509,33 +571,43 @@ class App:
                 self.note.set(f"未能启动资源下载 · {exc}")
                 return False
             self.resource_processes[mode] = process
-            self.root.after(100, self.finish_resources, mode)
+            self.root.after(100, self.finish_download, mode)
         self.note.set("正在准备主线攻略与识别图标…" if mode == "mainline" else "正在准备围猎校准…")
         return False
 
-    def finish_resources(self, mode):
+    def finish_download(self, mode):
         if self.closing:
             return
         result = self.resource_processes[mode].poll()
         if result is None:
-            self.root.after(100, self.finish_resources, mode)
+            self.root.after(100, self.finish_download, mode)
             return
         del self.resource_processes[mode]
-        try:
-            if result:
-                raise OSError("资源下载失败，请检查网络后重试。")
-            if mode == "mainline":
-                install_mainline_cache(self.data / "mainline-cache")
-                notice = "主线资源已就绪。"
-            else:
-                notice = install_bundled_hunt(self.data, BUNDLED_HUNT)
-                if not (self.data / "hunt/profile.json").is_file():
-                    raise OSError(notice)
-            self.resources_ready.add(mode)
-        except OSError as exc:
+        if result:
             self.resource_failed.add(mode)
             if mode == self.mode:
-                self.note.set(str(exc))
+                self.note.set("资源下载失败，请检查网络后重试。")
+            return
+        self.begin_install(mode)
+
+    def begin_install(self, mode):
+        # Only the Tk thread touches widgets and decides whether the user is still on this tab.
+        self.resource_jobs[mode] = self.resource_pool.submit(install_resources, mode, self.data)
+        self.root.after(50, self.finish_resources, mode)
+
+    def finish_resources(self, mode):
+        if self.closing:
+            return
+        if not self.resource_jobs[mode].done():
+            self.root.after(50, self.finish_resources, mode)
+            return
+        try:
+            notice = self.resource_jobs.pop(mode).result()
+            self.resources_ready.add(mode)
+        except (OSError, ValueError) as exc:
+            self.resource_failed.add(mode)
+            if mode == self.mode:
+                self.note.set(f"资源安装失败，请按 F8 重试 · {exc}")
             return
         if mode == self.mode:
             self.select_mode()
@@ -689,20 +761,23 @@ class App:
             button.configure(state="normal" if ready_now else "disabled")
         self.guide_url = status.guide_url if self.mode == "mainline" else ""
         self.guide_button.configure(state="normal" if self.guide_url else "disabled")
+        if self.mode == "mainline" and self.battle_report is not status.battle_report:
+            self.battle_report = status.battle_report
+            self.report_label.configure(text=self.battle_report.label if self.battle_report else "")
+            self.report_button.configure(state="normal" if self.battle_report else "disabled")
         self.show_unrecognized(status.unrecognized if self.mode == "mainline" else ())
         if status.frame is not self.frame:
             self.frame = status.frame
             if self.frame is None:
                 self.photo = None
             else:
-                image = Image.fromarray(self.frame[:, :, ::-1])
-                image.thumbnail((270, 600))
-                self.photo = ImageTk.PhotoImage(image)
+                self.photo = ImageTk.PhotoImage(preview_image(self.frame))
             self.preview.itemconfigure(self.preview_item, image=self.photo or "")
             self.preview.itemconfigure(self.placeholder, state="hidden" if self.photo else "normal")
 
     def close(self):
         self.closing = True
+        self.resource_pool.shutdown(wait=False)
         self.monitor.close()
         self.coordinator.select(self.mode, None, True, force=True)
 

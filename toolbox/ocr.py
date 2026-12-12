@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Read UI text and line positions with a single local Windows OCR process."""
 import base64
+from collections import Counter
 import json
 from itertools import chain
 from pathlib import Path
@@ -36,6 +37,23 @@ def text_options(ocr, crops):
 
 def read_texts(ocr, crops):
     return list(chain.from_iterable(text_options(ocr, crops)))
+
+
+def crop_consensus(groups):
+    """Count each crop once. Contrast retries of the same crop are not independent votes."""
+    votes = Counter()
+    readable = 0
+    for group in groups:
+        choices = set(group) - {None}
+        if choices:
+            readable += 1
+            if len(choices) == 1:
+                votes.update(choices)
+    if votes:
+        value, count = votes.most_common(1)[0]
+        if count * 2 > readable:
+            return value
+    return None
 
 
 def line_options(ocr, crops):

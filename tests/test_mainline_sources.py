@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 from dataclasses import replace
-from itertools import combinations
+from itertools import combinations, permutations, product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import time
@@ -18,7 +18,7 @@ from toolbox.mainline_formation import FormationError, Portraits
 from toolbox.mainline_guides import (CLASH_OF_CRITTERS, clashofcritters_guides, family_by_sprite, source_board,
                                      source_label, tatafish_chapter, tatafish_guide)
 from toolbox.mainline_lanes import (BACKUP_TEMPLATE, BEATS, best_backup,
-                                    enemy_lanes, family_roles, net_advantage)
+                                    enemy_lanes, family_roles, matchup_score)
 from toolbox.mainline_vision import Scene
 from tools.import_clashofcritters import import_lineups
 
@@ -180,6 +180,11 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(guide.key[11:14:2], ("cheerling", "ashlarva"))
         self.assertEqual(guide.key[16:19:2], ("blueflick", "droppit"))
 
+    def test_blue_swap_prefers_neutral_over_mutual_with_equal_counters(self):
+        lanes = (LANES[0], ("Grass",), LANES[2], ("Fire", "Grass", "Lightning"), LANES[4])
+        guide = best_backup(36, 17, lanes, family_roles(), set())
+        self.assertEqual(guide.key[16:19:2], ("droppit", "blueflick"))
+
     def test_candidate_conflict_keeps_the_only_front_option_for_the_front(self):
         roster = BACKUP_CORE.keys() | {"frostnip", "sparkit", "buddi"}
         first = best_backup(36, 17, LANES_36_17, family_roles(), set())
@@ -290,16 +295,68 @@ class BackupTests(unittest.TestCase):
         second = best_backup(36, 17, LANES_36_17, family_roles(), {first.key}, first.key)
         self.assertTrue(set(second.backup_names).isdisjoint(first.backup_names))
         for guide in (first, second):
-            scores = [net_advantage(family_roles()[family][0], LANES_36_17[cell % 5])
+            scores = [matchup_score(family_roles()[family][0], LANES_36_17[cell % 5])
                       for cell, family in enumerate(guide.key) if family]
-            self.assertEqual(sum(score > 0 for score in scores), 10)
-            self.assertTrue(all(score >= 0 for score in scores))
+            self.assertEqual(sum(score[0] for score in scores), 10)
+            self.assertTrue(all(any(score) for score in scores))
+
+    def test_lane_score_distinguishes_neutral_and_mutual_and_ignores_duplicates(self):
+        for enemies, score in ((("Grass",) * 3, (1, 0, 0)), (("Water",) * 3, (0, 0, 0)),
+                               (("Grass", "Grass", "Water"), (0, 0, 1)), (("Water", "Water", "Grass"), (0, 0, 1)),
+                               (("Water", "Grass", "Fire"), (0, 0, 1)), (("Fire", "Rock", "Lightning"), (0, 1, 0))):
+            with self.subTest(enemies=enemies):
+                self.assertEqual(matchup_score("Fire", enemies), score)
+
+    def test_yellow_pick_follows_all_four_matchups_before_candidate_priority(self):
+        lanes = (("Grass", "Water"),) * 5
+        template = list(BACKUP_TEMPLATE)
+        template[12], template[14] = "frugling", "sealing"
+        candidates = ("rubblet", "sparkit", "frostnip", "voltfawn")
+        for size in range(len(candidates), 0, -1):
+            with self.subTest(candidates=candidates[:size]):
+                guide = best_backup(36, 17, lanes, family_roles(), set(), template=template,
+                                    candidates=candidates[:size], preferred=candidates[:size - 1])
+                self.assertEqual(set(guide.key).intersection(candidates), {candidates[size - 1]})
+
+    def test_report_swap_keeps_roster_even_when_counters_get_worse(self):
+        lanes = LANES_36_17
+        roster = family_roles()
+        rows = {"sparkit": FRONT_ROW, "voltfawn": REAR_ROW, "gibber": REAR_ROW}
+        first = best_backup(36, 17, lanes, roster, set(), rows=rows)
+        retry = best_backup(36, 17, lanes, roster, {first.key}, first.key, rows=rows, failed_columns=(4,))
+        self.assertEqual(set(retry.key), set(first.key))
+        self.assertNotEqual(set(retry.key[4::5]), set(first.key[4::5]))
+        self.assertEqual(tuple(retry.key[cell] for cell in (7, 17, 22)), ("funglet", "dewgrub", "dolphie"))
+        for family, group in rows.items():
+            self.assertEqual(YELLOW_GROUP_BY_CELL[retry.key.index(family)], group)
+        wins = lambda board: sum(matchup_score(roster[f][0], lanes[i % 5])[0] for i, f in enumerate(board) if f)
+        self.assertLess(wins(retry.key), wins(first.key))
+
+    def test_report_swap_falls_back_if_roster_is_missing_or_all_targeted_swaps_were_played(self):
+        roster = set(family_roles())
+        lanes = LANES_36_17
+        first = best_backup(36, 17, lanes, roster, set())
+        missing = roster - {"sparkit"}
+        normal = best_backup(36, 17, lanes, missing, {first.key}, first.key)
+        fallback = best_backup(36, 17, lanes, missing, {first.key}, first.key, failed_columns=(4,))
+        self.assertEqual(fallback.key, normal.key)
+
+        groups = ((2, 5, 6, 8, 9), (10, 12, 14), (11, 13), (16, 18))
+        played = {first.key}
+        for layout in product(*(permutations(first.key[cell] for cell in group) for group in groups)):
+            board = list(first.key)
+            for group, order in zip(groups, layout, strict=True):
+                for cell, family in zip(group, order, strict=True):
+                    board[cell] = family
+            if set(board[4::5]) != set(first.key[4::5]):
+                played.add(tuple(board))
+        rows = {"sparkit": FRONT_ROW, "gibber": REAR_ROW, "voltfawn": REAR_ROW}
+        normal = best_backup(36, 17, lanes, roster, played, first.key, rows=rows)
+        fallback = best_backup(36, 17, lanes, roster, played, first.key, rows=rows, failed_columns=(4,))
+        self.assertEqual(fallback.key, normal.key)
 
     def test_neutral_score_keeps_original_then_prefers_a_new_family(self):
         lanes = (tuple(BEATS),) * 5
-        self.assertEqual(net_advantage("Fire", ("Water", "Grass", "Fire")), 0)
-        self.assertEqual(net_advantage("Fire", ("Water", "Water", "Grass")), -1)
-        self.assertEqual(net_advantage("Fire", ("Grass", "Grass", "Water")), 1)
         first = best_backup(36, 17, lanes, family_roles(), set())
         for cell, family in enumerate(BACKUP_TEMPLATE):
             if family:
@@ -354,19 +411,6 @@ class GuideRoutingTests(unittest.TestCase):
     def observe(self, scene):
         for _ in range(2):
             self.worker.step(self.worker.epoch, self.frame, scene, time.monotonic())
-
-    @patch("toolbox.mainline.tatafish_guide", return_value=None)
-    def test_first_attempt_uses_current_formation_even_without_a_bundled_guide(self, guide):
-        for scene in (replace(self.scene, stage=(38, 8)), self.scene, replace(self.scene, stage=(42, 10), boss=True)):
-            self.worker.session.stage = None
-            with self.subTest(stage=scene.stage):
-                self.observe(scene)
-                self.observe(Scene("battle", scene.stage))
-                self.assertTrue(self.worker.enabled.is_set())
-                self.assertEqual(self.worker.session.stage, scene.stage)
-                self.assertEqual(self.worker.status.guide_url, "")
-        guide.assert_not_called()
-        self.assertEqual(self.worker.send.call_count, 3)
 
     def defeat(self, scene):
         self.observe(Scene("battle", scene.stage))

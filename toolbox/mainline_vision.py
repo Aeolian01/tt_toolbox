@@ -48,6 +48,15 @@ def check_stage_strokes(ink, stage):
     return int("".join(digits[:split])), int("".join(digits[split:]))
 
 
+def report_columns(image):
+    hsv = cv2.cvtColor(image[308:613], cv2.COLOR_BGR2HSV)
+    hue, saturation, brightness = cv2.split(hsv)
+    red = ((hue <= 13) | (hue >= 170)) & (saturation >= 100) & (brightness >= 120)
+    # The red background extends down both sides of the portraits.
+    return tuple(column for column, x in enumerate((77, 146, 215, 284, 353))
+                 if min(red[:, x - 29:x - 23].mean(), red[:, x + 23:x + 29].mean()) >= .60)
+
+
 @dataclass(frozen=True)
 class Scene:
     kind: str = "unknown"
@@ -57,6 +66,8 @@ class Scene:
     count: int | None = None
     map_retry: bool = False
     boss: bool = False
+    report_point: tuple[int, int] | None = None
+    failed_columns: tuple[int, ...] = ()
 
     @property
     def label(self):
@@ -77,9 +88,9 @@ class Detector:
         if "map" in self.templates:
             self.templates["map-label"] = self.templates["map"][52:70, 7:65]
 
-    def find(self, gray, name, bounds, threshold=.89):
+    def find(self, gray, name, bounds, threshold=.89, *, lit=True):
         template = self.templates.get(name)
-        return locate(gray, template, bounds, threshold, lit=True) if template is not None else None
+        return locate(gray, template, bounds, threshold, lit=lit) if template is not None else None
 
     def stage(self, gray, *, fight=False):
         left = 165 if fight else 151
@@ -132,9 +143,13 @@ class Detector:
             text = self.ocr.read([("zh-Hans-CN", image[431:492, 111:326])])[0]
             if "".join(text.split()).rstrip("？?") == "还可以上阵1只塔塔是否仍要继续":
                 return Scene("confirm-short", point=point)
-        if ((close := self.find(gray, "milestone-close", (190, 908, 242, 955), .94))
-                and self.find(gray, "milestone-star", (3, 60, 78, 899), .93)):
-            return self.milestone(image, close)
+        close = self.find(gray, "milestone-close", (190, 908, 242, 955), .94)
+        if close:
+            if (self.find(gray, "defeat-report-title", (105, 183, 326, 262), .92, lit=False)
+                    and all((gray[302:615, x:x + 5] > 215).mean() > .75 for x in (34, 391))):
+                return Scene("defeat-report", point=close, failed_columns=report_columns(image))
+            if self.find(gray, "milestone-star", (3, 60, 78, 899), .93):
+                return self.milestone(image, close)
         if (self.find(gray, "defeat", (121, 224, 313, 331))
                 and (point := self.find(gray, "retry", (91, 835, 244, 882)))):
             return Scene("defeat", point=point)
@@ -146,7 +161,9 @@ class Detector:
             point = boss_button or self.find(gray, "auto", start_row)
             if stage and point:
                 count = self.formation_count(gray)
-                return Scene("formation", stage, point, count == 15, count, boss=boss_button is not None)
+                report = self.find(gray, "formation-report-button", (8, 548, 74, 626), .92)
+                return Scene("formation", stage, point, count == 15, count, boss=boss_button is not None,
+                             report_point=report)
         if (self.find(gray, "map", (330, 737, 430, 830))
                 or (close and self.find(gray, "map-chapter-reward", (148, 40, 286, 78), .94))
                 or (close and self.find(gray, "map-label", (340, 790, 420, 830), .96))):

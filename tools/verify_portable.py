@@ -32,6 +32,7 @@ def check_gui_launch(root, data, env, command):
     entry.rename(root / "packaged_app.py")
     entry.write_text(
         "import os\n"
+        "import time\n"
         "from base64 import b64decode\n"
         "from av import CodecContext\n"
         "import tkinter as tk\n"
@@ -50,6 +51,11 @@ def check_gui_launch(root, data, env, command):
         "version_file = Path('version.txt')\n"
         "version = version_file.read_text(encoding='ascii').strip() if version_file.exists() else None\n"
         "assert root.title() == (f'{TITLE} {version}' if version else TITLE) and app.observe.get()\n"
+        "deadline = time.monotonic() + 15\n"
+        "while 'mainline' not in app.resources_ready and time.monotonic() < deadline:\n"
+        "    root.update()\n"
+        "    time.sleep(.05)\n"
+        "assert 'mainline' in app.resources_ready, app.note.get()\n"
         # Decode a 32x32 grey H.264 frame using the same path as the emulator preview.
         "codec = CodecContext.create('h264', 'r')\n"
         "sample = b64decode('AAAAAWdkAAqs2UloQAAAAwBAAAAMg8SJZYAAAAABaOvjyyLAAAAAAWWIhAAr//7Y5/MhHNA1VLNWIX8=')\n"

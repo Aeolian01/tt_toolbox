@@ -16,6 +16,36 @@ from build_sfx import REPO
 from build_update import TEST_BUILD, VERSION
 
 
+def version_number(tag):
+    if not isinstance(tag, str) or not VERSION.fullmatch(tag):
+        raise ValueError("无法确认正式热更新版本号。")
+    return tuple(map(int, tag[1:].split(".")))
+
+
+def manifest_data(envelope):
+    return json.loads(b64decode(json.loads(envelope)["payload"], validate=True))
+
+
+def github_current(source, version, hashes):
+    """Only GitHub's current, byte-identical release can advance the official feed."""
+    headers = {"User-Agent": "TataToolbox-Windows", "Cache-Control": "no-cache"}
+    if token := os.environ.get("GH_TOKEN"):
+        headers["Authorization"] = f"Bearer {token}"
+    request = Request(f"https://api.github.com/repos/{source}/releases/latest", headers=headers)
+    with urlopen(request, timeout=25) as response:
+        release = json.load(response)
+    latest = release["tag_name"]
+    if version_number(latest) > version_number(version):
+        return False
+    if latest != version or release["draft"] or release["prerelease"]:
+        raise ValueError("GitHub 最新正式版与待同步版本不一致，请核对后重试同步。")
+    published = {asset["name"]: asset.get("digest") for asset in release["assets"]}
+    for name, digest in hashes.items():
+        if published.get(name) != "sha256:" + digest:
+            raise ValueError(f"GitHub 附件缺失或 SHA-256 不匹配 · {name}")
+    return True
+
+
 def publish(directory, version, repo, token, source, *, preview=False, updates_only=False,
             bootstrap=False, test_candidate=False, runtime=False):
     bootstrap_files = {"test-launcher": "tt_toolbox_test.exe", "test-launcher-v2.1": "tt_toolbox_test.exe",
@@ -63,7 +93,7 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
             raise RuntimeError("无法连接 GitCode 发行版 API。") from None
 
     def build_id(envelope):
-        payload = json.loads(b64decode(json.loads(envelope)["payload"]))
+        payload = manifest_data(envelope)
         value = payload.get("test_build")
         if value is None:
             return ()
@@ -71,11 +101,28 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
             raise ValueError("测试构建标识无效。")
         return tuple(map(int, value.split(".")))
 
-    def publish_index(asset):
+    def check_official_index(previous, signed):
+        latest = api("GET", "/latest", {"type": "latest"}, allow_missing=True)
+        if latest is not None and not latest.get("prerelease") and latest.get("release_status") != "pre":
+            tag = latest["tag_name"]
+            if tag != version and version_number(tag) >= version_number(version):
+                raise ValueError("GitCode 最新正式版更高或版本号冲突，拒绝覆盖。")
+        if previous is not None and previous != signed:
+            tag = manifest_data(previous)["version"]
+            if version_number(tag) >= version_number(version):
+                raise ValueError("GitCode 索引版本更高或同版清单不同，拒绝覆盖。")
+
+    def read_index(asset):
         path = f"/contents/{asset.name}"
         current = api("GET", path, {"ref": "main"}, root=repository, allow_missing=True)
-        signed = asset.read_bytes()
         previous = b64decode(current["content"]) if current is not None else None
+        return current, previous
+
+    def publish_index(asset):
+        current, previous = read_index(asset)
+        signed = asset.read_bytes()
+        if not test_candidate:
+            check_official_index(previous, signed)
         if previous != signed:
             if test_candidate and previous is not None and build_id(signed) <= build_id(previous):
                 raise ValueError("该测试构建已被覆盖，请重新运行测试发布。")
@@ -85,7 +132,7 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
                        "author[email]": "tt-toolbox-release@users.noreply.github.com"}
             if current is not None:
                 payload["sha"] = current["sha"]
-            api("POST" if current is None else "PUT", path, payload=payload, root=repository)
+            api("POST" if current is None else "PUT", f"/contents/{asset.name}", payload=payload, root=repository)
         url = f"https://raw.gitcode.com/{repo}/raw/main/{asset.name}"
         # GitCode serves the raw manifest with a five-minute cache lifetime.
         deadline = time.monotonic() + 330
@@ -116,6 +163,8 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
             assets = [*parts, directory / "tt-runtime.json"]
         elif test_candidate:
             signed = index.read_bytes()
+            if manifest_data(signed)["version"] != version:
+                raise ValueError("测试清单版本号与待发布版本不一致。")
             build = build_id(signed)
             if not build:
                 raise ValueError("测试发布缺少构建标识。")
@@ -131,6 +180,10 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
             assets = [*parts, launcher, manifest]
     if any(not asset.is_file() for asset in assets):
         raise ValueError("缺少发布所需的启动器或签名清单。")
+    if index in assets:
+        data = manifest_data(index.read_bytes())
+        if data.get("format") != 2 or data.get("version") != version:
+            raise ValueError("正式清单格式或版本号与待发布版本不一致。")
     release = api("GET", f"/{version}")
     if release is None:
         release = api("POST", payload={"tag_name": version, "name": title, "body": description, "release_status": "pre"})
@@ -151,9 +204,11 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
                 raise RuntimeError(f"上传 GitCode 附件失败 · {asset.name}") from None
 
     # Verify the same anonymous URLs the launcher uses before marking the release latest.
+    hashes = {}
     for asset in assets:
         with asset.open("rb") as data:
             expected = file_digest(data, "sha256").digest()
+        hashes[asset.name] = expected.hex()
         request = Request(f"{browser}/{asset.name}", headers={"User-Agent": "TataToolbox-Windows"})
         for attempt in range(4):
             try:
@@ -172,10 +227,21 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
         if not release or not (release.get("prerelease") or release.get("release_status") == "pre"):
             raise RuntimeError("GitCode 发行版应保持预发布状态。")
         return
-    if index in assets or test_candidate:
-        publish_index(index)
+    if not test_candidate:
+        if index not in assets or not github_current(source, version, hashes):
+            print("Verified assets only. GitCode index and latest release unchanged.", flush=True)
+            return
+    publish_index(index)
+    # Raw content may take several minutes to refresh. Check the authoritative refs again.
+    _, current = read_index(index)
+    if current != index.read_bytes():
+        raise ValueError("等待缓存刷新期间清单已变化，停止设置最新版本。")
+    if not test_candidate:
+        if not github_current(source, version, hashes):
+            raise ValueError("等待缓存刷新期间 GitHub 已有更新版本，停止设置最新版本。")
+        check_official_index(current, index.read_bytes())
     api("PATCH", f"/{version}", payload={"name": title, "body": description, "release_status": "latest"})
-    latest = api("GET", "/latest")
+    latest = api("GET", "/latest", {"type": "latest"})
     if latest.get("tag_name") != version:
         raise RuntimeError("GitCode 的最新发行版标签与本次发布不一致。")
 

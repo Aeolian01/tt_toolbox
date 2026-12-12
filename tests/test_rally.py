@@ -435,24 +435,35 @@ class VisionTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.ocr.read.return_value = [text]
                 shown = self.detector.read(self.frame)
-                self.assertEqual(shown, Scene("day_card", close=(216, 380), day_heading=normalized))
+                self.assertEqual(shown, Scene("day_card", close=(216, 359), day_heading=normalized))
         action, _ = Session().step(shown, 1)
         self.assertTrue(action.valid_for(shown))
-        self.frame[377:384, 209:223] = 235
+        self.frame[356:363, 209:223] = 235
         covered = self.detector.read(self.frame)
         self.assertEqual(covered, Scene("day_card", day_heading="第十天"))
         self.assertFalse(action.valid_for(covered))
         self.assertIsNone(Session().step(covered, 2)[0])
-        self.frame[377:384, 209:223] = 0
+        self.frame[356:363, 209:223] = 0
         for text in ("", "第6天购买", "剩余6天", "第六关"):
             self.ocr.read.return_value = [text]
             self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
         self.ocr.read.return_value = ["第十天"]
         moved = self.detector.read(np.roll(self.frame, (9, -7), axis=(0, 1)))
-        self.assertEqual(moved.close, (209, 389))
+        self.assertEqual(moved.close, (209, 368))
         self.assertFalse(action.valid_for(moved))
         self.frame[301:348] //= 3
         self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
+
+    def test_two_day_cards_leave_only_a_narrow_gap_below_the_heading(self):
+        self.ocr.read.return_value = ["第3天"]
+        for left, right in ((153, 196), (203, 228), (235, 279)):
+            self.frame[256:303, left:right] = (40, 210, 255)
+        self.frame[320:475, 70:365] = self.frame[497:650, 70:365] = 175
+        shown = self.detector.read(self.frame)
+        self.assertEqual(shown, Scene("day_card", close=(216, 314), day_heading="第3天"))
+        action, _ = Session().step(shown, 1)
+        self.frame[310:318, 212:218] = 235
+        self.assertFalse(action.valid_for(self.detector.read(self.frame)))
 
     def test_grouped_rewards_take_priority_and_require_both_button_labels(self):
         self.place("result-title", 129, 165)

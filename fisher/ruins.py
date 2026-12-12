@@ -9,7 +9,7 @@ import unicodedata
 import cv2
 import numpy as np
 
-from toolbox.ocr import line_options, read_texts, text_options
+from toolbox.ocr import crop_consensus, line_options, read_texts, text_options
 from toolbox.recognition import RecognitionWait
 from toolbox.rewards import (REWARD_BUTTON_REGION, crop, grouped_reward_target, has_gacha_results,
                              normalized, reward_button_boxes, reward_button_crops, reward_button_point,
@@ -132,24 +132,37 @@ def balance_crops(frame, bounds):
     return crops, [crop(ink, box) for box in glyphs]
 
 
+def _odds_text(text):
+    line = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
+    # Keep all digits and signs, even in incomplete readings.
+    line = re.sub(r"^[^\d%+-]+|[^\d%+-]+$", "", line)
+    match = re.fullmatch(r"(\d{1,3})%(?:[+·∙・,.]?(5|8|10)%)?", line)
+    if match and int(match[1]) <= 100:
+        return int(match[1]), int(match[2] or 0)
+    return None
+
+
 def probability(*texts):
-    """Read the base percentage and its separately displayed friend bonus."""
-    base_only = None
-    for text in texts:
-        line = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
-        # The crop is the combat odds row. Keep all digits and signs, even in incomplete readings.
-        line = re.sub(r"^[^\d%+-]+|[^\d%+-]+$", "", line)
-        match = re.fullmatch(r"(\d{1,3})%(?:[+·∙・,.]?(5|8|10)%)?", line)
-        if match and int(match[1]) <= 100:
-            if match[2]:
-                return int(match[1]), int(match[2])
-            if base_only is None:
-                base_only = int(match[1])
-    return base_only, 0
+    return verified_probability(texts, None)
 
 
-def verified_probability(texts, template_text):
-    return probability(template_text or "", *texts)
+def verified_probability(groups, template_text):
+    """A friend bonus can only complete a reading with the same base percentage."""
+    template = _odds_text(template_text or "")
+    if template and template[1]:
+        return template
+    readings = []
+    for group in groups:
+        texts = (group,) if isinstance(group, str) else group
+        readings.append([value for text in texts if (value := _odds_text(text)) is not None])
+    base = template[0] if template else crop_consensus([b for b, _ in group] for group in readings)
+    if base is None:
+        return None, 0
+    bonuses = [[bonus for b, bonus in group if b == base and bonus] for group in readings]
+    if not any(bonuses):
+        return base, 0
+    bonus = crop_consensus(bonuses)
+    return (base, bonus) if bonus else (None, 0)
 
 
 @dataclass(frozen=True)
@@ -550,7 +563,7 @@ class RuinsDetector:
         texts = text_options(self.ocr, [*floor_crop, ("en-US", native_mask), (zh, chance), (zh, bright), (zh, row)])
         floor = self.floor(*texts[0]) if floor_crop else None
         glyphs = self.odds_glyphs.read_color(native_crop(raw, shifted((280, 846, 393, 870), offset)))
-        base, bonus = verified_probability(chain.from_iterable(texts[len(floor_crop):]), glyphs)
+        base, bonus = verified_probability(texts[len(floor_crop):], glyphs)
         return Scene("encounter", floor=floor, base_chance=base, bonus=bonus, action_points=points)
 
     def read_balance(self, texts, glyphs):
@@ -601,8 +614,14 @@ class RuinsDetector:
 
     @staticmethod
     def multiplier(*texts):
-        return next((value for text in texts
-                     if (value := number(text, r"(\d{1,3})倍[,、]?[场場]", 1, 999)) in MULTIPLIERS), None)
+        # These are alternative OCR passes over one badge. Never join digits separated by punctuation.
+        values = set()
+        for text in texts:
+            line = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
+            match = re.fullmatch(r"([1-9][0-9]{0,2})倍[,、]?[场場]", line)
+            if match and int(match[1]) in MULTIPLIERS:
+                values.add(int(match[1]))
+        return values.pop() if len(values) == 1 else None
 
 
 @dataclass(frozen=True)

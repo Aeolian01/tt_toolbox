@@ -344,6 +344,60 @@ class WaveRunTests(unittest.TestCase):
         navigate.assert_called_once()
         self.assertEqual(self.run.entry["state"], "complete")
 
+    def test_rally_dismisses_verified_wave_receipt_then_returns_after_deadline(self):
+        trip = Trip(self.device, self.ledger, Mock(), clock=lambda: self.now)
+        trip.run, trip.detector = self.run, Detector()
+        trip.active = True
+        self.run.store({"slot": self.start.isoformat(), "state": "returning"})
+        self.now += timedelta(minutes=15)
+        unknown = RallyScene("unknown")
+
+        def visit(frame, tick):
+            return trip.step(frame, SIZE, tick, unknown.kind, lambda _: unknown, self.runtime.allowed,
+                             safe=False, handle_popup=self.runtime.game.startup_popup)
+
+        receipt = np.full_like(self.device.screenshot.return_value, 15)
+        receipt[86:148, 109:323] = trip.detector.templates["receipt"][:, :, None]
+        self.assertEqual(trip.detector.read(receipt), Scene())
+        cv2.circle(receipt, (216, 430), 34, (240, 190, 200), -1)
+        blocked = receipt.copy()
+        blocked[175:185, 210:222] = 210
+        self.assertEqual(trip.detector.read(blocked), Scene())
+        visit(receipt, 1)
+        self.device.tap.assert_not_called()
+        self.device.screenshot.return_value = blocked
+        self.assertIn("重新核对", visit(receipt, 2))
+        self.device.screenshot.return_value = receipt
+        visit(receipt, 4)
+        self.assertIn("恭喜获得", visit(receipt, 5))
+        self.assertEqual(self.device.tap.call_args.args[0], (216, 180))
+        self.assertEqual(self.restore_run().entry["state"], "returning")
+        camp = cv2.imdecode(np.frombuffer((Path(__file__).parent / "assets/wave-camp-banner.png").read_bytes(),
+                                          np.uint8), cv2.IMREAD_COLOR)
+        visit(camp, 6)
+        self.assertIn("继续监听总攻", visit(camp, 7))
+        self.assertFalse(trip.active)
+        self.assertEqual(self.restore_run().entry["state"], "complete")
+        self.assertIsNone(self.step(trip.detector.read(receipt), 8))
+
+    def test_unrecognized_wave_return_saves_a_sample_during_rally(self):
+        rally = RallyRuntime(self.device, wave_path=self.ledger)
+        rally.begin(after_restart=True)
+        rally.watch.sample_dir = self.data
+        rally.wave.run, rally.wave.detector = self.run, self.detector
+        rally.wave.active = True
+        self.run.store({"slot": self.start.isoformat(), "state": "returning"})
+        self.device.focused_app.return_value = PACKAGE
+        self.detector.read.return_value = Scene()
+        detector = Mock()
+        detector.read.return_value = RallyScene("unknown")
+        with patch.object(rally.stop, "wait", side_effect=lambda _: detector.read.call_count == 3
+                          and rally.stop.set()):
+            rally.monitor(detector, SIZE)
+        self.assertEqual(len(list(self.data.glob("sample-*.png"))), 1)
+        self.assertTrue(self.run.pending)
+        self.device.tap.assert_not_called()
+
     def test_rally_prioritizes_an_unconfirmed_application_and_settlement(self):
         rally = RallyRuntime(self.device)
         rally.wave = Mock()

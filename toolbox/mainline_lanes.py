@@ -54,18 +54,23 @@ def enemy_lanes(frame):
     return tuple(lanes)
 
 
-def net_advantage(element, enemies):
-    return enemies.count(BEATS[element]) - sum(BEATS[enemy] == element for enemy in enemies)
+def matchup_score(element, enemies):
+    """Count clean counters, neutral matchups, and mutual counters in priority order."""
+    beats_an_enemy = BEATS[element] in enemies
+    beaten_by_an_enemy = any(BEATS[enemy] == element for enemy in enemies)
+    if beaten_by_an_enemy:
+        return 0, 0, int(beats_an_enemy)
+    return int(beats_an_enemy), int(not beats_an_enemy), 0
 
 
 def row_score(left, right, lanes, cells):
     roles = family_roles()
-    first = net_advantage(roles[left][0], lanes[cells[0] % 5])
-    second = net_advantage(roles[right][0], lanes[cells[1] % 5])
-    return (first > 0) + (second > 0), -((first < 0) + (second < 0))
+    first = matchup_score(roles[left][0], lanes[cells[0] % 5])
+    second = matchup_score(roles[right][0], lanes[cells[1] % 5])
+    return tuple(a + b for a, b in zip(first, second, strict=True))
 
 
-def yellow_options(lanes, template, available, rows, preferred, previous, limit):
+def yellow_options(lanes, template, available, rows, preferred, previous, limit, failed_members, retained_board):
     """Match each family once to the yellow cells, keeping only the best options.
 
     A mask records occupied yellow cells. Processing pinned families first without
@@ -73,7 +78,8 @@ def yellow_options(lanes, template, available, rows, preferred, previous, limit)
     """
     pinned = {template[cell]: group for cell, group in YELLOW_GROUP_BY_CELL.items() if template[cell]}
     empty = (None,) * len(YELLOW_CELLS)
-    states = {0: [((0, 0, 0, 0, 0), empty)]}
+    moved_bit = 1 << len(YELLOW_CELLS)
+    states = {0: [((0, 0, 0, 0, 0, 0), empty)]}
     roles = family_roles()
     for family in (*pinned, *available):
         required = family in pinned
@@ -83,26 +89,31 @@ def yellow_options(lanes, template, available, rows, preferred, previous, limit)
         for index, cell in enumerate(YELLOW_CELLS):
             if group is not None and group != YELLOW_GROUP_BY_CELL[cell]:
                 continue
-            edge = net_advantage(roles[family][0], lanes[cell % 5])
-            choices.append((index, edge > 0, edge < 0, family not in previous, template[cell] == family))
+            score = matchup_score(roles[family][0], lanes[cell % 5])
+            members = failed_members.get(cell % 5)
+            moved = members is not None and family not in members
+            kept = members is None and retained_board[cell] == family
+            choices.append((index, score, family not in previous, kept, moved))
         # Descending masks prevent a newly added family from filling a second cell.
         for mask in sorted(states, reverse=True):
             options = states.pop(mask) if required else states[mask]
-            for index, win, loss, fresh, kept in choices:
+            for index, (win, neutral, mutual), fresh, kept, moved in choices:
                 bit = 1 << index
                 if mask & bit:
                     continue
-                bucket = states.setdefault(mask | bit, [])
-                for (wins, losses, priority, changed, retained), placed in options:
-                    rank = (wins + win, losses - loss, priority + is_preferred, changed + fresh, retained + kept)
+                # Keep options that change a failed column separate from those that don't.
+                bucket = states.setdefault(mask | bit | (moved_bit if moved else 0), [])
+                for (wins, neutrals, mutuals, priority, changed, retained), placed in options:
+                    rank = (wins + win, neutrals + neutral, mutuals + mutual,
+                            priority + is_preferred, changed + fresh, retained + kept)
                     bucket.append((rank, placed[:index] + (family,) + placed[index + 1:]))
                 bucket.sort(key=itemgetter(0), reverse=True)
                 del bucket[limit:]
-    return states.get((1 << len(YELLOW_CELLS)) - 1, ())
+    return states.get(moved_bit - 1, ()), states.get(2 * moved_bit - 1, ())
 
 
 def best_backup(chapter, stage, lanes, present, played, previous=None, *, candidates=tuple(BACKUP_POOL),
-                rows=None, template=BACKUP_TEMPLATE, preferred=()):
+                rows=None, template=BACKUP_TEMPLATE, preferred=(), failed_columns=()):
     if not lanes or len(lanes) != 5 or not all(lanes):
         return None
     present = set(present)
@@ -111,31 +122,16 @@ def best_backup(chapter, stage, lanes, present, played, previous=None, *, candid
     rows = rows or {}
     if not required <= present or not can_fill_yellow(available, rows, template):
         return None
-    # Each played board can rule out at most one yellow assignment per blue layout.
-    yellow = yellow_options(lanes, template, available, rows, set(preferred).intersection(available),
-                            set(previous or ()), len(played) + 1)
-    blue = []
-    for left, right in BLUE_ROWS:
-        pair = (template[left], template[right])
-        blue.append([(row_score(*order, lanes, (left, right)), order) for order in (pair, pair[::-1])])
-
-    best_rank = board = None
-    for layout in product(*blue):
-        base = list(template)
-        blue_wins = blue_losses = 0
-        for (left, right), ((wins, losses), pair) in zip(BLUE_ROWS, layout, strict=True):
-            base[left], base[right] = pair
-            blue_wins += wins
-            blue_losses += losses
-        for (wins, losses, priority, changed, retained), picks in yellow:
-            for cell, family in zip(YELLOW_CELLS, picks, strict=True):
-                base[cell] = family
-            if tuple(base) in played:
-                continue
-            rank = (wins + blue_wins, losses + blue_losses, priority, changed, retained)
-            if best_rank is None or rank > best_rank:
-                best_rank, board = rank, tuple(base)
-            break
+    board = None
+    previous_units = set(previous or ()) - {None}
+    if failed_columns and len(previous_units) == len(CORE_CELLS) and required <= previous_units:
+        same_team = [family for family in available if family in previous_units]
+        if set(same_team) | required == previous_units and can_fill_yellow(same_team, rows, template):
+            failed_members = {column: frozenset(previous[column::5]) for column in failed_columns}
+            board = best_backup_board(lanes, played, previous_units, same_team, rows, template, (),
+                                      failed_members, previous)
+    if board is None:
+        board = best_backup_board(lanes, played, previous_units, available, rows, template, preferred, {}, template)
     if board is None:
         return None
     chosen = [family for family in board if family in available]
@@ -144,3 +140,45 @@ def best_backup(chapter, stage, lanes, present, played, previous=None, *, candid
         chosen = [board[cell] for cell in YELLOW_CELLS]
     units = tuple(Unit(family, backup_name(family), "") if family else None for family in board)
     return Guide(chapter, (stage,), "", "", units, backup_names=tuple(backup_name(family) for family in chosen))
+
+
+def best_backup_board(lanes, played, previous, available, rows, template, preferred, failed_members, retained_board):
+    # Each played board can rule out at most one yellow assignment per blue layout.
+    yellow, swapped = yellow_options(lanes, template, available, rows, set(preferred).intersection(available),
+                                     previous, len(played) + 1, failed_members, retained_board)
+    blue = []
+    for left, right in BLUE_ROWS:
+        pair = (template[left], template[right])
+        blue.append([(row_score(*order, lanes, (left, right)), order) for order in (pair, pair[::-1])])
+
+    best_rank = board = None
+    for layout in product(*blue):
+        base = list(template)
+        blue_wins = blue_neutrals = blue_mutuals = 0
+        for (left, right), ((wins, neutrals, mutuals), pair) in zip(BLUE_ROWS, layout, strict=True):
+            base[left], base[right] = pair
+            blue_wins += wins
+            blue_neutrals += neutrals
+            blue_mutuals += mutuals
+        blue_cells = (cell for pair in BLUE_ROWS for cell in pair)
+        blue_retained = 0
+        blue_swapped = False
+        if failed_members:
+            for cell in blue_cells:
+                members = failed_members.get(cell % 5)
+                blue_swapped |= members is not None and base[cell] not in members
+                blue_retained += members is None and base[cell] == retained_board[cell]
+        options = yellow
+        if failed_members:
+            options = sorted((*yellow, *swapped), key=itemgetter(0), reverse=True) if blue_swapped else swapped
+        for (wins, neutrals, mutuals, priority, changed, retained), picks in options:
+            for cell, family in zip(YELLOW_CELLS, picks, strict=True):
+                base[cell] = family
+            if tuple(base) in played:
+                continue
+            rank = (wins + blue_wins, neutrals + blue_neutrals, mutuals + blue_mutuals,
+                    priority, changed, retained + blue_retained)
+            if best_rank is None or rank > best_rank:
+                best_rank, board = rank, tuple(base)
+            break
+    return board

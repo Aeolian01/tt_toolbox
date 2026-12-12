@@ -134,14 +134,20 @@ def find_popup_target(image, size, *, allow_close_mark=True, after_wave_ranking=
             return WAVE_RANKING, (round(x * size[0] / 432), round(blank_y * size[1] / height))
     confirm = locate(gray, _WAVE_CONFIRM, (145, height-165, 287, height-30), .91, lit=True)
     # The blurred ranking title also identifies rewards when the previous click was missed.
-    if confirm and (after_wave_ranking or locate(gray, _WAVE_REWARD_BACKDROP, title_area, .94)):
+    backdrop = confirm and locate(gray, _WAVE_REWARD_BACKDROP, title_area, .94)
+    if confirm and (after_wave_ranking or backdrop):
         x, y = confirm
         green = cv2.inRange(canvas[y-8:y+9, x-150:x+150], (15, 155, 75), (100, 255, 180))
         gap = gray[y-160:y-100, 70:362]
         rewards = cv2.cvtColor(canvas[height*35//100:height*55//100, 35:397], cv2.COLOR_BGR2HSV)
         glow = cv2.inRange(rewards, (106, 80, 115), (162, 255, 255))
-        if (np.mean(green[:, :65] > 0) >= .85 and np.mean(green[:, -65:] > 0) >= .85
-                and np.mean(gap < 95) >= .9 and np.mean(glow > 0) >= .025):
+        prizes = np.mean(gap < 95) >= .9 and np.mean(glow > 0) >= .025
+        if not prizes and backdrop and abs(backdrop[0] - x) <= 12:
+            # The ranking backdrop also verifies prizes with different colors and row counts.
+            items = cv2.cvtColor(canvas[height*30//100:y-45, 35:397], cv2.COLOR_BGR2HSV)
+            colored = cv2.inRange(items, (0, 60, 150), (179, 255, 255))
+            prizes = cv2.countNonZero(colored) >= 1500 and np.mean(items[:, :, 2] < 120) > .5
+        if prizes and np.mean(green[:, :65] > 0) >= .85 and np.mean(green[:, -65:] > 0) >= .85:
             return WAVE_REWARDS, (round(x * size[0] / 432), round(y * size[1] / height))
     if allow_close_mark and not in_activity:
         point = _close_mark(canvas, gray, size)

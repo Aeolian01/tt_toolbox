@@ -14,7 +14,8 @@ from rally.session import Session as RallySession
 from .android import AdbDevice, InputGate
 from .connections import DeviceChoice
 from .local import DEFAULTS, MAINLINE_CLEAR_DIRECTORY
-from .mainline import LABELS as MAINLINE_LABELS, Runtime as MainlineRuntime, Session as MainlineSession
+from .mainline import (LABELS as MAINLINE_LABELS, BattleReport, Runtime as MainlineRuntime,
+                       Session as MainlineSession)
 from .mainline_guides import source_label
 from .mvp_runtime import Runtime as MvpRuntime
 from .wave import LABELS as WAVE_LABELS, current_slot
@@ -56,6 +57,7 @@ class Status:
     detail: str = ""
     guide_url: str = ""
     unrecognized: tuple = ()
+    battle_report: BattleReport | None = None
 
 
 def fishing_config(values, observe):
@@ -256,7 +258,7 @@ class ModeRuntime:
             source = source_label(status.guide_url)
             counts = f"本关已试 {status.attempts} 套攻略阵容" if status.attempts else ""
             return Status(phase, status.message, counts, status.frame,
-                          runtime.enabled.is_set(), source, status.guide_url, status.unrecognized)
+                          runtime.enabled.is_set(), source, status.guide_url, status.unrecognized, status.battle_report)
         if self.mode == "wave":
             return Status(WAVE_LABELS[status.scene.kind], status.message, frame=status.frame,
                           running=runtime.allowed(), detail=runtime.immediate.notice)

@@ -8,7 +8,7 @@ import unicodedata
 import cv2
 
 from fisher.ruins_odds import GLYPH_ASSET, OddsGlyphs
-from toolbox.ocr import read_texts
+from toolbox.ocr import crop_consensus, text_options
 
 
 BALANCE_STEP = 100
@@ -148,7 +148,18 @@ def read_wan_digits(gray):
     return None
 
 
-def read_lobby_balance(image, region, texts, ocr):
+def calibrated_balance(groups, digits, shape):
+    """Require agreement across the readable crops of the same anchored label."""
+    def parse(text):
+        if digits or shape:
+            # The white rim of the coin can produce a vertical stroke before the digits.
+            text = text.lstrip().removeprefix("|").lstrip()
+        return read_balance((text,), decimal_shape=shape, integer_digits=digits, verify_whole_wan=True)
+
+    return crop_consensus(map(parse, group) for group in groups)
+
+
+def read_lobby_balance(image, region, groups, ocr):
     """Reframe the coin label if the first OCR crops cannot confirm all digits."""
     x, y, w, h = region
     pad = max(1, round(h * .22))
@@ -157,7 +168,8 @@ def read_lobby_balance(image, region, texts, ocr):
     gray = coin_label_gray(expanded)
     shape = wan_shape(gray)
     digits = 0 if shape else integer_digit_count(gray)
-    balance = read_balance(texts, decimal_shape=shape, integer_digits=digits, verify_whole_wan=True)
+    groups = [(group,) if isinstance(group, str) else group for group in groups]
+    balance = calibrated_balance(groups, digits, shape)
     if balance is not None:
         return balance
 
@@ -173,12 +185,12 @@ def read_lobby_balance(image, region, texts, ocr):
         tight = cv2.resize(tight, None, fx=.68 * scale, fy=.57 * scale, interpolation=cv2.INTER_AREA)
         padded = cv2.copyMakeBorder(255 - tight, 6, 6, 7, 7, cv2.BORDER_CONSTANT, value=255)
         crops.append(("zh-Hans-CN", padded))
-    reframed = [*texts, *read_texts(ocr, crops)]
-    balance = read_balance(reframed, decimal_shape=shape, integer_digits=digits, verify_whole_wan=True)
+    groups.extend(text_options(ocr, crops))
+    balance = calibrated_balance(groups, digits, shape)
     if balance is not None:
         return balance
-    balance = read_balance([*reframed, *read_texts(ocr, enlarged_balance_crops(expanded, image.shape[1]))],
-                           decimal_shape=shape, integer_digits=digits, verify_whole_wan=True)
+    groups.extend(text_options(ocr, enlarged_balance_crops(expanded, image.shape[1])))
+    balance = calibrated_balance(groups, digits, shape)
     return balance if balance is not None else read_wan_digits(gray)
 
 

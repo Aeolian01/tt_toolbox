@@ -24,11 +24,14 @@ from .recognition import RecognitionWait, RecognitionWatch
 
 
 LABELS = {"unknown": "主线画面待识别", "home": "游戏主页", "formation": "上阵", "battle": "主线战斗",
-          "map": "主线地图", "defeat": "挑战失败", "victory": "挑战胜利",
+          "map": "主线地图", "defeat": "挑战失败", "defeat-report": "失败战报", "victory": "挑战胜利",
           "unlock": "里程碑待解锁", "milestone": "里程碑奖励", "confirm-short": "少一只上阵确认"}
 TRANSITION_SECONDS = 8
 CHAPTER_SETTLE_SECONDS = 3
 MAX_START_RETRIES = 2
+REPORT_SETTLE_SECONDS = 1.5
+REPORT_CLOSE_SECONDS = 3
+MAX_REPORT_CLOSE_ATTEMPTS = 3
 RECOVERY_SECONDS = 60
 UNLOCK_SECONDS = 16
 UNLOCK_ANIMATION_START = 2
@@ -51,6 +54,21 @@ class MissingPlacement:
     cell: int
 
 
+@dataclass(frozen=True)
+class BattleReport:
+    stage: tuple[int, int]
+    board: tuple
+    columns: tuple[int, ...]
+    frame: object = field(compare=False, repr=False)
+
+    @property
+    def label(self):
+        chapter, level = self.stage
+        columns = "、".join(str(column + 1) for column in self.columns)
+        result = f"标红第 {columns} 列" if columns else "未确认标红列"
+        return f"{chapter}-{level} · {result}"
+
+
 @dataclass
 class Session:
     stage: tuple[int, int] | None = None
@@ -64,6 +82,7 @@ class Session:
     backups: dict = field(default_factory=dict)
     backup_names: tuple[str, ...] = ()
     original_board: tuple | None = None
+    last_report: BattleReport | None = None
 
     def attempt_keys(self):
         return self.tried.setdefault(self.stage, set())
@@ -120,10 +139,18 @@ class Status:
     unrecognized: tuple[MissingPlacement, ...] = ()
     backup_attempts: int = 0
     backup_names: tuple[str, ...] = ()
+    battle_report: BattleReport | None = None
 
 
 class Cancelled(Exception):
     pass
+
+
+def same_controls(scene, previous):
+    """The optional report icon can flicker independently of the formation controls."""
+    if previous is None or scene.kind != "formation":
+        return scene == previous
+    return scene == replace(previous, report_point=scene.report_point)
 
 
 def check_lanes(frame, expected):
@@ -243,6 +270,12 @@ class Runtime:
         self.chapter_ready_at = None
         self.deadline = 0.
         self.unknown_since = None
+        self.backup_fight = None
+        self.backup_confirmed = False
+        self.report_battle = None
+        self.retry_report = None
+        self.report_ready_at = None
+        self.report_close_attempts = 0
 
     def configure(self, *, save_clear_screenshots=False, clear_screenshot_folder="", **backup_options):
         self.configure_backup(**backup_options)
@@ -290,7 +323,8 @@ class Runtime:
         self.native_frame = native
         frame = cv2.resize(native, SIZE, interpolation=cv2.INTER_AREA)
         scene = self.detector.read(frame)
-        if (scene.kind == "unknown" and self.session.stage and self.transition != "defeat"
+        if (scene.kind == "unknown" and self.session.stage
+                and self.transition not in {"defeat", "open-report", "close-report"}
                 and self.live(self.epoch)):
             scene = self.detector.victory(frame)
         return frame, scene
@@ -304,7 +338,8 @@ class Runtime:
         self.status = Status(frame, scene, message, stage, len(self.session.tried.get(stage, ())),
                              self.session.guide_url if same_stage else "", same_stage and self.session.guide_cached,
                              tuple(self.session.unrecognized.values()) if same_stage else (),
-                             len(self.session.backups.get(stage, ())), self.session.backup_names if same_stage else ())
+                             len(self.session.backups.get(stage, ())), self.session.backup_names if same_stage else (),
+                             self.session.last_report)
 
     def halt(self, epoch, frame, scene, message):
         if self.live(epoch):
@@ -361,18 +396,18 @@ class Runtime:
         finally:
             self.touch.release(wait=True)
 
-    def click(self, epoch, frame, scene, transition, *, verify=None):
+    def click(self, epoch, frame, scene, transition, *, verify=None, point=None):
         board_unconfirmed = False
 
         def check(fresh, current):
             nonlocal board_unconfirmed
             board_unconfirmed = False
-            if current != scene:
+            if not same_controls(current, scene) or (transition == "open-report" and current.report_point != point):
                 return False
             board_unconfirmed = verify is not None and not verify(fresh, self.native_frame)
             return not board_unconfirmed
 
-        sent = self.send(epoch, scene.point, check)
+        sent = self.send(epoch, point if point is not None else scene.point, check)
         if sent and self.live(epoch) and transition in {"fight", "confirm-short"}:
             level = self.pending_start.player_level if self.pending_start is not None else None
             self.clear_screenshots.opening(scene, self.native_frame,
@@ -396,6 +431,10 @@ class Runtime:
 
     def set_stage(self, stage):
         if stage != self.session.stage:
+            self.backup_fight = None
+            self.backup_confirmed = False
+            self.report_battle = None
+            self.retry_report = None
             self.session.stage = stage
             self.session.failed = None
             self.session.original_board = None
@@ -455,6 +494,10 @@ class Runtime:
     def record_fight(self, attempt):
         self.session.record_attempt(attempt)
         self.session.failed = None
+        self.retry_report = None
+        guide, board = attempt if attempt is not None else (None, None)
+        self.backup_fight = (self.session.stage, board) if guide is not None and guide.backup_names else None
+        self.backup_confirmed = False
 
     def send_fight(self, epoch, frame, scene, attempt, verify=None):
         try:
@@ -469,7 +512,7 @@ class Runtime:
 
     def retry_start(self, epoch, frame, scene):
         pending = self.pending_start
-        if pending is None or scene != pending.scene or scene.stage != self.session.stage:
+        if pending is None or not same_controls(scene, pending.scene) or scene.stage != self.session.stage:
             self.halt(epoch, frame, scene, "开战前的关卡、上阵人数或按钮已变化，请核对后按 F8。")
             return
         if pending.retries >= MAX_START_RETRIES:
@@ -572,14 +615,67 @@ class Runtime:
         self.verified_board = guide.key, verify
         self.start_fight(epoch, fresh, current, verify=verify, attempt=(guide, guide.key), expected_count=count)
 
+    def close_report(self, epoch, frame, scene):
+        if self.report_close_attempts >= MAX_REPORT_CLOSE_ATTEMPTS:
+            self.halt(epoch, frame, scene, "多次尝试后战报仍未关闭，请手动关闭后按 F8。")
+            return
+        stage, _ = self.report_battle
+
+        def check(_, current):
+            # Portrait animations can change the detected columns while the close button stays in place.
+            return self.session.stage == stage and current.kind == "defeat-report" and current.point == scene.point
+
+        sent = self.send(epoch, scene.point, check)
+        if not self.live(epoch):
+            return
+        self.report_close_attempts += 1
+        self.transition = "close-report"
+        self.deadline = time.monotonic() + REPORT_CLOSE_SECONDS
+        self.previous = None
+        progress = f"{self.report_close_attempts}/{MAX_REPORT_CLOSE_ATTEMPTS}"
+        message = (f"已点击关闭战报（{progress}），等待游戏确认。"
+                   if sent else f"关闭前暂未确认战报（{progress}），稍后重新核对。")
+        self.publish(frame, scene, message)
+
+    def advance_report(self, epoch, frame, scene, now, *, columns_stable):
+        stage, board = self.report_battle
+        same_formation = scene.kind == "formation" and scene.stage == stage
+        if self.transition == "open-report":
+            if scene.kind == "defeat-report":
+                if self.report_ready_at is None:
+                    self.report_ready_at = now + REPORT_SETTLE_SECONDS
+                    self.publish(frame, scene, "已打开失败战报，等待弹窗稳定。")
+                if now < self.report_ready_at:
+                    return True
+                report = BattleReport(stage, board, scene.failed_columns if columns_stable else (), frame)
+                self.session.last_report = report
+                self.retry_report = report
+                self.close_report(epoch, frame, scene)
+                return True
+            if same_formation and now < self.deadline:
+                return True
+        elif scene.kind == "defeat-report":
+            if now >= self.deadline:
+                self.close_report(epoch, frame, scene)
+            return True
+
+        self.transition = self.report_battle = None
+        if same_formation:
+            return False
+        self.halt(epoch, frame, scene, "战报操作后未确认回到原关卡上阵页，请核对后按 F8。")
+        return True
+
     def step(self, epoch, frame, scene, now):
         if not self.live(epoch):
             return
-        stable = scene == self.previous
+        previous = self.previous
+        stable = same_controls(scene, previous)
+        same_report = (previous is not None and scene.kind == previous.kind == "defeat-report"
+                       and scene.point == previous.point)
         self.previous = scene
         if not stable:
             self.chapter_ready_at = None
-        if scene.kind in {"battle", "victory", "defeat"}:
+        if scene.kind in {"battle", "victory", "defeat", "defeat-report"}:
             self.pending_start = None
         if self.resume_until is not None and now >= self.resume_until:
             issue = RecognitionWait("游戏重开后仍未确认主线，请回到主线地图后按 F8。")
@@ -590,6 +686,17 @@ class Runtime:
             if scene.kind in {"unlock", "unknown"}:
                 return
             if scene.kind == "milestone" and now < self.deadline - UNLOCK_SECONDS + UNLOCK_ANIMATION_START:
+                return
+        if self.transition in {"open-report", "close-report"}:
+            if scene.kind != "unknown" and (stable or same_report):
+                self.unknown_since = None
+                if self.advance_report(epoch, frame, scene, now, columns_stable=stable):
+                    return
+            else:
+                # A changing scene must not keep postponing the report deadline.
+                if now >= self.deadline:
+                    issue = RecognitionWait("战报操作超时，未确认战报或原关卡上阵页，请核对后按 F8。")
+                    self.halt(epoch, frame, scene, self.watch.observe(issue, now, frame) or issue)
                 return
         if scene.kind == "unknown":
             if self.resume_until is not None:
@@ -608,8 +715,8 @@ class Runtime:
         self.clear_screenshots.observe(scene, self.transition, self.session.stage)
         # The chapter introduction can still block input after the button becomes visible.
         if scene.kind == "formation" and self.transition not in {"fight", "confirm-short"}:
-            previous = self.session.stage
-            if (previous and scene.stage[0] > previous[0]) or (previous is None and scene.stage[1] == 1):
+            prior_stage = self.session.stage
+            if (prior_stage and scene.stage[0] > prior_stage[0]) or (prior_stage is None and scene.stage[1] == 1):
                 if self.chapter_ready_at is None:
                     self.chapter_ready_at = now + CHAPTER_SETTLE_SECONDS
                     self.publish(frame, scene, f"已进入第 {scene.stage[0]} 章，等待上阵页稳定后开战。")
@@ -662,6 +769,17 @@ class Runtime:
                 return
             self.resume_until = None
         if scene.kind == "formation":
+            if self.report_battle:
+                if scene.stage != self.report_battle[0]:
+                    self.halt(epoch, frame, scene, "未确认回到原关卡上阵页，请核对后按 F8。")
+                    return
+                if scene.report_point and scene.report_point == previous.report_point:
+                    if self.click(epoch, frame, scene, "open-report", point=scene.report_point):
+                        self.report_ready_at = None
+                        self.report_close_attempts = 0
+                        self.publish(frame, scene, "已回到原关卡，正在打开上阵页的失败战报。")
+                    return
+                self.report_battle = None
             if scene.stage == self.session.failed:
                 self.fight_with_guide(epoch, frame, scene)
             else:
@@ -672,14 +790,22 @@ class Runtime:
             if scene.stage is not None:
                 self.set_stage(scene.stage)
                 self.session.failed = None
+                if self.backup_fight and self.backup_fight[0] == scene.stage:
+                    self.backup_confirmed = True
             self.publish(frame, scene, "等待游戏战斗结束。")
         elif scene.kind == "defeat":
             if self.session.stage is None:
                 self.halt(epoch, frame, scene, "请在游戏中回到主线上阵页，再按 F8。")
                 return
             self.session.failed = self.session.stage
+            backup = self.backup_fight if self.backup_confirmed else None
+            self.backup_fight = None
+            self.backup_confirmed = False
             if self.click(epoch, frame, scene, "defeat"):
+                self.report_battle = backup
                 self.publish(frame, scene, "战败，正在返回上阵页。")
+        elif scene.kind == "defeat-report":
+            self.halt(epoch, frame, scene, "请先关闭游戏内战报，再按 F8。")
         elif scene.kind == "victory" and self.session.stage:
             if self.click(epoch, frame, scene, "victory"):
                 self.publish(frame, scene, "挑战胜利，正在进入下一关。")

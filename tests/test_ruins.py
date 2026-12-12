@@ -53,6 +53,22 @@ class ProbabilityTests(unittest.TestCase):
         self.assertEqual(result, (20, 5))
         self.assertEqual(Expedition(20).step(encounter(*result), 10), (Move("retreat"), ""))
 
+    def test_bonus_must_belong_to_the_confirmed_base(self):
+        self.assertEqual(verified_probability(("90%+5%", "20%"), "20%"), (20, 0))
+        self.assertEqual(verified_probability(("90%+5%", "20%+8%"), "20%"), (20, 8))
+        self.assertEqual(verified_probability(("90%+5%", "20%+8%"), "20%+10%"), (20, 10))
+        self.assertEqual(probability("90%+5%", "20%", "20%+5%"), (20, 5))
+
+    def test_conflicting_odds_wait_instead_of_crossing_the_retreat_threshold(self):
+        for groups in ((("90%+5%", "90 % + 5 %"), ("20%+5%",)), (("25%+5%",), ("25%+8%",)),
+                       (("20%", "90%"),)):
+            with self.subTest(groups=groups):
+                result = verified_probability(groups, None)
+                self.assertEqual(result, (None, 0))
+                move, reason = Expedition(20).step(encounter(*result), 10)
+                self.assertIsNone(move)
+                self.assertIn("胜率", reason)
+
     def test_decision_and_exact_threshold_use_combined_chance(self):
         run = Expedition(20)
         run.acknowledge(Scene("entrance"), 0)
@@ -624,6 +640,11 @@ class RecognitionTests(unittest.TestCase):
                 ocr.read.return_value = [text]
                 scene = detector.read(frame, "advance", read_counters=False)
                 self.assertEqual(scene.multiplier, expected)
+
+    def test_floor_multiplier_rejects_conflicting_retries_or_a_decimal(self):
+        self.assertEqual(RuinsDetector.multiplier("１００ 倍 場", "100倍场"), 100)
+        self.assertIsNone(RuinsDetector.multiplier("10倍场", "100倍场"))
+        self.assertIsNone(RuinsDetector.multiplier("1·0倍场", "1，0倍场", "010倍场"))
 
     def test_resampled_entry_badge_needs_a_clear_match_to_recover(self):
         detector = RuinsDetector(None)

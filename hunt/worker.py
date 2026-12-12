@@ -23,7 +23,7 @@ from .runtime import Controller
 from .session import CAROUSEL_ACTIONS, Ledger, TOTAL_BUDGET_BLOCK, Scene, Session
 from .sweep import NATIVE_CHECK_AGE, SweepMonitor
 from .touch import HeldTouch
-from .vision import Profile, Reading, SHAMAN_EDGES
+from .vision import Profile, Reading, SHAMAN_EDGES, login_interrupted
 
 
 FARM_BALANCE_INTERVAL = 3
@@ -760,8 +760,11 @@ class Worker:
                     navigation = None
                     if foreground and can_navigate() and self.image is not None and not self.size_mismatch:
                         in_activity = reading.scene.screen != "unknown"
-                        navigation = self.game.startup_popup(self.image, self.profile.size, now, can_navigate,
-                                                             in_activity=in_activity)
+                        if not in_activity and login_interrupted(self.image, self.ocr):
+                            navigation = "游戏提示已在另一台设备登录，请手动重新登录。"
+                        else:
+                            navigation = self.game.startup_popup(self.image, self.profile.size, now, can_navigate,
+                                                                 in_activity=in_activity)
                         if in_activity or navigation:
                             self.navigator.reset()
                         else:

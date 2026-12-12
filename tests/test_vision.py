@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
-from hunt.coins import _digit_templates, read_balance, read_lobby_balance
+from hunt.coins import _digit_templates, calibrated_balance, read_balance, read_lobby_balance
 from hunt.density import SweepFloor, SweepTrack
 from hunt.score import ScoreBadge, parse_player_score
 from hunt.sweep import SweepMonitor
@@ -311,6 +311,27 @@ class Vision(unittest.TestCase):
                 self.assertEqual(result.scene.coins, int(label))
                 ocr.read.assert_called_once()
 
+    def test_arena_checks_disagreeing_digits_before_using_the_first_amount(self):
+        profile = self.arena_wallet("7178")
+        ocr = Mock()
+        ocr.read.return_value = ["1178", "7178", "| 7178"]
+        self.assertEqual(profile.read(self.image, ocr).scene.coins, 7178)
+        ocr.read.assert_called_once()
+        ocr.read.side_effect = [["7178", "1178", ""], ["1178", "7178", "", "", "", ""]]
+        reading = profile.read(self.image, ocr)
+        self.assertIsNone(reading.scene.coins)
+        self.assertIsNotNone(reading.balance_crop)
+
+    def test_calibrated_balance_counts_each_crop_once_and_checks_the_decimal(self):
+        groups = [("1178", "1 178", "》1178"), ("7178",)]
+        self.assertIsNone(calibrated_balance(groups, 4, None))
+        self.assertEqual(calibrated_balance([*groups, ("7178",)], 4, None), (7178, 1))
+        self.assertIsNone(calibrated_balance([("7178", "1178")], 4, None))
+        self.assertIsNone(calibrated_balance([("5.37万",), ("5.87万",)], 0, (1, 2)))
+        self.assertIsNone(calibrated_balance([("| 37 万",), ("537 万",)], 0, (1, 2)))
+        self.assertEqual(calibrated_balance([("丐 37 万",), ("巧 · 37 万",), ("| 5 · 37 万",)],
+                                            0, (1, 2)), (53700, 100))
+
     def test_arena_checks_wan_label_layout_before_accepting_a_lock_balance(self):
         profile = self.arena_wallet("")
         for x in (33, 41, 53, 61):
@@ -479,6 +500,14 @@ class Vision(unittest.TestCase):
         self.assertEqual((reading.scene.coins, reading.scene.locks), (None, None))
         reading = profile.read(self.image, FakeOcr(["20", "20"]), exit_only=True, recheck_exit=True)
         self.assertEqual(reading.scene.screen, "unknown")
+
+    def test_conflicting_supported_room_multipliers_block_even_exit_recheck(self):
+        profile = self.profile()
+        for labels, expected in ((["２００ 倍 场", ""], "arena"), (["200", "1 倍 场"], "unknown"),
+                                 (["1", "200"], "unknown"), (["2.00倍场", "2000"], "unknown")):
+            with self.subTest(labels=labels):
+                result = profile.read(self.image, FakeOcr(labels), exit_only=True, recheck_exit=True)
+                self.assertEqual(result.scene.screen, expected)
 
     def test_reticle_recovers_nearly_half_clipped_at_the_left_edge(self):
         detector = Reticle.__new__(Reticle)

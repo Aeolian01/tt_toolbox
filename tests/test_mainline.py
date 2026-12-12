@@ -11,7 +11,7 @@ import numpy as np
 
 from fisher.vision import read_image
 from toolbox.android import AdbUnavailable, InputGate, PACKAGE
-from toolbox.mainline import (CHAPTER_SETTLE_SECONDS, TRANSITION_SECONDS, UNLOCK_SECONDS,
+from toolbox.mainline import (CHAPTER_SETTLE_SECONDS, REPORT_SETTLE_SECONDS, TRANSITION_SECONDS, UNLOCK_SECONDS,
                               BoardInput, Cancelled, Runtime, Session)
 from toolbox.mainline_formation import (RECOGNITION_ATTEMPTS, Card, Editor, FormationError, LEFT, Portraits, RIGHT,
                                        RosterCache, RosterChanged, board_patch, card_patch)
@@ -21,6 +21,7 @@ from toolbox.mainline_vision import BOARD_POINTS, Detector, Scene, SIZE
 
 ASSETS = Path(__file__).with_name("assets")
 PREP = Scene("formation", (30, 15), (339, 914), True, 15)
+REPORT_PREP = replace(PREP, report_point=(40, 586))
 FIGHT = Scene("battle", (30, 15))
 DEFEAT = Scene("defeat", point=(173, 857))
 SHORT_LINEUP = Scene("confirm-short", point=(318, 541))
@@ -60,6 +61,217 @@ class ReplayTests(unittest.TestCase):
     def observe(self, scene, now=None):
         for _ in range(2):
             self.worker.step(self.worker.epoch, self.frame, scene, time.monotonic() if now is None else now)
+
+    def backup_defeat(self):
+        detector = Detector(Mock())
+        defeat = detector.read(read_image(ASSETS / "mainline-defeat.jpg"))
+        guide = replace(lineup(), backup_names=("测试塔塔",))
+        self.worker.start_fight(self.worker.epoch, self.frame, PREP, attempt=(guide, guide.key))
+        self.observe(FIGHT)
+        self.observe(defeat)
+        self.assertEqual(self.worker.transition, "defeat")
+        self.assertEqual(self.worker.send.call_args.args[1], defeat.point)
+        return guide.key
+
+    def observe_settled_report(self, report):
+        self.observe(report)
+        self.observe(report, self.worker.report_ready_at)
+
+    def test_backup_defeat_report_closes_and_retries_original_stage(self):
+        board = self.backup_defeat()
+        self.observe(REPORT_PREP)
+        self.assertEqual(self.worker.transition, "open-report")
+        self.assertEqual(self.worker.send.call_args.args[1], REPORT_PREP.report_point)
+        check = self.worker.send.call_args.args[2]
+        self.assertTrue(check(self.frame, REPORT_PREP))
+        self.assertFalse(check(self.frame, PREP))
+        self.assertFalse(check(self.frame, replace(REPORT_PREP, report_point=(45, 592))))
+        self.assertFalse(check(self.frame, DEFEAT))
+        self.frame = read_image(ASSETS / "mainline-defeat-report.jpg")
+        report = Detector(Mock()).read(self.frame)
+        self.observe_settled_report(report)
+        self.assertEqual(self.worker.transition, "close-report")
+        last = self.worker.status.battle_report
+        self.assertEqual((last.stage, last.board, last.columns), (PREP.stage, board, (4,)))
+        self.assertIs(last.frame, self.frame)
+        self.assertEqual(self.worker.send.call_args.args[1], report.point)
+        with patch.object(self.worker, "fight_with_guide") as retry:
+            self.observe(REPORT_PREP)
+        retry.assert_called_once()
+        self.assertEqual(self.worker.send.call_count, 4)
+        self.worker.set_stage((30, 16))
+        self.assertIsNone(self.worker.retry_report)
+        self.assertIs(self.session.last_report, last)
+
+    def test_backup_report_open_timeout_arranges_on_original_formation(self):
+        self.backup_defeat()
+        self.observe(REPORT_PREP)
+        with patch.object(self.worker, "fight_with_guide") as retry:
+            self.observe(REPORT_PREP, self.worker.deadline - .1)
+            retry.assert_not_called()
+            self.worker.step(self.worker.epoch, self.frame, REPORT_PREP, self.worker.deadline)
+            retry.assert_called_once()
+        self.assertEqual(self.worker.send.call_count, 3)
+        self.assertIsNone(self.worker.report_battle)
+        self.assertIsNone(self.session.last_report)
+
+    def test_flickering_report_icon_does_not_block_start_or_guarded_retry(self):
+        worker = self.worker
+        worker.step(worker.epoch, self.frame, PREP, 0)
+        worker.step(worker.epoch, self.frame, REPORT_PREP, .25)
+        worker.send.assert_called_once()
+        check = worker.send.call_args.args[2]
+        self.assertTrue(check(self.frame, PREP))
+        self.assertFalse(check(self.frame, replace(PREP, count=14, full=False)))
+        worker.step(worker.epoch, self.frame, REPORT_PREP, worker.deadline - .2)
+        worker.step(worker.epoch, self.frame, PREP, worker.deadline)
+        self.assertEqual(worker.send.call_count, 2)
+        self.assertEqual(worker.send.call_args.args[1], PREP.point)
+
+    def test_unstable_entry_skips_report_without_tapping_it(self):
+        self.backup_defeat()
+        with patch.object(self.worker, "fight_with_guide") as retry:
+            self.worker.step(self.worker.epoch, self.frame, PREP, 10)
+            self.worker.step(self.worker.epoch, self.frame, REPORT_PREP, 11)
+            retry.assert_called_once()
+        self.assertEqual(self.worker.send.call_count, 2)
+
+    def test_report_deadline_survives_flickering_entry_on_the_same_stage(self):
+        self.backup_defeat()
+        self.observe(REPORT_PREP)
+        worker = self.worker
+        with patch.object(worker, "fight_with_guide") as retry:
+            for i in range(8):
+                worker.step(worker.epoch, self.frame, PREP if i % 2 else REPORT_PREP, worker.deadline - 2 + i / 4)
+            retry.assert_not_called()
+            worker.step(worker.epoch, self.frame, REPORT_PREP, worker.deadline)
+            retry.assert_called_once()
+        self.assertIsNone(worker.transition)
+        self.assertEqual(worker.send.call_count, 3)
+
+    def test_report_deadline_stops_on_unconfirmed_stage_without_tapping(self):
+        self.backup_defeat()
+        self.observe(REPORT_PREP)
+        worker = self.worker
+        with patch.object(worker, "fight_with_guide") as retry:
+            worker.step(worker.epoch, self.frame, Scene(), worker.deadline - .25)
+            worker.step(worker.epoch, self.frame, PREP, worker.deadline)
+            retry.assert_not_called()
+        self.assertFalse(worker.enabled.is_set())
+        self.assertIn("战报操作超时", worker.message)
+        self.assertEqual(worker.send.call_count, 3)
+
+    def test_missing_formation_report_entry_uses_normal_backup_selection(self):
+        self.backup_defeat()
+        with patch.object(self.worker, "fight_with_guide") as retry:
+            self.observe(PREP)
+            retry.assert_called_once()
+        self.assertEqual(self.worker.send.call_count, 2)
+        self.assertIsNone(self.worker.report_battle)
+
+    def test_pausing_after_open_report_blocks_closing_input(self):
+        self.backup_defeat()
+        self.observe(REPORT_PREP)
+        self.worker.pause()
+        report = Detector(Mock()).read(read_image(ASSETS / "mainline-defeat-report.jpg"))
+        self.observe(report)
+        self.assertEqual(self.worker.send.call_count, 3)
+        self.assertIsNone(self.session.last_report)
+
+    def test_report_waits_and_rechecks_close_after_transient_guard_failure(self):
+        self.backup_defeat()
+        self.observe(REPORT_PREP)
+        report = Detector(Mock()).read(read_image(ASSETS / "mainline-defeat-report.jpg"))
+        start = time.monotonic()
+        self.observe(report, start)
+        self.worker.send.return_value = False
+        self.observe(report, start + REPORT_SETTLE_SECONDS - .01)
+        self.assertEqual(self.worker.send.call_count, 3)
+        self.observe(report, start + REPORT_SETTLE_SECONDS)
+        self.assertTrue(self.worker.enabled.is_set())
+        self.assertEqual(self.worker.send.call_count, 4)
+        self.assertIn("暂未确认战报", self.worker.message)
+        check = self.worker.send.call_args.args[2]
+        self.assertTrue(check(self.frame, replace(report, failed_columns=())))
+        self.assertFalse(check(self.frame, REPORT_PREP))
+        self.assertFalse(check(self.frame, replace(report, point=(40, 586))))
+        self.worker.send.return_value = True
+        self.observe(report, self.worker.deadline)
+        self.assertEqual(self.worker.send.call_count, 5)
+        self.assertIn("2/3", self.worker.message)
+        with patch.object(self.worker, "fight_with_guide") as retry:
+            self.observe(REPORT_PREP)
+            retry.assert_called_once()
+        self.assertEqual(self.worker.send.call_count, 5)
+
+    def test_report_close_retries_twice_and_stops_if_the_popup_remains(self):
+        self.backup_defeat()
+        self.observe(REPORT_PREP)
+        report = Detector(Mock()).read(read_image(ASSETS / "mainline-defeat-report.jpg"))
+        self.observe_settled_report(report)
+        for attempt in (1, 2, 3):
+            deadline = self.worker.deadline
+            self.observe(report, deadline - .01)
+            self.assertEqual(self.worker.send.call_count, 3 + attempt)
+            self.observe(report, deadline)
+        self.assertEqual([c.args[1] for c in self.worker.send.call_args_list[3:]], [report.point] * 3)
+        self.assertFalse(self.worker.enabled.is_set())
+        self.assertIn("战报仍未关闭", self.worker.message)
+
+    def test_report_close_retry_is_cancelled_by_f9(self):
+        self.backup_defeat()
+        self.observe(REPORT_PREP)
+        report = Detector(Mock()).read(read_image(ASSETS / "mainline-defeat-report.jpg"))
+        self.observe_settled_report(report)
+        self.worker.pause()
+        self.observe(report, self.worker.deadline)
+        self.assertEqual(self.worker.send.call_count, 4)
+
+    def test_report_on_wrong_retry_stage_stops_before_arranging(self):
+        self.backup_defeat()
+        with patch.object(self.worker, "fight_with_guide") as retry:
+            self.observe(replace(REPORT_PREP, stage=(30, 16)))
+        retry.assert_not_called()
+        self.assertEqual(self.worker.send.call_count, 2)
+        self.assertFalse(self.worker.enabled.is_set())
+
+    def test_closing_report_on_wrong_stage_stops_before_arranging(self):
+        self.backup_defeat()
+        self.observe(REPORT_PREP)
+        self.frame = read_image(ASSETS / "mainline-defeat-report.jpg")
+        self.observe_settled_report(Detector(Mock()).read(self.frame))
+        with patch.object(self.worker, "fight_with_guide") as retry:
+            self.observe(replace(REPORT_PREP, stage=(30, 16)))
+        retry.assert_not_called()
+        self.assertFalse(self.worker.enabled.is_set())
+
+    def test_report_opens_after_map_retry_and_keeps_timeout_screenshot(self):
+        self.backup_defeat()
+        retry_map = Scene("map", point=(215, 868), map_retry=True)
+        self.observe(retry_map)
+        self.assertEqual(self.worker.transition, "map-retry")
+        self.observe(REPORT_PREP)
+        self.assertEqual(self.worker.transition, "open-report")
+        self.frame = read_image(ASSETS / "mainline-report-timeout.jpg")
+        self.observe_settled_report(Detector(Mock()).read(self.frame))
+        self.assertEqual(self.session.last_report.columns, ())
+        with patch.object(self.worker, "fight_with_guide") as retry:
+            self.observe(REPORT_PREP)
+        retry.assert_called_once()
+
+    def test_unconfirmed_or_non_backup_fight_skips_report(self):
+        defeat = Detector(Mock()).read(read_image(ASSETS / "mainline-defeat.jpg"))
+        guide = replace(lineup(), backup_names=("测试塔塔",))
+        self.worker.start_fight(self.worker.epoch, self.frame, PREP, attempt=(guide, guide.key))
+        self.observe(defeat)
+        self.assertEqual(self.worker.send.call_args.args[1], defeat.point)
+        self.assertIsNone(self.worker.report_battle)
+        self.worker.reset_transitions()
+        self.worker.start_fight(self.worker.epoch, self.frame, PREP)
+        self.observe(FIGHT)
+        self.observe(defeat)
+        self.assertEqual(self.worker.send.call_args.args[1], defeat.point)
+        self.assertIsNone(self.worker.report_battle)
 
     def test_new_chapter_waits_for_continuous_stable_formation(self):
         self.session.stage = (36, 80)
@@ -600,6 +812,32 @@ class ReplayTests(unittest.TestCase):
 
 
 class ScreenTests(unittest.TestCase):
+    def test_report_entry_exists_on_formation_and_not_the_statistics_button_on_defeat(self):
+        ocr = Mock(read=Mock(side_effect=[["37-70"] * 3, ["15/15"] * 2]))
+        detector = Detector(ocr)
+        entry = detector.read(read_image(ASSETS / "mainline-report-entry.jpg"))
+        self.assertEqual((entry.kind, entry.stage, entry.report_point), ("formation", (37, 70), (40, 586)))
+        self.assertEqual(detector.read(read_image(ASSETS / "mainline-defeat.jpg")), DEFEAT)
+        self.assertEqual(detector.read(read_image(ASSETS / "mainline-report-timeout.jpg")),
+                         Scene("defeat-report", point=(215, 931)))
+
+    def test_failure_report_checks_header_board_close_and_red_column_stripes(self):
+        detector = Detector(Mock())
+        screen = read_image(ASSETS / "mainline-defeat-report.jpg")
+        scene = detector.read(screen)
+        self.assertEqual(scene, Scene("defeat-report", point=(215, 931), failed_columns=(4,)))
+        multiple = screen.copy()
+        multiple[308:613, 116:176] = screen[308:613, 323:383]
+        self.assertEqual(detector.read(multiple).failed_columns, (1, 4))
+        unconfirmed = screen.copy()
+        unconfirmed[308:613, 324:330] = 225
+        self.assertEqual(detector.read(unconfirmed).kind, "defeat-report")
+        self.assertEqual(detector.read(unconfirmed).failed_columns, ())
+        for area in (np.s_[198:250, 120:311], np.s_[917:946, 202:228], np.s_[302:615, 34:39]):
+            obscured = screen.copy()
+            obscured[area] = 0
+            self.assertNotEqual(detector.read(obscured).kind, "defeat-report")
+
     def test_stage_checks_the_sloping_seven_even_when_both_gray_crops_read_one(self):
         # Thresholded 37-6 badge from the 432 x 960 MuMu frame.
         rows = (

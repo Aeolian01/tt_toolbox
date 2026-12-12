@@ -249,8 +249,8 @@ class Runtime:
                     previous = None
                     message = recovery
                 elif wave := self.wave_step(detector, frame, size, scene, stable, now, can_navigate):
-                    self.watch.reset()
-                    state, message = "wave", wave
+                    issue = wave if isinstance(wave, RecognitionWait) else None
+                    state, message = "wave", self.watch.observe(issue, now, native_frame) or wave
                 elif popup := self.game.startup_popup(
                     frame, size, now, can_navigate, in_activity=scene.kind not in {"unknown", "home"},
                     handled_by_activity=scene.kind in {"grouped_rewards", "daily_report", "day_card"},

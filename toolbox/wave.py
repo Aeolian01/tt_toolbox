@@ -21,7 +21,7 @@ MATCH_SETTLE_SECONDS = 12
 LABELS = {
     "unknown": "等待画面", "camp": "营地", "candy": "糖果机", "lobby": "臭潮地图",
     "prepare": "臭潮准备", "difficulty": "选择难度", "ready": "难度 1",
-    "no_attempts": "本场臭潮次数已用完",
+    "no_attempts": "本场臭潮次数已用完", "reward": "臭潮奖励",
     "queue": "正在匹配", "found": "找到同伴", "battle": "臭潮战斗", "result": "臭潮结算",
 }
 
@@ -61,9 +61,12 @@ class Detector:
     def __init__(self):
         paths = {path.stem: path for path in (ASSETS / "wave").glob("*.png")}
         paths.update({"play": ASSETS / "rally/home-play.png", "gold": ASSETS / "rally/home-gold.png",
-                      "candy-tab": ASSETS / "home/candy.png"})
+                      "candy-tab": ASSETS / "home/candy.png",
+                      "receipt": ASSETS / "mvp/gift-receipt-native.png"})
         self.templates = {name: cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_GRAYSCALE)
                           for name, path in paths.items()}
+        # The same 恭喜获得 title is larger on the 432-wide wave canvas.
+        self.templates["receipt"] = cv2.resize(self.templates["receipt"], (214, 62))
 
     def read(self, frame, rally_kind=None):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -82,6 +85,16 @@ class Detector:
             return Scene("found", find("confirm-match", (172, 571, 263, 649)))
         if find("queue", (133, 331, 301, 394)):
             return Scene("queue")
+
+        title = locate(gray, self.templates["receipt"], (70, 50, 362, 210), .9, lit=True)
+        if title:
+            # Task rewards have no confirm button. Stay above the item and off the dimmed task controls.
+            x, y = title
+            blank = gray[y+55:y+72, x-12:x+13]
+            items = gray[315:630, 40:392]
+            if (abs(x - 216) <= 12 and blank.max() < 55 and blank.std() < 5
+                    and np.mean(items < 95) > .7 and np.mean(items > 160) > .01):
+                return Scene("reward", (x, y + 63))
 
         if rally_kind in {"chat", "chat_channels"}:
             return Scene("rally-chat", back=find("rally-chat-close", (191, 901, 241, 958)))
@@ -186,6 +199,8 @@ class Run:
         manual = manual_slot is not None and current_slot(wall) == manual_slot
         slot = manual_slot if manual else slot_at(wall) if start else None
         kind = scene.kind
+        if kind == "reward" and (self.pending or self.visit or self.can_submit(slot)):
+            return Action("reward", scene.point, scene), "点击「恭喜获得」下方空白处，继续臭潮流程。"
         if kind == "no_attempts" and not self.pending and self.can_submit(slot):
             self.store({"slot": slot.isoformat(), "state": "depleted"})
             self.log("臭潮次数已用完，跳过匹配", 场次=self.entry["slot"])

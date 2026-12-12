@@ -69,7 +69,7 @@ jobs:
             throw '该版本已有 GitHub Release。GitCode 同步失败时请用 mirror_only 重试。'
           }
           $published = $releases | Where-Object { -not $_.draft -and -not $_.prerelease }
-          $latest = $published | Where-Object { $_.tag_name -cmatch '\Av[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9}\z' } |
+          $latest = $published | Where-Object { 'tt-update-v2.json' -cin $_.assets -and $_.tag_name -cmatch '\Av[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,9}\z' } |
             Sort-Object { [version]$_.tag_name.Substring(1) } -Descending | Select-Object -First 1
           if ($latest -and [version]$tag.Substring(1) -le [version]$latest.tag_name.Substring(1)) {
             throw "测试版 $tag 必须高于当前 GitHub 正式版 $($latest.tag_name)。"
@@ -79,6 +79,8 @@ jobs:
           if ('tt_toolbox-v2026.12.11.1.zip' -cin $legacy.assets) { 'legacy_offline_zip=true' >> $env:GITHUB_OUTPUT }
           "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
           "run_id=$runId" >> $env:GITHUB_OUTPUT
+          "run_number=$($run.run_number)" >> $env:GITHUB_OUTPUT
+          "attempt=$expectedAttempt" >> $env:GITHUB_OUTPUT
           "sha=$($run.head_sha)" >> $env:GITHUB_OUTPUT
           "artifact=signed-$tag-$expectedAttempt" >> $env:GITHUB_OUTPUT
 
@@ -107,11 +109,21 @@ jobs:
 
       - name: 核验已验收的签名清单和分片
         env:
+          TEST_NUMBER: ${{ steps.candidate.outputs.run_number }}
+          TEST_ATTEMPT: ${{ steps.candidate.outputs.attempt }}
           UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
           GITCODE_REPO: ${{ vars.GITCODE_REPO }}
         run: |
           if (-not $env:GITCODE_REPO -or $env:GITCODE_REPO -ieq $env:TEST_REPO) { throw '正式仓库必须与测试仓库分开。' }
-          ./tools/verify_signed_update.ps1 -Directory "$env:RUNNER_TEMP/signed" -Version $env:RELEASE_TAG -FileName 'tt-update-v2.json'
+          ./release-tools/tools/verify_signed_update.ps1 -Directory "$env:RUNNER_TEMP/signed" -Version $env:RELEASE_TAG -FileName 'tt-update-v2.json'
+          $file = "$env:RUNNER_TEMP/signed/manifest.json"
+          $manifest = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+          # A retry of only the publish job reuses the original build and its attempt.
+          if ($manifest.format -ne 2 -or $manifest.test_build -cnotmatch '\A([1-9][0-9]{0,8})\.([1-9][0-9]{0,8})\z' -or
+              $Matches[1] -cne $env:TEST_NUMBER -or [int]$Matches[2] -gt [int]$env:TEST_ATTEMPT) {
+            throw '签名清单中的测试构建与验收运行不符。'
+          }
+          "- 已验收构建：$($manifest.test_build) · 清单 SHA-256：$((Get-FileHash -LiteralPath $file).Hash)" >> $env:GITHUB_STEP_SUMMARY
 
       - name: 将正式标签绑定到已验收的提交
         env:
@@ -142,18 +154,32 @@ jobs:
           if ($tagCommit -cne $env:CANDIDATE_SHA) { throw '已有 Git 标签与候选构建提交不同。' }
           "- 正式标签：$env:RELEASE_TAG → $tagCommit" >> $env:GITHUB_STEP_SUMMARY
 
+      - name: 核对公共运行库
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          GITCODE_REPO: ${{ vars.GITCODE_REPO }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          ./release-tools/tools/ensure_official_runtime.ps1 -Manifest "$env:RUNNER_TEMP/signed/manifest.json" -TestRepo $env:TEST_REPO -RuntimeBundle 'tools/runtime_bundle.py'
+
+      - name: 核对固定启动器
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          GITCODE_REPO: ${{ vars.GITCODE_REPO }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          ./release-tools/tools/publish_bootstrap.ps1 -BuildScript 'tools/build_sfx.py'
+
       - name: 发布相同分片到 GitHub
         env:
           GH_TOKEN: ${{ github.token }}
           UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
           LEGACY_MANIFEST: ${{ steps.candidate.outputs.legacy_manifest }}
           LEGACY_OFFLINE_ZIP: ${{ steps.candidate.outputs.legacy_offline_zip }}
-          GITCODE_REPO: ${{ vars.GITCODE_REPO }}
-          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
         run: |
           $directory = "$env:RUNNER_TEMP/signed"
-          ./release-tools/tools/ensure_official_runtime.ps1 -Manifest "$directory/manifest.json" -TestRepo $env:TEST_REPO -RuntimeBundle 'tools/runtime_bundle.py'
-          ./release-tools/tools/publish_bootstrap.ps1 -BuildScript 'tools/build_sfx.py'
           $files = @("$directory/tt-update-v2.json") + @(Get-ChildItem -LiteralPath $directory -Filter '*.part' -File | ForEach-Object FullName)
           if ($env:LEGACY_MANIFEST -eq 'true') {
             $compat = "$env:RUNNER_TEMP/compat"
@@ -179,6 +205,7 @@ jobs:
 
       - name: 将同一批签名分片同步到 GitCode 正式仓库
         env:
+          GH_TOKEN: ${{ github.token }}
           GITCODE_REPO: ${{ vars.GITCODE_REPO }}
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
         run: |

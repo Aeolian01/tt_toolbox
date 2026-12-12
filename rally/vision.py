@@ -295,7 +295,8 @@ class Detector:
             readings = button_labels(read_texts(self.ocr, [("zh-Hans-CN", 255 - line)]))
             for day in readings:
                 if DAY_HEADING.fullmatch(day):
-                    cy = top + y + h + 32
+                    # With two cards the first border starts just 17 px below the gold letters.
+                    cy = top + y + h + 11
                     clear = gray[cy-5:cy+6, cx-6:cx+7].max() < 95
                     return Scene("day_card", close=(cx, cy) if clear else None, day_heading=day)
         return None

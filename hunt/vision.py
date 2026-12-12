@@ -12,8 +12,8 @@ import cv2
 import numpy as np
 
 from toolbox.ocr import read_texts, text_options
-from .coins import (BALANCE_STEP, balance_crops, coin_label_gray, enlarged_balance_crops, integer_digit_count,
-                    read_balance, read_lobby_balance, read_wan_digits, wan_shape)
+from .coins import (BALANCE_STEP, balance_crops, calibrated_balance, coin_label_gray, enlarged_balance_crops,
+                    integer_digit_count, read_balance, read_lobby_balance, read_wan_digits, wan_shape)
 from .session import CAROUSEL_ACTIONS, LOBBY_MULTIPLIERS, SHOT_200, Scene
 from .density import SweepFloor
 from .score import ScoreBadge, read_player_score
@@ -41,6 +41,9 @@ def read_number(text):
 
 def read_field(text, field):
     text = unicodedata.normalize("NFKC", text).strip()
+    if field == "multiplier":
+        match = re.fullmatch(r"([1-9][0-9]{0,2})(?:倍[场場])?", "".join(text.split()))
+        return int(match[1]) if match else None
     if field == "locks":
         text = re.sub(r"^[×xX]\s*", "", text)
     if field == "coins":
@@ -49,11 +52,28 @@ def read_field(text, field):
     return read_number(text)
 
 
-def arena_coins(texts, digits, quantized, shape):
+def login_interrupted(image, ocr):
+    """Check a red notice on a pale dialog only when no hunt screen matched."""
+    if ocr is None:
+        return False
+    height, width = image.shape[:2]
+    panel = image[round(height*411/960):round(height*528/960), round(width*20/432):round(width*412/432)]
+    if not panel.size:
+        return False
+    panel = cv2.resize(panel, (392, 117), interpolation=cv2.INTER_AREA)
+    hsv = cv2.cvtColor(panel, cv2.COLOR_BGR2HSV)
+    pale = cv2.inRange(hsv, (0, 0, 207), (179, 63, 255))
+    red = cv2.inRange(hsv, (0, 75, 165), (10, 255, 255))
+    if cv2.countNonZero(pale) < pale.size * .8 or cv2.countNonZero(red) < red.size * .005:
+        return False
+    return any("另一台设备登录" in "".join(text.split()) for text in read_texts(ocr, [("zh-Hans-CN", panel)]))
+
+
+def arena_coins(groups, digits, quantized, shape):
     if quantized:
-        return read_balance(texts, integer_digits=digits, decimal_shape=shape, verify_whole_wan=True)
+        return calibrated_balance(groups, digits, shape)
     # Legacy profiles also support grouped integers and uncalibrated 万 labels.
-    for text in texts:
+    for text in chain.from_iterable(groups):
         if digits and (complete := read_balance((text,), integer_digits=digits)):
             return complete
         value = read_field(text, "coins")
@@ -826,23 +846,23 @@ class Profile:
             for field, (expected, with_stock_context, quantized, start, count) in fields.items():
                 groups = texts[start:start + count]
                 if quantized or field == "coins" and high_room:
-                    pair = list(chain.from_iterable(groups))
                     if scene.screen == "lobby":
-                        balance = read_lobby_balance(image, balance_region, pair, ocr)
+                        balance = read_lobby_balance(image, balance_region, groups, ocr)
                     elif high_room:
                         gray = coin_label_gray(balance_crop)
                         shape = wan_shape(gray) if quantized else None
                         digits = 0 if shape else integer_digit_count(gray)
-                        balance = arena_coins(pair, digits, quantized, shape)
+                        balance = arena_coins(groups, digits, quantized, shape)
                         if balance is None and (not portrait_only or prepare_lock or scene.shaman_lock_ready):
                             extra = text_options(ocr, enlarged_balance_crops(balance_crop, self.size[0]))
                             groups = [*groups, *extra]
-                            balance = arena_coins(chain.from_iterable(groups), digits, quantized, shape)
+                            balance = arena_coins(groups, digits, quantized, shape)
                             if balance is None and quantized:
                                 balance = read_wan_digits(gray)
                         if balance is None:
                             balance_texts = tuple(tuple(group) for group in groups)
                     else:
+                        pair = list(chain.from_iterable(groups))
                         balance = read_balance(pair)
                         if balance is None:
                             x, y, w, h = balance_region
@@ -863,6 +883,12 @@ class Profile:
                                 for text in group)
                 else:
                     readings = (read_field(text, field) for text in chain.from_iterable(groups))
+                if field == "multiplier":
+                    supported = (1, 200) if scene.screen == "arena" else LOBBY_MULTIPLIERS
+                    if set(readings).intersection(supported) != {expected}:
+                        return Reading(Scene(), {})
+                    values[field] = expected
+                    continue
                 for value in readings:
                     if value is not None and expected in {None, value}:
                         key = "coins_abbreviated" if field == "coins" and isinstance(value, str) else field

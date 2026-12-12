@@ -14,7 +14,7 @@ from fisher.ruins import Expedition, Scene as RuinsScene, probability
 from fisher.ruins_runtime import RuinsRuntime
 from fixtures import make_frame
 from hunt.session import Scene as HuntScene, Session as HuntSession
-from hunt.vision import Reading
+from hunt.vision import Reading, login_interrupted
 from hunt.worker import Worker
 from rally.runtime import Runtime as RallyRuntime
 from rally.vision import Scene as RallyScene
@@ -387,6 +387,33 @@ class RecognitionTests(unittest.TestCase):
             name = self.check_capture(worker.watch.sample_dir, pixels + 2, "围猎页面待识别")
             self.assertIn(name, messages[2])
             self.assertNotIn("截图", messages[-1])
+            device.tap.assert_not_called()
+
+    def test_login_notice_stops_hunt_navigation_without_tapping_restart(self):
+        pixels = np.zeros((960, 432, 3), np.uint8)
+        ocr = Mock()
+        self.assertFalse(login_interrupted(pixels, ocr))
+        ocr.read.assert_not_called()
+        pixels[411:528, 20:412] = 245
+        pixels[439:448, 131:270] = (65, 65, 220)
+        ocr.read.return_value = ["请 确 认"]
+        self.assertFalse(login_interrupted(pixels, ocr))
+        ocr.read.return_value = ["已 在 另 一 台 设 备 登 录 ， 请 重 新 登 录 。"]
+        device = Mock(serial="emulator-5554", instance="Pixel")
+        device.instance_name.return_value = "Pixel"
+        with TemporaryDirectory() as folder:
+            worker = Worker(device, folder)
+            worker.load = Mock(return_value=None)
+            worker.profile = Mock(size=(432, 960), verified=True)
+            worker.ocr = ocr
+            worker.image = pixels
+            worker.next_reading = Mock(return_value=(Reading(HuntScene(), {}, image=pixels), True))
+            worker.navigator.step = Mock()
+            worker.begin(20000, 5, False)
+            with patch.object(worker.stop, "wait", side_effect=lambda _: worker.stop.set()):
+                worker.run()
+            self.assertIn("另一台设备登录", worker.status.reason)
+            worker.navigator.step.assert_not_called()
             device.tap.assert_not_called()
 
     def test_hunt_rechecks_shaman_without_saving_or_reporting_a_capture(self):
