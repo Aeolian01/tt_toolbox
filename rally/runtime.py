@@ -93,7 +93,7 @@ class Runtime:
     def read_scene(self, detector, frame):
         pending = self.session.pending
         key = self.session.target if pending and pending.kind in {"select", "apply"} else None
-        return detector.read(frame, pending_list_key=key)
+        return detector.read(frame, pending_list_key=key, last_group=self.session.last_group)
 
     def wave_step(self, detector, frame, size, scene, stable, now, allowed):
         if (self.wave is None or self.observe or scene.kind in RESULT_TARGETS
@@ -106,6 +106,8 @@ class Runtime:
         safe = stable and not priority and scene.kind in {"home", "chat"} and (pending is None or arrived)
         message = self.wave.step(frame, size, now, scene.kind, lambda image: self.read_scene(detector, image),
                                  allowed, safe=safe, rally_priority=priority, handle_popup=self.game.startup_popup)
+        if message and stable and scene.kind == "home" and self.session.result_since is not None:
+            self.session.finish_result(scene.kind, now, self.log)
         if message and safe and arrived:
             self.session.step(scene, now, self.log)
         return message
@@ -197,6 +199,11 @@ class Runtime:
                 self.log("结算弹窗", 状态="已点详情返回，等待显示确定按钮")
             elif action.kind == "open_all":
                 self.log("扭蛋奖励", 状态="已点开启全部，等待关闭")
+            elif action.kind == "open_group":
+                opened, total = action.group_progress
+                self.log("扭蛋奖励", 状态="已点再开一组，等待进度更新", 进度=f"{opened}/{total}")
+            elif action.kind == "confirm_group":
+                self.log("扭蛋奖励", 状态="已确认最后一组")
             elif action.kind == "dismiss_result":
                 if action.source == "rally_failure":
                     self.log("总攻失败弹窗", 标题="总攻未完成", 状态="已点确定，等待关闭")

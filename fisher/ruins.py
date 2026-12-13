@@ -11,9 +11,9 @@ import numpy as np
 
 from toolbox.ocr import crop_consensus, line_options, read_texts, text_options
 from toolbox.recognition import RecognitionWait
-from toolbox.rewards import (REWARD_BUTTON_REGION, crop, grouped_reward_target, has_gacha_results,
-                             normalized, reward_button_boxes, reward_button_crops, reward_button_point,
-                             reward_label_point, reward_row)
+from toolbox.rewards import (REWARD_BUTTON_REGION, balance_crops, crop, group_progress, grouped_reward_target,
+                             has_gacha_results, normalized, reward_button_boxes, reward_button_crops,
+                             reward_button_point, reward_label_point, reward_row)
 from .ruins_bag import GRADE_HUES, read_backpack
 from .ruins_odds import GLYPH_ASSET, SYMBOLS, OddsGlyphs, color_ink
 
@@ -103,33 +103,6 @@ def number(text, pattern, low, high):
         if low <= value <= high:
             return value
     return None
-
-
-def balance_crops(frame, bounds):
-    row = crop(frame, bounds)
-    if row.size == 0:
-        return [], []
-    hsv = cv2.cvtColor(row, cv2.COLOR_BGR2HSV)
-    ink = cv2.inRange(hsv, (0, 0, 165), (179, 90, 255))
-    _, _, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
-    glyphs = sorted((x, y, x + w, y + h) for x, y, w, h, area in stats[1:]
-                    if h >= 7 and 2 <= w <= h + 3 and area >= 12)
-    if not 1 <= len(glyphs) <= 8:
-        return [], []
-    left, right = glyphs[0][0], max(box[2] for box in glyphs)
-    top, bottom = min(box[1] for box in glyphs), max(box[3] for box in glyphs)
-    if (left == 0 or right == row.shape[1] or top == 0 or bottom == row.shape[0]
-            or any(next_box[0] - box[2] > 7 for box, next_box in zip(glyphs, glyphs[1:]))
-            or bottom - min(box[3] for box in glyphs) > 3):
-        return [], []
-    digits = crop(row, (left, max(0, top - 3), right, bottom + 3))
-    background = tuple(float(value) for value in np.median(digits[0], axis=0))
-    digits = cv2.copyMakeBorder(digits, 0, 0, 3, 3, cv2.BORDER_CONSTANT, value=background)
-    mask = 255 - crop(ink, (left, top, right, bottom))
-    crops = [("en-US", digits), ("en-US", cv2.copyMakeBorder(
-        mask, 7, 7, 4, 4, cv2.BORDER_CONSTANT, value=255,
-    ))]
-    return crops, [crop(ink, box) for box in glyphs]
 
 
 def _odds_text(text):
@@ -374,16 +347,10 @@ class RuinsDetector:
                 if (mask.shape[1] < .7 * row.shape[1] or not self.has_gacha_results(frame)
                         or not reward_label_point(color, contrast, "再开一组", mask, offset)):
                     return Scene("wait")
-                x = (box[0] + box[2]) // 2
-                y = box[1]
-                badge_crops, _ = balance_crops(row, (x-44, max(0, y-23), x+44, y+12))
-                for text in (read_texts(self.ocr, badge_crops) if badge_crops else ()):
-                    match = re.fullmatch(r"(\d+)/(\d+)", normalized(text))
-                    if match:
-                        opened, total = map(int, match.groups())
-                        if 0 < opened < total:
-                            return Scene("reward_group", reward_button=(left+x, top+(y+box[3])//2),
-                                         reward_at_entrance=at_entrance, group_progress=(opened, total))
+                if progress := group_progress(self.ocr, row, box):
+                    point = (left + (box[0]+box[2])//2, top + (box[1]+box[3])//2)
+                    return Scene("reward_group", reward_button=point, reward_at_entrance=at_entrance,
+                                 group_progress=progress)
                 return Scene("wait")
             claim = reward_label_point(color, contrast, "开心收下", mask, offset)
             if claim:

@@ -416,6 +416,29 @@ class WaveRunTests(unittest.TestCase):
         self.assertTrue(rally.wave.step.call_args.kwargs["safe"])
         self.assertIsNone(rally.session.pending)
 
+    def test_wave_resumes_from_camp_after_single_button_groups_without_reusing_progress(self):
+        rally = RallyRuntime(self.device, wave_path=self.ledger)
+        rally.wave = Trip(self.device, self.ledger, Mock(), clock=lambda: self.now)
+        rally.wave.run, rally.wave.detector = self.run, self.detector
+        rally.wave.configure(True)
+        rally.wave.active = True
+        frame = self.device.screenshot.return_value
+        detector = Mock()
+        self.detector.read.return_value = Scene()
+        group = RallyScene("grouped_rewards", action_point=(216, 876), group_progress=(5, 11))
+        self.assertIsNone(rally.wave_step(detector, frame, SIZE, group, True, 1, self.runtime.allowed))
+        action, _ = rally.session.step(group, 1)
+        rally.session.record(action, 1)
+        self.assertIsNone(rally.session.step(group, 3)[0])
+        self.device.tap.assert_not_called()
+        self.detector.read.return_value = Scene("camp", (38, 126))
+        detector.read.return_value = home = RallyScene("home")
+        for tick in (4, 5):
+            rally.wave_step(detector, frame, SIZE, home, tick == 5, tick, self.runtime.allowed)
+        self.assertIsNone(rally.session.group_progress)
+        self.assertIsNone(rally.session.result_since)
+        self.assertEqual(self.device.tap.call_args.args[0], (38, 126))
+
     def test_rally_wave_uses_shared_popup_handling_when_return_is_obscured(self):
         trip = Trip(self.device, self.ledger, Mock(), clock=lambda: self.now)
         trip.run, trip.detector = self.run, self.detector

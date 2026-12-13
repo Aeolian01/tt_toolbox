@@ -12,7 +12,8 @@ import numpy as np
 
 from toolbox.navigation import home_gold, locate
 from toolbox.ocr import line_options, read_texts, text_options
-from toolbox.rewards import grouped_reward_target, has_gacha_results, reward_button_boxes, reward_row
+from toolbox.rewards import (REWARD_BUTTON_REGION, group_progress, grouped_reward_target, has_gacha_results,
+                             normalized, reward_button_boxes, reward_button_crops, reward_label_point, reward_row)
 
 
 SCREEN_SIZE = (432, 960)
@@ -102,6 +103,7 @@ class Scene:
     action_point: tuple[int, int] | None = None
     participate_box: tuple[int, int, int, int] | None = field(default=None, compare=False)
     day_heading: str = ""
+    group_progress: tuple[int, int] | None = None
 
     def allows_detail(self, key, *, retry=False):
         current = self.detail_key
@@ -249,13 +251,13 @@ class Detector:
         box = self.locate(gray, bounds or ANCHORS[name], (self.templates[name],), threshold)
         return self.center(box) if box is not None else None
 
-    def read(self, frame, *, pending_list_key=None):
+    def read(self, frame, *, pending_list_key=None, last_group=False):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if card := self.day_card(frame, gray):
             return card
         if report := self.daily_report(gray):
             return report
-        if rewards := self.grouped_rewards(frame):
+        if rewards := self.grouped_rewards(frame, last_group):
             return rewards
         if failure := self.rally_failure(frame, gray):
             return failure
@@ -314,13 +316,37 @@ class Detector:
                 return Scene("daily_report", close=(x, y))
         return Scene("daily_report")
 
-    def grouped_rewards(self, frame):
+    def grouped_rewards(self, frame, last_group=False):
         row, hsv, green = reward_row(frame)
         buttons = reward_button_boxes(green)
-        if buttons and has_gacha_results(frame):
+        if not buttons:
+            return None
+        multiple = has_gacha_results(frame)
+        if multiple:
             paired, point = grouped_reward_target(self.ocr, row, hsv, green, buttons)
             if paired:
                 return Scene("grouped_rewards", action_point=point)
+        if len(buttons) != 1 or not (multiple or last_group):
+            return None
+        box, = buttons
+        if box[2] - box[0] < .7 * row.shape[1]:
+            return None
+        color, contrast = line_options(self.ocr, reward_button_crops(row, hsv, box))
+        labels = {normalized(text) for text, _ in chain.from_iterable((*color, *contrast)) if text.strip()}
+        left, top, _, _ = REWARD_BUTTON_REGION
+        offset = left + box[0], top + box[1]
+        mask = crop(green, box)
+        if multiple and labels == {"再开一组"} and reward_label_point(color, contrast, "再开一组", mask, offset):
+            progress = group_progress(self.ocr, row, box)
+            point = (left + (box[0]+box[2])//2, top + (box[1]+box[3])//2) if progress else None
+            return Scene("grouped_rewards", action_point=point, group_progress=progress)
+        # A final partial batch can contain just one character (e.g. 11 rewards).
+        if last_group and labels in ({"确定"}, {"确认"}):
+            icons = cv2.cvtColor(frame[100:700, 12:420], cv2.COLOR_BGR2HSV)
+            glow = cv2.inRange(icons, (106, 80, 115), (162, 255, 255))
+            if cv2.countNonZero(glow) >= 1500 and np.mean(icons[:, :, 2] < 120) > .5:
+                point = reward_label_point(color, contrast, labels.pop(), mask, offset)
+                return Scene("grouped_rewards", close=point)
         return None
 
     def detail_anchors(self, gray):

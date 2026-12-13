@@ -124,14 +124,20 @@ def find_popup_target(image, size, *, allow_close_mark=True, after_wave_ranking=
     height = canvas.shape[0]
     title_area = (65, 0, 367, height // 3)
     title = locate(gray, _WAVE_TITLE, title_area, .9, lit=True)
-    if title is not None:
-        x, y = title
+    # A bright rank reveal can obscure the title. A weaker match may only request a wait.
+    reveal = title
+    if not reveal and np.mean(gray[230:290, 185:247] > 235) > .7:
+        reveal = locate(gray, _WAVE_TITLE, title_area, .85, lit=True)
+    if reveal:
+        x, y = reveal
         # The gold band extends on both sides of the rank; the number and rewards vary.
         band = cv2.inRange(canvas[y+118:y+140, x-145:x+145], (20, 155, 220), (145, 255, 255))
         blank_y = y + 66  # Gap between the subtitle and the rank medallion.
-        if (np.mean(band[:, :70] > 0) >= .82 and np.mean(band[:, -70:] > 0) >= .82
-                and gray[blank_y-7:blank_y+8, x-12:x+13].max() < 105):
-            return WAVE_RANKING, (round(x * size[0] / 432), round(blank_y * size[1] / height))
+        if np.mean(band[:, :70] > 0) >= .82 and np.mean(band[:, -70:] > 0) >= .82:
+            if np.mean(gray[y+92:y+164, x-42:x+42] > 235) > .7:
+                return WAVE_RANKING, None
+            if title and gray[blank_y-7:blank_y+8, x-12:x+13].max() < 105:
+                return WAVE_RANKING, (round(x * size[0] / 432), round(blank_y * size[1] / height))
     confirm = locate(gray, _WAVE_CONFIRM, (145, height-165, 287, height-30), .91, lit=True)
     # The blurred ranking title also identifies rewards when the previous click was missed.
     backdrop = confirm and locate(gray, _WAVE_REWARD_BACKDROP, title_area, .94)

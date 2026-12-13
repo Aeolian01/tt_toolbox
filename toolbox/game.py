@@ -103,10 +103,14 @@ class GameRecovery:
         if target is None:
             return None
         label, point = target
+        if point is None:
+            self.previous_target = None
+            return "等待臭潮排名奖励动画结束。"
         tolerance = 5 * size[0] / 432
 
         def matches(other):
-            return other is not None and other[0] == label and dist(point, other[1]) <= tolerance
+            return (other is not None and other[0] == label and other[1] is not None
+                    and dist(point, other[1]) <= tolerance)
 
         if now < self.next_close:
             return "等待弹窗关闭。"

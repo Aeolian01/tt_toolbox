@@ -202,6 +202,21 @@ class StartupPopupTests(unittest.TestCase):
         self.step(frame, 8.3, active_page=True)
         self.assertEqual(len(self.clicks), 2)
 
+    def test_wave_rank_reveal_never_authorizes_a_tap_even_during_recheck(self):
+        rank = wave_ranking()
+        reveal = rank.copy()
+        cv2.circle(reveal, (216, 260), 59, (255, 255, 255), -1)
+        self.assertIn("动画", self.step(reveal, 1))
+        self.assertIn("动画", self.step(reveal, 2))
+        self.device.screenshot.return_value = reveal
+        self.step(rank, 3)
+        self.step(rank, 4)
+        self.assertFalse(self.clicks)
+        self.device.screenshot.return_value = rank
+        self.step(rank, 6)
+        self.step(rank, 7)
+        self.assertEqual(self.clicks, [(540, 492)])
+
     def test_common_handler_closes_wave_ranking_and_rewards_on_activity_screens(self):
         rank, reward = wave_ranking(), wave_rewards()
         self.assertIsNone(self.step(reward, 2, active_page=True))

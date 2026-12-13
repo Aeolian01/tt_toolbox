@@ -7,7 +7,7 @@ import unicodedata
 import cv2
 import numpy as np
 
-from .ocr import line_options
+from .ocr import line_options, read_texts
 
 
 REWARD_BUTTON_REGION = (12, 700, 420, 948)
@@ -69,6 +69,50 @@ def reward_label_point(color, contrast, label, mask, offset):
             adjusted = [(text, tuple(v - padding for v in box)) for text, box in lines]
             if point := reward_button_point(adjusted, label, mask, offset):
                 return point
+    return None
+
+
+def balance_crops(frame, bounds):
+    row = crop(frame, bounds)
+    if row.size == 0:
+        return [], []
+    hsv = cv2.cvtColor(row, cv2.COLOR_BGR2HSV)
+    ink = cv2.inRange(hsv, (0, 0, 165), (179, 90, 255))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    glyphs = sorted((x, y, x + w, y + h) for x, y, w, h, area in stats[1:]
+                    if h >= 7 and 2 <= w <= h + 3 and area >= 12)
+    if not 1 <= len(glyphs) <= 8:
+        return [], []
+    left, right = glyphs[0][0], max(box[2] for box in glyphs)
+    top, bottom = min(box[1] for box in glyphs), max(box[3] for box in glyphs)
+    if (left == 0 or right == row.shape[1] or top == 0 or bottom == row.shape[0]
+            or any(next_box[0] - box[2] > 7 for box, next_box in zip(glyphs, glyphs[1:]))
+            or bottom - min(box[3] for box in glyphs) > 3):
+        return [], []
+    digits = crop(row, (left, max(0, top - 3), right, bottom + 3))
+    background = tuple(float(value) for value in np.median(digits[0], axis=0))
+    digits = cv2.copyMakeBorder(digits, 0, 0, 3, 3, cv2.BORDER_CONSTANT, value=background)
+    mask = 255 - crop(ink, (left, top, right, bottom))
+    crops = [("en-US", digits), ("en-US", cv2.copyMakeBorder(
+        mask, 7, 7, 4, 4, cv2.BORDER_CONSTANT, value=255,
+    ))]
+    return crops, [crop(ink, box) for box in glyphs]
+
+
+def group_progress(ocr, row, box):
+    x = (box[0] + box[2]) // 2
+    y = box[1]
+    crops, _ = balance_crops(row, (x-44, max(0, y-23), x+44, y+12))
+    if not crops:
+        return None
+    values = set()
+    for text in read_texts(ocr, crops):
+        if match := re.fullmatch(r"(\d+)/(\d+)", normalized(text)):
+            values.add(tuple(map(int, match.groups())))
+    if len(values) == 1:
+        opened, total = values.pop()
+        if 0 < opened < total:
+            return opened, total
     return None
 
 

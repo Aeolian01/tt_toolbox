@@ -31,6 +31,7 @@ class Action:
     retry: bool = False
     invite_key: str | None = None
     day_heading: str = ""
+    group_progress: tuple[int, int] | None = None
 
     @property
     def submits(self):
@@ -43,7 +44,9 @@ class Action:
                 and (self.list_buttons is None or self.list_buttons == (scene.invites, scene.uncertain))
                 and (self.kind != "apply" or scene.allows_detail(self.detail_key, retry=self.retry)
                      and scene.confirms_participate_at(self.point))
-                and (self.kind not in {"open_gold", "open_chat", "open_all"} or self.point == scene.action_point)
+                and (self.kind not in {"open_gold", "open_chat", "open_all", "open_group"}
+                     or self.point == scene.action_point and self.group_progress == scene.group_progress)
+                and (self.kind != "confirm_group" or self.point == scene.close)
                 and (self.kind != "switch_faction" or self.point == scene.faction_channel)
                 and (self.kind != "scroll_channels" or scene.faction_channel is None)
                 and (self.kind not in {"back", "close_list", "uncover_result"} or self.point == scene.close)
@@ -61,11 +64,7 @@ class Session:
         self.skipped = {}
         self.count = 0
         self.list_origin = None
-        self.result_since = None
-        self.result_source = None
-        self.result_sent_at = None
-        self.result_back_at = None
-        self.rewards_opened = False
+        self.reset_result()
         self.reset_list_scan()
         self.reset_channel_scan()
 
@@ -81,6 +80,25 @@ class Session:
         self.channel_scrolls = 0
         self.channel_retry_at = None
 
+    @property
+    def last_group(self):
+        return self.group_progress is not None and self.group_progress[1] - self.group_progress[0] <= 5
+
+    def finish_result(self, state, now, log):
+        if self.pending is not None:
+            self.sent_at += now - self.result_since
+        if self.result_sent_at is not None:
+            log("结算弹窗", 状态="已关闭，恢复监听", 页面=state)
+        self.reset_result()
+
+    def reset_result(self):
+        self.result_since = None
+        self.result_source = None
+        self.result_sent_at = None
+        self.result_back_at = None
+        self.rewards_opened = False
+        self.group_progress = None
+
     def game_exited(self, now, log=no_log):
         if self.pending and self.pending.submits:
             log("申请", 场次=self.target, 结果="未确认", 原因="游戏退出",
@@ -91,17 +109,17 @@ class Session:
         self.target = None
         self.target_detail_key = None
         self.list_origin = None
-        self.result_since = None
-        self.result_source = None
-        self.result_sent_at = None
-        self.result_back_at = None
-        self.rewards_opened = False
+        self.reset_result()
         self.reset_list_scan()
         self.reset_channel_scan()
 
     def record(self, action, now):
-        if action.kind == "open_all":
+        if action.kind == "open_group":
+            self.group_progress = action.group_progress
+            return
+        if action.kind in {"open_all", "confirm_group"}:
             self.rewards_opened = True
+            self.group_progress = None
             return
         if action.kind == "dismiss_result":
             self.result_source = (action.source, action.day_heading)
@@ -173,9 +191,17 @@ class Session:
                 self.result_since = now
             if state == "grouped_rewards":
                 if self.rewards_opened:
-                    return None, "已点开启全部，等待奖励弹窗关闭。"
+                    return None, "等待扭蛋奖励弹窗关闭。"
+                if scene.close and self.last_group:
+                    return Action("confirm_group", state, scene.close), "确认最后一组扭蛋奖励。"
                 if scene.action_point is None:
                     return None, RecognitionWait("正在核对扭蛋奖励按钮。")
+                if scene.group_progress:
+                    opened, total = scene.group_progress
+                    if self.group_progress and (total != self.group_progress[1] or opened <= self.group_progress[0]):
+                        return None, RecognitionWait("等待扭蛋开启进度更新。")
+                    action = Action("open_group", state, scene.action_point, group_progress=scene.group_progress)
+                    return action, f"扭蛋已开 {opened}/{total}，再开一组。"
                 return Action("open_all", state, scene.action_point), "开启全部扭蛋奖励。"
             if state == "result_covered":
                 if scene.close is not None and (
@@ -188,6 +214,7 @@ class Session:
                 if scene.close is None:
                     return None, RecognitionWait(f"正在核对{target}。")
                 self.rewards_opened = False
+                self.group_progress = None
                 retry = self.result_source == (state, scene.day_heading)
                 if retry and now - self.result_sent_at < RESULT_RETRY_DELAY:
                     return None, f"等待弹窗关闭，已点{target}。"
@@ -199,15 +226,7 @@ class Session:
         if self.result_since is not None:
             if state == "unknown":
                 return None, "等待总攻结果关闭后的画面。"
-            if self.pending is not None:
-                self.sent_at += now - self.result_since
-            if self.result_sent_at is not None:
-                log("结算弹窗", 状态="已关闭，恢复监听", 页面=state)
-            self.result_since = None
-            self.result_source = None
-            self.result_sent_at = None
-            self.result_back_at = None
-            self.rewards_opened = False
+            self.finish_result(state, now, log)
         self.skipped = {key: expiry for key, expiry in self.skipped.items() if expiry > now}
         if self.pending is not None:
             pending = self.pending

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
 
 import cv2
@@ -487,6 +488,53 @@ class VisionTests(unittest.TestCase):
         self.frame[:700] = 0
         self.ocr.read_lines.return_value = [group, [], open_all, []]
         self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
+
+    def test_single_group_requires_matching_progress_and_a_verified_final_reward(self):
+        path = Path(__file__).parent / "assets/ruins-gacha-group-buttons.png"
+        buttons = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        for center in ((216, 200), (90, 355), (340, 355), (115, 550), (315, 550)):
+            cv2.circle(self.frame, center, 48, (230, 190, 175), -1)
+        self.frame[820:910] = buttons[:90]
+        self.ocr.read_lines.return_value = [[("再 开 一 组", (146, 11, 245, 37))], []]
+        run = Session()
+        for readings in ([""], ["购买5/11"], ["11/11"], ["5/11", "5/17"]):
+            self.ocr.read.return_value = readings
+            self.assertIsNone(run.step(self.detector.read(self.frame), 0)[0])
+        self.ocr.read.return_value = ["5/11"]
+        first = self.detector.read(self.frame)
+        self.assertEqual(first, Scene("grouped_rewards", action_point=(216, 876), group_progress=(5, 11)))
+        action, _ = run.step(first, 1)
+        self.assertTrue(action.valid_for(first))
+        run.record(action, 1)
+        self.assertFalse(run.last_group)
+        self.assertIsNone(run.step(first, 11)[0])
+        self.ocr.read.return_value = ["10/15"]
+        self.assertIsNone(run.step(self.detector.read(self.frame), 12)[0])
+        self.ocr.read.return_value = ["10/11"]
+        second = self.detector.read(self.frame)
+        self.assertFalse(second.stable_after(first))
+        self.assertFalse(action.valid_for(second))
+        action, _ = run.step(second, 13)
+        self.assertEqual(action.kind, "open_group")
+        run.record(action, 13)
+        self.assertTrue(run.last_group)
+        self.assertIsNone(run.step(first, 14)[0])
+        self.frame[:820] = 0
+        cv2.circle(self.frame, (216, 425), 50, (210, 75, 135), -1)
+        self.ocr.read_lines.return_value = [[("确定", (173, 14, 216, 35))], []]
+        self.assertEqual(self.detector.read(self.frame).kind, "unknown")
+        final = self.detector.read(self.frame, last_group=run.last_group)
+        confirm, _ = run.step(final, 15)
+        self.assertEqual(confirm.kind, "confirm_group")
+        self.assertTrue(confirm.valid_for(final))
+        self.assertFalse(confirm.valid_for(second))
+        self.ocr.read_lines.return_value = [[("确定购买", (146, 11, 245, 37))], []]
+        self.assertFalse(confirm.valid_for(self.detector.read(self.frame, last_group=True)))
+        run.record(confirm, 15)
+        self.assertIsNone(run.step(final, 16)[0])
+        self.assertEqual(run.step(HOME, 17)[0].kind, "open_gold")
+        self.assertFalse(run.last_group)
+        self.assertEqual(run.count, 0)
 
     def test_one_read_can_locate_confirm_after_an_ambiguous_read(self):
         self.place("result-title", 129, 165)
