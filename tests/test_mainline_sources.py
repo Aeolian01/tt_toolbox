@@ -39,15 +39,19 @@ class SourceTests(unittest.TestCase):
         self.assertIsNone(source_board(families[:13] + [None] * 12))
         self.assertIsNone(source_board(["buddi", "solaflora"] + families[10:23] + [None] * 10))
 
-    def test_tatafish_covers_chapters_39_through_53_with_bundled_portraits(self):
+    def test_tatafish_covers_published_stages_with_bundled_portraits(self):
         self.assertEqual(tatafish_chapter(38), ())
         portraits = ASSETS.parents[1] / "extras" / "mainline-cache" / "sprites"
         bundled_families = {family_by_sprite()[path.stem] for path in portraits.glob("*.png")
                             if path.stem in family_by_sprite()}
-        for chapter in range(39, 54):
+        for chapter in range(39, 57):
             with self.subTest(chapter=chapter):
                 guides = tatafish_chapter(chapter)
-                self.assertEqual(sorted(stage for guide in guides for stage in guide.stages), list(range(1, 81)))
+                expected = set(range(1, 41 if chapter == 56 else 81))
+                if chapter == 55:
+                    # The author confirmed the missing screenshots in the pinned comment.
+                    expected.difference_update(range(75, 80))
+                self.assertCountEqual((stage for guide in guides for stage in guide.stages), expected)
                 self.assertTrue(all(len(guide.board) == 25 and len(guide.units) in (14, 15) and guide.cached
                                     for guide in guides))
                 self.assertLessEqual({unit.family for guide in guides for unit in guide.units}, bundled_families)
@@ -79,8 +83,17 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(guide.matching_sprites["lickflicker"], "poakie")
         self.assertEqual(guide.matching_sprites["flarevix"], "sparkit")
 
+    def test_tatafish_chapters_54_to_56_keep_video_ranges_and_distinct_units(self):
+        guide = tatafish_guide(54, 10)
+        self.assertEqual(guide.stages, (10, 11, 12, 13, 14))
+        self.assertEqual(guide.key[5:10], (None, "zappur", "poakie", "manteeny", "pyropup"))
+        self.assertEqual(guide.url, "https://www.bilibili.com/video/BV1ZZyAzKEf5/?t=11")
+        self.assertEqual(tatafish_guide(54, 35).key[3], "ringtail")
+        self.assertEqual(tatafish_guide(55, 25).key[2], "zapuni")
+        self.assertEqual(tatafish_guide(55, 80).stages, (80,))
+        self.assertEqual(tatafish_guide(56, 40).url, "https://www.bilibili.com/video/BV1hECCzwEcf/?t=33")
+
     def test_clashofcritters_54_10_preserves_published_slots_and_exact_stage_link(self):
-        self.assertIsNone(tatafish_guide(54, 10))
         guide = clashofcritters_guides(54, 10)[0]
         self.assertEqual(guide.stages, (10,))
         self.assertEqual(guide.key, (
@@ -521,7 +534,7 @@ class GuideRoutingTests(unittest.TestCase):
     @patch("toolbox.mainline.BoardInput.read")
     @patch("toolbox.mainline.Editor")
     def test_new_site_skips_missing_tatari_and_starts_only_a_complete_board(self, edit, read):
-        scene = replace(self.scene, stage=(54, 10), boss=True)
+        scene = replace(self.scene, stage=(38, 80), boss=True)
         first, second = clashofcritters_guides(*scene.stage)
         read.return_value = self.frame, scene
         editor = edit.return_value

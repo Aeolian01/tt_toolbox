@@ -1,0 +1,123 @@
+[
+  {
+    "stages": [1, 2, 3, 4],
+    "source_url": "https://www.bilibili.com/video/BV1hECCzwEcf/?t=5",
+    "board": [
+      "maskfry", "punchimp", "zappur", null, "manteeny",
+      "dolphie", "ashlarva", "funglet", "cheerling", "taptail",
+      null, "flameow", "zaplet", null, "buddi",
+      null, "droppit", "dewgrub", "blueflick", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [5, 6, 7, 8, 9],
+    "source_url": "https://www.bilibili.com/video/BV1hECCzwEcf/?t=8",
+    "board": [
+      "manteeny", "zappur", "pyropup", "goonbug", "punchimp",
+      null, "cheerling", "funglet", "ashlarva", "taptail",
+      "flameow", "gibber", null, "buddi", null,
+      null, "droppit", "dewgrub", "blueflick", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [10, 11, 12, 13, 14],
+    "source_url": "https://www.bilibili.com/video/BV1hECCzwEcf/?t=11",
+    "board": [
+      "manteeny", null, "zappur", null, null,
+      null, "cheerling", "kittazap", "zaplet", null,
+      "buddi", "punchimp", "funglet", "ashlarva", "maskfry",
+      null, null, null, "dolphie", "flameow",
+      null, "blueflick", "dewgrub", "droppit", null
+    ]
+  },
+  {
+    "stages": [15, 16, 17, 18, 19],
+    "source_url": "https://www.bilibili.com/video/BV1hECCzwEcf/?t=14",
+    "board": [
+      "manteeny", "goonbug", "zappur", "voltfawn", null,
+      null, "ashlarva", "funglet", "cheerling", "maskfry",
+      "buddi", "clucky", "droppit", "dewgrub", "blueflick",
+      null, null, "punchimp", null, "flameow",
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [20],
+    "source_url": "https://www.bilibili.com/video/BV1hECCzwEcf/?t=17",
+    "board": [
+      null, "zappur", "punchimp", null, null,
+      "manteeny", "cheerling", "flameow", "ashlarva", "gibber",
+      "buddi", "dolphie", "funglet", "sealing", "taptail",
+      null, "droppit", "dewgrub", "blueflick", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [21, 22, 23, 24],
+    "source_url": "https://www.bilibili.com/video/BV1hECCzwEcf/?t=19",
+    "board": [
+      null, "zappur", null, null, null,
+      "voltfawn", "cheerling", "taptail", "maskfry", "manteeny",
+      "buddi", "gibber", "funglet", "ashlarva", null,
+      null, "droppit", "dewgrub", "punchimp", "flameow",
+      null, null, null, "dolphie", null
+    ]
+  },
+  {
+    "stages": [25, 26, 27, 28, 29],
+    "source_url": "https://www.bilibili.com/video/BV1hECCzwEcf/?t=22",
+    "board": [
+      null, null, null, null, null,
+      "zappur", "budboo", "pyropup", "solpear", "manteeny",
+      "punchimp", "cheerling", "funglet", "ashlarva", "gibber",
+      "droppit", "dewgrub", "blueflick", "taptail", null,
+      null, null, null, "buddi", null
+    ]
+  },
+  {
+    "stages": [30],
+    "source_url": "https://www.bilibili.com/video/BV1hECCzwEcf/?t=25",
+    "board": [
+      null, null, null, null, null,
+      "maskfry", "gibber", "zappur", null, "manteeny",
+      "voltfawn", "cheerling", "funglet", "ashlarva", null,
+      "buddi", "punchimp", "taptail", "flameow", null,
+      null, "droppit", "dewgrub", "blueflick", null
+    ]
+  },
+  {
+    "stages": [31, 32, 33, 34],
+    "source_url": "https://www.bilibili.com/video/BV1hECCzwEcf/?t=28",
+    "board": [
+      "maskfry", "punchimp", "zappur", null, "buddi",
+      "voltfawn", "cheerling", "funglet", "ashlarva", "manteeny",
+      "dolphie", "clucky", "taptail", null, null,
+      null, "droppit", "dewgrub", "blueflick", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [35, 36, 37, 38, 39],
+    "source_url": "https://www.bilibili.com/video/BV1hECCzwEcf/?t=31",
+    "board": [
+      null, null, null, null, null,
+      "manteeny", "shellshy", "punchimp", "maskfry", null,
+      "taptail", "cheerling", "funglet", "ashlarva", "flameow",
+      null, "frostnip", "droppit", "dewgrub", "blueflick",
+      null, null, null, "dolphie", "buddi"
+    ]
+  },
+  {
+    "stages": [40],
+    "source_url": "https://www.bilibili.com/video/BV1hECCzwEcf/?t=33",
+    "board": [
+      null, "kittazap", "maskfry", "zappur", null,
+      null, "ashlarva", "flameow", "cheerling", "manteeny",
+      null, "dolphie", "funglet", "voltfawn", "buddi",
+      "blueflick", "dewgrub", "droppit", "punchimp", null,
+      null, null, null, null, null
+    ]
+  }
+]
