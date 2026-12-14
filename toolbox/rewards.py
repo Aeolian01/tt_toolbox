@@ -56,11 +56,20 @@ def reward_button_crops(row, hsv, box):
 
 def has_gacha_results(frame):
     # Revealed characters glow in several rows over the dimmed game screen.
-    icons = cv2.cvtColor(crop(frame, (12, 100, 420, 700)), cv2.COLOR_BGR2GRAY)
-    _, _, stats, _ = cv2.connectedComponentsWithStats(cv2.inRange(icons, 110, 255))
-    rows = [y + h // 2 for _, y, w, h, area in stats[1:].tolist()
-            if 55 <= w <= 145 and 55 <= h <= 145 and area >= .35 * w * h]
-    return len(rows) >= 3 and max(rows) - min(rows) >= 100
+    icons = crop(frame, (12, 100, 420, 700))
+
+    def multiple_rows(mask):
+        _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+        rows = [y + h // 2 for _, y, w, h, area in stats[1:].tolist()
+                if 55 <= w <= 145 and 55 <= h <= 145 and area >= .35 * w * h]
+        return len(rows) >= 3 and max(rows) - min(rows) >= 100
+
+    if multiple_rows(cv2.inRange(cv2.cvtColor(icons, cv2.COLOR_BGR2GRAY), 110, 255)):
+        return True
+    # Dark characters split the bright pixels, but their blue/purple halos stay connected.
+    hsv = cv2.cvtColor(icons, cv2.COLOR_BGR2HSV)
+    return np.mean(hsv[:, :, 2] < 120) > .5 and multiple_rows(
+        cv2.inRange(hsv, (100, 65, 110), (165, 255, 255)))
 
 
 def reward_label_point(color, contrast, label, mask, offset):

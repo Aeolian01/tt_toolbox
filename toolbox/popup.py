@@ -7,7 +7,9 @@ from .navigation import ASSETS, locate
 
 _WAVE_TITLE = cv2.imdecode(np.frombuffer((ASSETS / "home/wave-ranking-title.png").read_bytes(), np.uint8),
                            cv2.IMREAD_GRAYSCALE)
-_WAVE_REWARD_BACKDROP = cv2.GaussianBlur(_WAVE_TITLE, (13, 13), 0)
+# The subtitle alternates between 排名奖励 and a daily-rank message.
+_WAVE_HEADING = _WAVE_TITLE[:55]
+_WAVE_REWARD_BACKDROP = cv2.GaussianBlur(_WAVE_TITLE, (13, 13), 0)[:55]
 _WAVE_CONFIRM = cv2.imdecode(np.frombuffer((ASSETS / "home/wave-reward-confirm.png").read_bytes(), np.uint8),
                              cv2.IMREAD_GRAYSCALE)
 _OKAY_TEXT = cv2.imdecode(np.frombuffer((ASSETS / "home/popup-okay.png").read_bytes(), np.uint8),
@@ -123,13 +125,14 @@ def find_popup_target(image, size, *, allow_close_mark=True, after_wave_ranking=
     gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
     height = canvas.shape[0]
     title_area = (65, 0, 367, height // 3)
-    title = locate(gray, _WAVE_TITLE, title_area, .9, lit=True)
+    title = locate(gray, _WAVE_HEADING, title_area, .94, lit=True)
     # A bright rank reveal can obscure the title. A weaker match may only request a wait.
     reveal = title
     if not reveal and np.mean(gray[230:290, 185:247] > 235) > .7:
-        reveal = locate(gray, _WAVE_TITLE, title_area, .85, lit=True)
+        reveal = locate(gray, _WAVE_HEADING, title_area, .85, lit=True)
     if reveal:
         x, y = reveal
+        y += _WAVE_TITLE.shape[0] // 2 - _WAVE_HEADING.shape[0] // 2
         # The gold band extends on both sides of the rank; the number and rewards vary.
         band = cv2.inRange(canvas[y+118:y+140, x-145:x+145], (20, 155, 220), (145, 255, 255))
         blank_y = y + 66  # Gap between the subtitle and the rank medallion.

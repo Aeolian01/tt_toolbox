@@ -335,18 +335,19 @@ class Detector:
         labels = {normalized(text) for text, _ in chain.from_iterable((*color, *contrast)) if text.strip()}
         left, top, _, _ = REWARD_BUTTON_REGION
         offset = left + box[0], top + box[1]
+        center = left + (box[0]+box[2])//2, top + (box[1]+box[3])//2
         mask = crop(green, box)
         if multiple and labels == {"再开一组"} and reward_label_point(color, contrast, "再开一组", mask, offset):
             progress = group_progress(self.ocr, row, box)
-            point = (left + (box[0]+box[2])//2, top + (box[1]+box[3])//2) if progress else None
-            return Scene("grouped_rewards", action_point=point, group_progress=progress)
+            return Scene("grouped_rewards", action_point=center if progress else None, group_progress=progress)
         # A final partial batch can contain just one character (e.g. 11 rewards).
         if last_group and labels in ({"确定"}, {"确认"}):
             icons = cv2.cvtColor(frame[100:700, 12:420], cv2.COLOR_BGR2HSV)
             glow = cv2.inRange(icons, (106, 80, 115), (162, 255, 255))
             if cv2.countNonZero(glow) >= 1500 and np.mean(icons[:, :, 2] < 120) > .5:
-                point = reward_label_point(color, contrast, labels.pop(), mask, offset)
-                return Scene("grouped_rewards", close=point)
+                # OCR can shift one pixel between reads of the same stationary button.
+                label = reward_label_point(color, contrast, labels.pop(), mask, offset)
+                return Scene("grouped_rewards", close=center if label else None)
         return None
 
     def detail_anchors(self, gray):

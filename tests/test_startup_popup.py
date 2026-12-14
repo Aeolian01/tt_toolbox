@@ -92,6 +92,17 @@ class CloseMarkTests(unittest.TestCase):
             changed[top:bottom, left:right] = 180
             self.assertIsNone(find_popup_target(changed, SIZE))
 
+    def test_short_ranking_subtitle_also_identifies_the_dimmed_reward_backdrop(self):
+        rank = wave_ranking()
+        rank[148:175, 55:375] = 45
+        rank[153:168, 180:252] = 240
+        self.assertEqual(find_popup_target(rank, SIZE), (WAVE_RANKING, (216, 197)))
+        reward = wave_rewards()
+        reward[:320] = cv2.GaussianBlur(rank[:320], (13, 13), 0) // 4
+        self.assertEqual(find_popup_target(reward, SIZE), (WAVE_REWARDS, (216, 877)))
+        reward[75:148] = 30
+        self.assertIsNone(find_popup_target(reward, SIZE))
+
     def test_game_icon_at_different_positions_and_resolutions(self):
         for center in ((389, 157), (216, 824)):
             frame = dialog(center)

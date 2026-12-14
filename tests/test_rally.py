@@ -489,6 +489,16 @@ class VisionTests(unittest.TestCase):
         self.ocr.read_lines.return_value = [group, [], open_all, []]
         self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
 
+    def test_wave_group_with_dark_characters_and_blue_halos_requires_several_rows(self):
+        path = Path(__file__).parent / "assets/wave-blue-rewards.jpg"
+        self.frame[100:910] = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        self.ocr.read_lines.return_value = [[("再 开 一 组", (151, 15, 239, 35))], []]
+        self.ocr.read.return_value = ["5/13", "5/13"]
+        scene = self.detector.read(self.frame)
+        self.assertEqual(scene, Scene("grouped_rewards", action_point=(216, 876), group_progress=(5, 13)))
+        self.frame[100:480] = 0
+        self.assertEqual(self.detector.read(self.frame).kind, "unknown")
+
     def test_single_group_requires_matching_progress_and_a_verified_final_reward(self):
         path = Path(__file__).parent / "assets/ruins-gacha-group-buttons.png"
         buttons = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
@@ -527,6 +537,8 @@ class VisionTests(unittest.TestCase):
         confirm, _ = run.step(final, 15)
         self.assertEqual(confirm.kind, "confirm_group")
         self.assertTrue(confirm.valid_for(final))
+        self.ocr.read_lines.return_value = [[("确定", (174, 14, 217, 35))], []]
+        self.assertTrue(confirm.valid_for(self.detector.read(self.frame, last_group=True)))
         self.assertFalse(confirm.valid_for(second))
         self.ocr.read_lines.return_value = [[("确定购买", (146, 11, 245, 37))], []]
         self.assertFalse(confirm.valid_for(self.detector.read(self.frame, last_group=True)))
