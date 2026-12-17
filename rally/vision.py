@@ -17,13 +17,40 @@ from toolbox.rewards import (REWARD_BUTTON_REGION, group_progress, grouped_rewar
 
 
 SCREEN_SIZE = (432, 960)
-CHAT_LIST_TOP = 222
 FACTION_HEADER = (72, 133, 209, 179)
 FACTION_TITLE = re.compile(
-    r"[红蓝黄绿紫橙青黑白粉灰棕]色方"
-    r"|困困水母盟|电嘟狗盟|小海兔盟|猫冰盟|火果蛙盟|电音蝠盟|小火柴盟|卡橘巴拉盟"
+    r"[红紅蓝藍黄黃绿綠紫橙青黑白粉灰棕]色方"
+    r"|(?:困困水母|电嘟狗|小海兔|猫冰|火果蛙|电音蝠|小火柴|卡橘巴拉)[联聯]?盟"
 )
-CHANNEL_LIST = (16, 130, 78, 646)
+
+
+@dataclass(frozen=True)
+class ChatLayout:
+    emoji: tuple[int, int, int, int]
+    notice: tuple[int, int, int, int]
+    header: tuple[int, int, int, int]
+    find: tuple[int, int, int, int]
+    sidebar: tuple[int, int, int, int]
+    top: int
+    bottom: int
+    card_dx: int
+    close: tuple[int, int, int, int] | None = None
+
+
+# The full-screen panel has a taller message area and a narrower channel bar.
+CHAT_LAYOUTS = (
+    ChatLayout(emoji=(302, 841, 352, 895), notice=(69, 54, 206, 102), header=(72, 5, 209, 51),
+               find=(0, 833, 68, 901), sidebar=(3, 0, 66, 830), top=99, bottom=833, card_dx=-11,
+               close=(190, 905, 242, 958)),
+    ChatLayout(emoji=(289, 743, 333, 789), notice=(72, 174, 221, 242), header=FACTION_HEADER,
+               find=(16, 648, 77, 712), sidebar=(16, 130, 78, 646), top=222, bottom=724, card_dx=0),
+)
+
+
+def chat_layout(gray, emoji):
+    return next((layout for layout in CHAT_LAYOUTS if locate(gray, emoji, layout.emoji, lit=True)), None)
+
+
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "rally"
 DETAILS = frozenset(("detail", "eligible", "applied"))
 MEMBER_LABEL_WIDTH = 80
@@ -52,9 +79,6 @@ RESULT_TARGETS = {
 ANCHORS = {
     "map-battle": (12, 716, 262, 950),
     "map-chat": (238, 642, 432, 900),
-    "faction-notice": (72, 174, 221, 242),
-    "chat-emoji": (289, 743, 333, 789),
-    "chat-find": (16, 648, 77, 712),
     "detail-roster": (0, 470, 242, 737),
     "detail-back": (0, 784, 122, 960),
     "detail-applied": (68, 784, 432, 960),
@@ -124,8 +148,20 @@ class Scene:
             return False
         if self.kind == previous.kind == "eligible":
             return self.allows_detail(previous.detail_key) and self.confirms_participate_at(previous.action_point)
+        if self.kind == previous.kind == "chat_channels":
+            # Animated private contacts can change OCR on every frame. Only the
+            # channel controls and the selected faction row authorize navigation.
+            return (self.close == previous.close and self.action_point == previous.action_point
+                    and self.faction_channel == previous.faction_channel
+                    and self.faction_row == previous.faction_row)
         return self == previous or (previous.kind == self.kind and previous.close is not None
                                     and self.confirms_result_at(previous.close))
+
+    @property
+    def faction_row(self):
+        if self.faction_channel is None:
+            return ()
+        return tuple(row for row in self.viewport if row[1] == self.faction_channel[1])
 
     def confirms_result_at(self, point):
         return self.kind in RESULT_TARGETS and (
@@ -191,13 +227,13 @@ def button_skip_reason(readings):
     return "按钮状态未核实"
 
 
-def button_ink(button):
+def button_ink(button, *, brightness=165):
     hsv = cv2.cvtColor(button, cv2.COLOR_BGR2HSV)
-    return cv2.inRange(hsv, (0, 0, 165), (179, 105, 255))
+    return cv2.inRange(hsv, (0, 0, brightness), (179, 105, 255))
 
 
-def button_ocr_crops(button):
-    mask = cv2.copyMakeBorder(255 - button_ink(button), 5, 5, 6, 6,
+def button_ocr_crops(button, *, brightness=165):
+    mask = cv2.copyMakeBorder(255 - button_ink(button, brightness=brightness), 5, 5, 6, 6,
                               cv2.BORDER_CONSTANT, value=255)
     return [("zh-Hans-CN", button), ("zh-Hans-CN", mask)]
 
@@ -216,7 +252,8 @@ def button_text_shape(button):
 class Detector:
     def __init__(self, ocr):
         self.ocr = ocr
-        names = (*ANCHORS, *LIST_ANCHORS, *RESULT_ANCHORS, "chat-rally", "home-play", "home-gold",
+        names = (*ANCHORS, *LIST_ANCHORS, *RESULT_ANCHORS, "chat-rally", "chat-emoji", "chat-find",
+                 "chat-channels-collapsed", "faction-notice", "home-play", "home-gold",
                  "daily-report-title", "daily-report-continue")
         self.templates = {
             name: cv2.imdecode(np.frombuffer((ASSETS / f"{name}.png").read_bytes(), np.uint8),
@@ -243,15 +280,11 @@ class Detector:
             raise ValueError("总攻列表参与按钮模板无法读取。")
         self.participate_text = cv2.GaussianBlur(participate_text, (5, 5), 0)
 
-    def score(self, gray, name):
-        search = crop(gray, ANCHORS[name])
-        return float(cv2.matchTemplate(search, self.templates[name], cv2.TM_CCOEFF_NORMED).max())
-
     def anchor(self, gray, name, threshold, bounds=None):
         box = self.locate(gray, bounds or ANCHORS[name], (self.templates[name],), threshold)
         return self.center(box) if box is not None else None
 
-    def read(self, frame, *, pending_list_key=None, last_group=False):
+    def read(self, frame, *, pending_list_key=None, last_group=False, native_frame=None):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if card := self.day_card(frame, gray):
             return card
@@ -269,13 +302,14 @@ class Detector:
             return self.rally_list(frame, gray, title[1] + 16, close, pending_list_key)
         if anchors := self.detail_anchors(gray):
             return self.detail(frame, gray, *anchors)
-        if self.score(gray, "chat-emoji") >= .86:
-            if self.is_faction_chat(frame, gray):
+        if layout := chat_layout(gray, self.templates["chat-emoji"]):
+            if self.is_faction_chat(frame, gray, layout):
                 unavailable = []
-                invites = self.invites(frame, gray, unavailable)
+                invites = self.invites(frame, gray, layout, unavailable)
                 return Scene("chat", invites, unavailable_chat=tuple(sorted(unavailable)))
-            if self.score(gray, "chat-find") >= .86:
-                return self.chat_channels(frame)
+            # The magnifier is unchanged, but the caption below it differs between panels.
+            if locate(gray, self.templates["chat-find"][:36], layout.find, lit=True):
+                return self.chat_channels(frame, gray, layout, native_frame)
         chat = self.anchor(gray, "map-chat", .83)
         if chat and (battle := self.anchor(gray, "map-battle", .83)) and battle[1] > chat[1]:
             return Scene("map", action_point=chat)
@@ -356,10 +390,10 @@ class Detector:
             return back, roster
         return None
 
-    def is_faction_chat(self, frame, gray):
-        if self.score(gray, "faction-notice") >= .86:
+    def is_faction_chat(self, frame, gray, layout):
+        if locate(gray, self.templates["faction-notice"], layout.notice, lit=True):
             return True
-        header = crop(frame, FACTION_HEADER)
+        header = crop(frame, layout.header)
         # Lab separates lightness from color so saturated titles survive preprocessing.
         lab = cv2.cvtColor(header, cv2.COLOR_BGR2LAB).astype(np.float32)
         delta = lab - np.median(lab, axis=(0, 1))
@@ -383,9 +417,17 @@ class Detector:
             return False
         return any(FACTION_TITLE.fullmatch(label) for label in button_labels(read_texts(self.ocr, crops)))
 
-    def chat_channels(self, frame):
-        left, top, right, _ = CHANNEL_LIST
-        sidebar = crop(frame, CHANNEL_LIST)
+    def chat_channels(self, frame, gray, layout, native_frame):
+        close = None
+        if layout.close:
+            close = locate(gray, self.templates["list-close"], layout.close, lit=True)
+            # When collapsed, the visible rows below the megaphone are private contacts.
+            expand = locate(gray, self.templates["chat-channels-collapsed"], (0, 0, 69, layout.bottom),
+                            lit=True)
+            if expand:
+                return Scene("chat_channels", close=close, action_point=expand)
+        left, top, right, _ = layout.sidebar
+        sidebar = crop(frame, layout.sidebar)
         ink = button_ink(sidebar)
         rows = (np.count_nonzero(ink, axis=1) >= 5).astype(np.uint8)
         rows = cv2.morphologyEx(rows[:, None], cv2.MORPH_CLOSE, np.ones((3, 1), np.uint8))[:, 0]
@@ -393,18 +435,27 @@ class Detector:
         crops, positions = [], []
         for start, end in bands:
             if 8 <= end - start <= 25 and start > 1 and end < len(sidebar) - 1:
-                positions.append(top + int((start + end) // 2))
+                center = int((start + end) // 2)
+                first = len(crops)
                 crops.extend(button_ocr_crops(sidebar[max(0, start - 4):end + 4]))
+                if native_frame is not None and end - start <= 14 and 8 <= center < len(sidebar) - 8:
+                    # Long alliance names lose strokes on the 432-wide reference canvas.
+                    sx, sy = native_frame.shape[1] / SCREEN_SIZE[0], native_frame.shape[0] / SCREEN_SIZE[1]
+                    y = top + center
+                    label = native_frame[round((y-8)*sy):round((y+9)*sy), int(left*sx):round(right*sx)]
+                    crops.append(("zh-Hans-CN", label))
+                positions.append((top + center, first, len(crops)))
         texts = text_options(self.ocr, crops) if crops else []
         viewport, faction = [], []
-        for index, y in enumerate(positions):
-            labels = set(button_labels(chain.from_iterable(texts[2*index:2*index + 2]))) - {""}
+        for y, first, last in positions:
+            labels = set(button_labels(chain.from_iterable(texts[first:last]))) - {""}
+            matches = {label for label in labels if FACTION_TITLE.fullmatch(label)}
             if labels:
-                key = blake2s("\0".join(sorted(labels)).encode(), digest_size=8).hexdigest()
+                key = blake2s("\0".join(sorted(matches or labels)).encode(), digest_size=8).hexdigest()
                 viewport.append((key, y))
-            if any(FACTION_TITLE.fullmatch(label) for label in labels):
+            if matches:
                 faction.append(((left + right) // 2, y))
-        return Scene("chat_channels", viewport=tuple(viewport),
+        return Scene("chat_channels", close=close, viewport=tuple(viewport),
                      faction_channel=faction[0] if len(faction) == 1 else None)
 
     def list_anchor(self, gray, name):
@@ -626,32 +677,36 @@ class Detector:
 
     def chat_unavailable_reasons(self, frame, rows):
         buttons = [crop(frame, (150, y + 75, 373, y + 105)) for _, y in rows]
-        crops = [variant for button in buttons for variant in button_ocr_crops(button)]
+        # Keep the white label separate from the light gray pattern on expired cards.
+        crops = [variant for button in buttons for variant in button_ocr_crops(button, brightness=205)]
         texts = text_options(self.ocr, crops) if crops else []
         return tuple((key, button_skip_reason(chain.from_iterable(texts[index * 2:index * 2 + 2])))
                      for index, (key, _) in enumerate(rows))
 
     @staticmethod
-    def chat_key(gray, y):
+    def chat_key(gray, y, layout):
         key = blake2s(digest_size=8)
+        dx = layout.card_dx
         # Sender and time stay constant while the card background animates.
-        labels = (((144, y - 34, 333, y - 12), 145),
-                  ((221, y - 58, 282, y - 40), 211))
+        labels = (((144 + dx, y - 34, 333 + dx, y - 12), 145),
+                  ((221 + dx, y - 58, 282 + dx, y - 40), 211))
         has_label = False
         for box, threshold in labels:
-            if box[1] >= CHAT_LIST_TOP:
+            if box[1] >= layout.top:
                 shape = cv2.threshold(crop(gray, box), threshold, 255, cv2.THRESH_BINARY)[1]
                 if 0 < cv2.countNonZero(shape) < shape.size:
                     key.update(shape.tobytes())
                     has_label = True
         if not has_label:
-            tile = crop(gray, (225, y + 22, 348, y + 42))
+            tile = crop(gray, (225 + dx, y + 22, 348 + dx, y + 42))
             key.update(cv2.threshold(tile, 145, 255, cv2.THRESH_BINARY)[1].tobytes())
         return key.hexdigest()
 
-    def invites(self, frame, gray, unavailable=None):
-        search = crop(gray, (220, 225, 356, 639))
+    def invites(self, frame, gray, layout, unavailable):
+        dx = layout.card_dx
+        first, last = layout.top + 3, layout.bottom - 105
         template = self.templates["chat-rally"]
+        search = crop(gray, (220 + dx, first, 356 + dx, last + template.shape[0]))
         scores = cv2.matchTemplate(search, template, cv2.TM_CCOEFF_NORMED)
         rows = []
         while True:
@@ -659,25 +714,24 @@ class Detector:
             if score < .78:
                 break
             scores[max(0, top - 25):top + 26, :] = -1
-            y = top + 225
-            if y + 105 > 724:
-                continue
-            if green_button(crop(frame, (165, y + 82, 357, y + 101))):
+            y = top + first
+            if green_button(crop(frame, (165 + dx, y + 82, 357 + dx, y + 101))):
                 rows.append(y)
-            elif unavailable is not None:
-                unavailable.append((self.chat_key(gray, y), y))
+            else:
+                unavailable.append((self.chat_key(gray, y, layout), y))
 
         # Some rally tiers use different titles with the same chat-card layout.
-        green = green_mask(crop(frame, (165, 303, 357, 724)))
+        green_top = first + 78
+        green = green_mask(crop(frame, (165 + dx, green_top, 357 + dx, layout.bottom)))
         solid = (np.count_nonzero(green, axis=1) > .72 * green.shape[1]).astype(np.int8)
         bands = np.flatnonzero(np.diff(solid, prepend=0, append=0)).reshape(-1, 2)
-        other_rows = [int(top + 303 - 77) for top, bottom in bands if 15 <= bottom - top <= 38]
-        other_rows = [y for y in other_rows if 229 <= y <= 619 and all(abs(y - known) > 14 for known in rows)]
+        other_rows = [int(top + green_top - 77) for top, bottom in bands if 15 <= bottom - top <= 38]
+        other_rows = [y for y in other_rows if first + 4 <= y <= last and all(abs(y - known) > 14 for known in rows)]
         if other_rows:
-            titles = text_options(self.ocr, [("zh-Hans-CN", crop(frame, (220, y - 6, 354, y + 23)))
+            titles = text_options(self.ocr, [("zh-Hans-CN", crop(frame, (220 + dx, y - 6, 354 + dx, y + 23)))
                                              for y in other_rows])
             rows.extend(y for y, group in zip(other_rows, titles, strict=True)
                         if any(re.search(r"发起.{0,5}(?:总攻|特攻团)", re.sub(r"\s+", "", title)) for title in group))
 
-        return tuple(Invite(self.chat_key(gray, y), (274, y + 32))
+        return tuple(Invite(self.chat_key(gray, y, layout), (274 + dx, y + 32))
                      for y in sorted(rows, reverse=True))

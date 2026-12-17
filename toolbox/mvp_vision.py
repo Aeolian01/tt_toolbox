@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from rally.vision import Detector as RallyDetector
+from rally.vision import chat_layout
 from .navigation import ASSETS, home_gold, locate
 from .ocr import read_texts
 
@@ -194,8 +195,8 @@ class Detector:
         if (self.find(gray, "map-chat", (369, 747, 432, 820), .83, lit=True)
                 and self.find(gray, "map-battle", (76, 809, 173, 893), .83, lit=True)):
             return Scene("map", back=close)
-        if (chat_close := self.find(gray, "chat-close", CLOSE_ZONE, lit=True)) and self.find(
-                gray, "chat-emoji", (289, 743, 333, 789), .86, lit=True):
+        if (chat_close := self.find(gray, "chat-close", CLOSE_ZONE, lit=True)) and chat_layout(
+                gray, self.templates["chat-emoji"]):
             return Scene("chat", back=chat_close)
         if self.find(gray, "friend-tab", (20, 277, 150, 329), lit=True):
             scene = self.find_player(gray, close)

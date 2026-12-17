@@ -71,6 +71,88 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(self.detector.read(self.frame), before)
         self.ocr.read.assert_not_called()
 
+    def test_fullscreen_chat_checks_visible_cards_and_rechecks_expiry_before_inspection(self):
+        self.place("chat-emoji", 311, 852)
+        self.place("faction-notice", 75, 67)
+        for y in (122, 297, 511, 713):
+            self.place("chat-rally", 216, y)
+            self.frame[y + 79:y + 110, 141:360] = (35, 208, 142)
+        self.frame[376:407, 141:360] = 156
+        self.frame[590:621, 141:360] = 156
+        scene = self.detector.read(self.frame)
+        self.assertEqual(scene.kind, "chat")
+        self.assertEqual([item.point for item in scene.invites], [(263, 745), (263, 154)])
+        self.assertEqual(sorted(y for _, y in scene.unavailable_chat), [297, 511])
+        action, _ = Session().step(scene, 0)
+        self.assertEqual((action.kind, action.point), ("inspect", (263, 745)))
+        self.frame[792:823, 141:360] = 156
+        self.assertFalse(action.valid_for(self.detector.read(self.frame)))
+        self.ocr.read.assert_not_called()
+
+    def test_fullscreen_chat_excludes_clipped_buttons_and_checks_other_titles(self):
+        self.place("chat-emoji", 311, 852)
+        self.place("faction-notice", 75, 67)
+        self.place("chat-rally", 216, 735)
+        self.frame[814:833, 141:360] = (35, 208, 142)
+        self.frame[245:275, 141:360] = (35, 208, 142)
+        self.ocr.read.return_value = ["我发起了强力总攻！"]
+        scene = self.detector.read(self.frame)
+        self.assertEqual([item.point for item in scene.invites], [(263, 200)])
+        self.ocr.read.return_value = ["我发起了换卡！"]
+        self.assertEqual(self.detector.read(self.frame).invites, ())
+
+    def test_fullscreen_chat_keeps_channel_and_header_checks_in_the_same_panel(self):
+        self.place("chat-emoji", 311, 852)
+        self.place("faction-notice", 87, 190)
+        self.place("chat-find", 22, 652)
+        self.place("chat-rally", 216, 511)
+        self.frame[590:621, 141:360] = (35, 208, 142)
+        self.assertEqual(self.detector.read(self.frame).kind, "unknown")
+        self.frame[652:698, 22:71] = 0
+        self.place("chat-find", 10, 843)
+        self.frame[879:889, 10:59] = 0
+        self.frame[750:762, 16:53] = 245
+        self.ocr.read.return_value = ["藍 色 方", ""]
+        scene = self.detector.read(self.frame)
+        self.assertEqual((scene.kind, scene.faction_channel), ("chat_channels", (34, 756)))
+        self.assertFalse(scene.invites)
+        self.frame[16:36, 84:144] = 242
+        self.ocr.read.return_value = ["蓝色方"]
+        self.assertEqual(self.detector.read(self.frame).kind, "chat")
+
+    def test_collapsed_channels_ignore_private_contacts_and_require_a_lit_close(self):
+        self.place("chat-emoji", 311, 852)
+        self.place("chat-find", 10, 843)
+        self.place("chat-channels-collapsed", 8, 92)
+        self.place("list-close", 200, 915)
+        self.frame[356:368, 16:53] = 245
+        scene = self.detector.read(self.frame)
+        self.assertEqual(scene, Scene("chat_channels", close=(216, 931), action_point=(37, 120)))
+        self.frame[915:947, 200:233] //= 2
+        self.assertIsNone(self.detector.read(self.frame).close)
+        self.ocr.read.assert_not_called()
+
+    def test_fullscreen_alliance_labels_are_matched_by_row_and_checked_after_switching(self):
+        self.place("chat-emoji", 311, 852)
+        self.place("chat-find", 10, 843)
+        self.frame[208:220, 9:59] = 245
+        self.frame[283:295, 9:59] = 245
+        native = cv2.resize(self.frame, (1080, 2400))
+        for name in ("困困水母", "电嘟狗", "小海兔", "猫冰", "火果蛙", "电音蝠", "小火柴", "卡橘巴拉"):
+            for suffix in ("盟", "联盟"):
+                with self.subTest(name=name, suffix=suffix):
+                    self.ocr.read.return_value = ["夺金小队"] * 3 + ["", "", name + suffix]
+                    scene = self.detector.read(self.frame, native_frame=native)
+                    self.assertEqual(scene.faction_channel, (34, 289))
+                    self.assertTrue(np.shares_memory(self.ocr.read.call_args.args[0][-1][1], native))
+        self.ocr.read.return_value = ["猫冰盟"] * 2 + ["小海兔联盟"] * 2
+        self.assertIsNone(self.detector.read(self.frame).faction_channel)
+        self.ocr.read.return_value = ["自建联盟"] * 2 + ["夺金小队"] * 2
+        self.assertIsNone(self.detector.read(self.frame).faction_channel)
+        self.frame[16:36, 84:184] = 242
+        self.ocr.read.return_value = ["小海兔联盟"]
+        self.assertEqual(self.detector.read(self.frame).kind, "chat")
+
     def test_chat_accepts_faction_titles_when_announcement_is_missing(self):
         self.place("chat-emoji", 296, 750)
         self.place("chat-rally", 227, 555)
@@ -664,6 +746,39 @@ class SessionTests(unittest.TestCase):
         self.invite = Invite("tile", (270, 500))
         self.chat = Scene("chat", (self.invite,))
 
+    def test_wrong_chat_reopens_from_map_once_then_expands_and_switches(self):
+        hidden = Scene("chat_channels", close=(216, 931), action_point=(37, 120))
+        visible = Scene("chat_channels", close=hidden.close, faction_channel=(34, 289))
+        close, _ = self.run.step(hidden, 0)
+        self.assertEqual((close.kind, close.point), ("close_chat", hidden.close))
+        self.assertFalse(close.valid_for(visible))
+        self.assertFalse(close.valid_for(Scene("chat_channels")))
+        self.run.record(close, 0)
+        self.assertIsNone(self.run.step(hidden, 1)[0])
+        reopen, _ = self.run.step(MAP, 2)
+        self.assertEqual(reopen.kind, "open_chat")
+        self.run.record(reopen, 2)
+        expand, _ = self.run.step(hidden, 3)
+        self.assertEqual((expand.kind, expand.point), ("expand_channels", hidden.action_point))
+        self.assertFalse(expand.valid_for(visible))
+        self.assertFalse(expand.valid_for(Scene("chat_channels", action_point=(37, 200))))
+        self.run.record(expand, 3)
+        self.assertIsNone(self.run.step(visible, 3.5)[0])
+        switch, _ = self.run.step(visible, 5)
+        self.assertEqual((switch.kind, switch.point), ("switch_faction", visible.faction_channel))
+        self.run.record(switch, 5)
+        self.assertEqual(self.run.step(self.chat, 6)[0].kind, "inspect")
+        self.assertEqual(self.run.step(hidden, 7)[0].kind, "close_chat")
+
+    def test_expand_can_open_faction_directly_and_invalidates_stale_scroll(self):
+        collapsed = Scene("chat_channels", action_point=(37, 120))
+        scroll, _ = self.run.step(Scene("chat_channels"), 0)
+        self.assertFalse(scroll.valid_for(collapsed))
+        expand, _ = self.run.step(collapsed, 1)
+        self.assertTrue(expand.valid_for(collapsed))
+        self.run.record(expand, 1)
+        self.assertEqual(self.run.step(self.chat, 2)[0].kind, "inspect")
+
     def test_faction_search_scrolls_the_sidebar_and_rechecks_target_before_switching(self):
         start, _ = self.run.step(MAP, 0)
         self.run.record(start, 0)
@@ -694,6 +809,25 @@ class SessionTests(unittest.TestCase):
         self.assertIsNone(self.run.step(hidden, 4)[0])
         self.assertIsNone(self.run.step(hidden, 15)[0])
         self.assertEqual(self.run.step(hidden, 16)[0], first)
+
+    def test_channel_navigation_ignores_moving_contacts_but_rechecks_the_faction_row(self):
+        first = Scene("chat_channels", viewport=(("contact1", 134),))
+        second = Scene("chat_channels", viewport=(("contact2", 133),))
+        self.assertTrue(second.stable_after(first))
+        scroll, _ = self.run.step(first, 0)
+        self.assertTrue(scroll.valid_for(second))
+
+        def visible(contact, label="blue"):
+            return Scene("chat_channels", viewport=contact.viewport + ((label, 289),),
+                         faction_channel=(34, 289))
+
+        switch, _ = self.run.step(visible(first), 1)
+        self.assertTrue(visible(second).stable_after(visible(first)))
+        self.assertTrue(switch.valid_for(visible(second)))
+        self.assertFalse(visible(second, "red").stable_after(visible(first)))
+        self.assertFalse(switch.valid_for(visible(second, "red")))
+        self.assertFalse(second.stable_after(visible(first)))
+        self.assertFalse(switch.valid_for(second))
 
     def test_entire_flow_counts_only_confirmed_applications_and_skips_duplicate(self):
         open_chat, _ = self.run.step(MAP, 0)
@@ -953,6 +1087,30 @@ class SessionTests(unittest.TestCase):
 
 
 class GuardTests(unittest.TestCase):
+    def test_monitor_closes_private_chat_on_second_frame_despite_animated_contact(self):
+        device = Mock()
+        device.focused_app.return_value = PACKAGE
+        device.foreground.return_value = True
+        device.screenshot.return_value = np.zeros((960, 432, 3), np.uint8)
+        runtime = Runtime(device)
+        runtime.enabled.set()
+        detector = Mock()
+        detector.read.side_effect = [
+            Scene("chat_channels", close=(216, 931), viewport=((key, y),))
+            for key, y in (("start", 134), ("next", 133), ("guard", 134))
+        ]
+
+        def tap(point, cancelled, guard):
+            self.assertFalse(cancelled())
+            self.assertTrue(guard())
+            runtime.stop.set()
+            return True
+
+        device.tap.side_effect = tap
+        runtime.monitor(detector, (432, 960))
+        self.assertEqual(device.tap.call_args.args[0], (216, 931))
+        self.assertEqual(runtime.session.pending.kind, "close_chat")
+
     def test_free_first_application_can_send_without_name_but_cannot_retry_without_identity(self):
         device = Mock()
         device.foreground.return_value = True

@@ -8,6 +8,7 @@ from .vision import DETAILS, RESULT_TARGETS, DetailKey, Invite, Scene
 
 NAVIGATION_DESTINATIONS = {
     "open_gold": {"map", "chat", "chat_channels"}, "open_chat": {"chat", "chat_channels"},
+    "close_chat": {"map", "home"}, "expand_channels": {"chat", "chat_channels"},
     "switch_faction": {"chat"}, "inspect": DETAILS | {"list"},
     "back": {"map", "chat", "chat_channels", "list"},
     "close_list": {"map", "chat", "chat_channels"},
@@ -40,7 +41,8 @@ class Action:
 
     def valid_for(self, scene: Scene):
         return (scene.kind == self.source and (self.invite is None or self.invite in scene.invites)
-                and (self.viewport is None or self.viewport == scene.viewport)
+                and (self.viewport is None or self.kind == "scroll_channels"
+                     or self.viewport == (scene.faction_row if self.kind == "switch_faction" else scene.viewport))
                 and (self.list_buttons is None or self.list_buttons == (scene.invites, scene.uncertain))
                 and (self.kind != "apply" or scene.allows_detail(self.detail_key, retry=self.retry)
                      and scene.confirms_participate_at(self.point))
@@ -48,7 +50,11 @@ class Action:
                      or self.point == scene.action_point and self.group_progress == scene.group_progress)
                 and (self.kind != "confirm_group" or self.point == scene.close)
                 and (self.kind != "switch_faction" or self.point == scene.faction_channel)
-                and (self.kind != "scroll_channels" or scene.faction_channel is None)
+                and (self.kind not in {"close_chat", "expand_channels", "scroll_channels"}
+                     or scene.faction_channel is None)
+                and (self.kind != "close_chat" or self.point == scene.close)
+                and (self.kind != "expand_channels" or self.point == scene.action_point)
+                and (self.kind != "scroll_channels" or scene.action_point is None)
                 and (self.kind not in {"back", "close_list", "uncover_result"} or self.point == scene.close)
                 and (self.kind != "dismiss_result" or self.day_heading == scene.day_heading
                      and scene.confirms_result_at(self.point)))
@@ -76,6 +82,7 @@ class Session:
         self.list_reads = 0
 
     def reset_channel_scan(self):
+        self.tried_map_chat = False
         self.channel_toward_top = True
         self.channel_scrolls = 0
         self.channel_retry_at = None
@@ -145,7 +152,9 @@ class Session:
             self.empty_scrolls += 1
             self.list_recheck = None
             self.list_reads = 0
-        elif action.kind == "scroll_channels":
+        elif action.kind in {"close_chat", "open_chat"}:
+            self.tried_map_chat = True
+        elif action.kind in {"scroll_channels", "expand_channels"}:
             self.channel_scrolls += 1
 
     def retry_submission(self, pending, scene):
@@ -274,6 +283,9 @@ class Session:
                 if state == "list" and scene.viewport == pending.viewport:
                     self.list_exhausted = not self.scanning_up
                     self.scanning_up = False
+            elif action == "expand_channels":
+                if state == "unknown" or state == "chat_channels" and elapsed < 1.3:
+                    return None, "等待频道列表展开。"
             elif action == "scroll_channels":
                 if elapsed < 1.3 or state == "unknown":
                     return None, "等待左侧频道列表滚动完成。"
@@ -300,14 +312,20 @@ class Session:
             return Action("open_chat", state, scene.action_point), "打开夺金聊天。"
         if state == "chat_channels":
             if scene.faction_channel is not None:
-                return (Action("switch_faction", state, scene.faction_channel, viewport=scene.viewport),
+                return (Action("switch_faction", state, scene.faction_channel, viewport=scene.faction_row),
                         "切换到势力频道。")
+            # Opening chat from the map normally selects our faction. Try it only once
+            # before searching the sidebar, even if the map restores the previous tab.
+            if scene.close is not None and not self.tried_map_chat:
+                return Action("close_chat", state, scene.close), "关闭当前聊天，从夺金地图重新进入。"
             if self.channel_scrolls >= MAX_CHANNEL_SCROLLS:
                 if self.channel_retry_at is None:
                     self.channel_retry_at = now + 12
                 if now < self.channel_retry_at:
                     return None, RecognitionWait("左侧未找到势力频道，稍后重试。")
                 self.reset_channel_scan()
+            if scene.action_point is not None:
+                return Action("expand_channels", state, scene.action_point), "展开左侧频道列表。"
             upper, lower = (47, 206), (47, 565)
             start, end = (upper, lower) if self.channel_toward_top else (lower, upper)
             return (Action("scroll_channels", state, start, swipe_to=end, viewport=scene.viewport),

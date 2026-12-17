@@ -90,10 +90,11 @@ class Runtime:
             self.last_mode = mode
             self.log("运行状态", 状态=mode, 累计=self.session.count)
 
-    def read_scene(self, detector, frame):
+    def read_scene(self, detector, frame, native_frame=None):
         pending = self.session.pending
         key = self.session.target if pending and pending.kind in {"select", "apply"} else None
-        return detector.read(frame, pending_list_key=key, last_group=self.session.last_group)
+        return detector.read(frame, pending_list_key=key, last_group=self.session.last_group,
+                             native_frame=native_frame)
 
     def wave_step(self, detector, frame, size, scene, stable, now, allowed):
         if (self.wave is None or self.observe or scene.kind in RESULT_TARGETS
@@ -164,7 +165,8 @@ class Runtime:
                 reason = "游戏不在前台"
                 if self.device.foreground():
                     reason = "点击前画面复核失败"
-                    current = self.read_scene(detector, self.capture(size))
+                    fresh = self.capture(size)
+                    current = self.read_scene(detector, fresh, self.native_frame)
                     if not self.device.foreground() or not self.live():
                         return False
                     if action.kind == "apply":
@@ -232,7 +234,7 @@ class Runtime:
             self.note_mode()
             frame = self.capture(size)
             native_frame = self.native_frame
-            scene = self.read_scene(detector, frame)
+            scene = self.read_scene(detector, frame, native_frame)
             if not self.connected or self.last_error is not None:
                 event = "重连成功" if self.last_error is not None else "连接成功"
                 self.log(event, 像素=self.screen_size, 页面=scene.kind)
