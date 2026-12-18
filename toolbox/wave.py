@@ -107,7 +107,8 @@ class Detector:
                         and find("wait-next-wave", (254, 889, 422, 940), .91)):
                     return Scene("no_attempts", back=back)
                 if find("difficulty-up", (259, 681, 302, 723)):
-                    first = find("first-option", (65, 450, 205, 500))
+                    # The top-left option is lower in the four-difficulty layout.
+                    first = locate(gray, self.templates["first-option"], (65, 450, 205, 530), .88, lit=True)
                     return Scene("difficulty", first, back)
                 dropdown = find("difficulty-down", (259, 681, 302, 723))
                 if dropdown and find("first-selected", (163, 684, 251, 719)):

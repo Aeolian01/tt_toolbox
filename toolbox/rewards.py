@@ -142,6 +142,10 @@ def grouped_reward_target(ocr, row, hsv, green, green_buttons):
     group_box, all_box = pairs[0]
     crops = reward_button_crops(row, hsv, group_box) + reward_button_crops(row, hsv, all_box)
     group, group_contrast, all_groups, all_contrast = line_options(ocr, crops)
+    # Stink Wave preparation has the same green/yellow pair below animated characters.
+    if (any(normalized(text) == "编队" for text, _ in chain.from_iterable((*group, *group_contrast)))
+            and any(normalized(text) == "自动匹配" for text, _ in chain.from_iterable((*all_groups, *all_contrast)))):
+        return False, None
     for box, mask, expected, other, color, contrast in (
         (group_box, green, "再开一组", "开启全部", group, group_contrast),
         (all_box, yellow, "开启全部", "再开一组", all_groups, all_contrast),

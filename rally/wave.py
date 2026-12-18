@@ -65,6 +65,8 @@ class Trip:
                 return popup
         on_rally = scene.kind in {"rally-chat", "rally-map"}
         if not self.active:
+            # A fresh manual request may arrive after reconnecting on the difficulty screen.
+            resume_prepare = request is not None and scene.kind in {"prepare", "difficulty", "ready"}
             if run.pending:
                 if on_rally or scene.kind == "unknown":
                     if on_rally and request:
@@ -74,7 +76,7 @@ class Trip:
                         else:
                             self.immediate.finish(request, f"{request.slot:%H:%M} 场次已有匹配记录。")
                     return None
-            elif scene.kind != "no_attempts" and (
+            elif not resume_prepare and scene.kind != "no_attempts" and (
                 not safe or scene.kind not in {"camp", "candy", "rally-chat"} or (on_rally and scene.back is None)
             ):
                 return None

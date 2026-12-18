@@ -571,6 +571,16 @@ class VisionTests(unittest.TestCase):
         self.ocr.read_lines.return_value = [group, [], open_all, []]
         self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
 
+    def test_wave_prepare_controls_are_not_grouped_rewards(self):
+        for center in ((216, 203), (90, 353), (340, 353)):
+            cv2.circle(self.frame, center, 45, (230, 190, 175), -1)
+        self.frame[889:939, 73:241] = (49, 216, 136)
+        self.frame[889:939, 254:420] = (33, 217, 255)
+        self.ocr.read_lines.return_value = [
+            [], [("编 队", (65, 18, 109, 38))], [("自 动 匹 配", (42, 14, 129, 36))], []]
+        self.assertIsNone(self.detector.grouped_rewards(self.frame))
+        self.ocr.read_lines.assert_called_once()
+
     def test_wave_group_with_dark_characters_and_blue_halos_requires_several_rows(self):
         path = Path(__file__).parent / "assets/wave-blue-rewards.jpg"
         self.frame[100:910] = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)

@@ -19,6 +19,34 @@ from toolbox.wave_runtime import Runtime
 
 
 class WaveEntranceTests(unittest.TestCase):
+    def test_selects_only_the_visible_top_left_difficulty_one_in_both_layouts(self):
+        detector = Detector()
+        frame = np.zeros((960, 432, 3), np.uint8)
+
+        def place(name, x, y):
+            template = detector.templates[name]
+            h, w = template.shape
+            frame[y:y+h, x:x+w] = template[:, :, None]
+
+        place("title", 153, 9)
+        place("prepare-back", 14, 897)
+        place("difficulty-up", 267, 689)
+        place("first-option", 260, 498)
+        place("first-option", 113, 556)
+        blocked = Scene("difficulty", back=(33, 915))
+        self.assertEqual(detector.read(frame), blocked)
+        for x, y in ((109, 469), (113, 498)):
+            with self.subTest(row=y):
+                place("first-option", x, y)
+                expected = Scene("difficulty", (x + 25, y + 10), (33, 915))
+                self.assertEqual(detector.read(frame), expected)
+                frame[450:530, 65:205] //= 2
+                self.assertEqual(detector.read(frame), blocked)
+                frame[450:530, 65:205] = 0
+        place("first-option", 113, 498)
+        frame[681:723, 259:302] = 0
+        self.assertEqual(detector.read(frame), Scene("prepare", back=(33, 915)))
+
     def test_recognizes_the_top_banner_on_camp_with_bottom_navigation_visible(self):
         path = Path(__file__).parent / "assets/wave-camp-banner.png"
         frame = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
@@ -517,6 +545,42 @@ class WaveRunTests(unittest.TestCase):
         self.device.tap.reset_mock()
         self.assertIsNone(visit("chat", chat, 69, safe=True))
         self.assertIn("已有匹配记录", trip.immediate.notice)
+        self.device.tap.assert_not_called()
+
+    def test_rally_manual_request_can_resume_on_difficulty_screen_after_reconnect(self):
+        self.now += timedelta(hours=2)
+        trip = Trip(self.device, self.ledger, Mock(), clock=lambda: self.now)
+        trip.run, trip.detector = self.run, self.detector
+        frame = self.device.screenshot.return_value
+
+        def visit(scene, tick, kind="unknown"):
+            self.detector.read.return_value = scene
+            return trip.step(frame, SIZE, tick, kind, lambda _: RallyScene(kind),
+                             self.runtime.allowed, safe=False, rally_priority=kind == "grouped_rewards")
+
+        menu = Scene("difficulty", (138, 508), (33, 915))
+        self.assertIsNone(visit(menu, 0))
+        trip.immediate.begin(self.now)
+        visit(menu, 1)
+        self.device.tap.assert_not_called()
+        visit(menu, 2, "grouped_rewards")
+        self.assertEqual(self.device.tap.call_args.args[0], menu.point)
+        self.assertIsNone(self.run.entry)
+        visit(self.ready(), 3)
+        self.device.tap.assert_called_once()
+        visit(self.ready(), 4)
+        self.assertEqual(self.device.tap.call_args.args[0], self.ready().point)
+        self.assertEqual(self.run.entry["state"], "submitted")
+        self.assertFalse(trip.enabled.is_set())
+
+    def test_scheduled_trip_does_not_take_over_an_open_difficulty_menu(self):
+        trip = Trip(self.device, self.ledger, Mock(), clock=lambda: self.now)
+        trip.run, trip.detector = self.run, self.detector
+        trip.configure(True)
+        self.detector.read.return_value = Scene("difficulty", (138, 508), (33, 915))
+        for tick in (1, 2):
+            self.assertIsNone(trip.step(self.device.screenshot.return_value, SIZE, tick, "unknown",
+                                        lambda _: RallyScene("unknown"), self.runtime.allowed, safe=False))
         self.device.tap.assert_not_called()
 
     def test_rally_returns_to_listening_when_immediate_match_has_no_attempts(self):
