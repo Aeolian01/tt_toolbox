@@ -180,7 +180,17 @@ jobs:
       - name: 更新 Defender 病毒库并扫描待发布内容
         id: scan
         run: |
-          Update-MpSignature -UpdateSource MMPC -ErrorAction Stop
+          # Defender can restart during an update and interrupt the RPC on a fresh runner.
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+              Update-MpSignature -UpdateSource MMPC -ErrorAction Stop
+              break
+            } catch {
+              if ($attempt -eq 3) { throw }
+              Write-Warning "Defender 病毒库更新失败（第 $attempt 次），15 秒后重试。$_"
+              Start-Sleep -Seconds 15
+            }
+          }
           $report = ./tools/scan_portable.ps1 -Directory "$env:RUNNER_TEMP/reviewed" -ExeZipName $env:EXE_ZIP_NAME -ZipName $env:ZIP_NAME -UpdatesOnly:($env:TEST_CANDIDATE -eq 'true')
           Write-Host $report
           $hashes = ($report | ConvertFrom-Json -AsHashtable).sha256
