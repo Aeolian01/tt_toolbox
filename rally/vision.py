@@ -509,10 +509,13 @@ class Detector:
         if title is None:
             return None
         x, y = self.center(title)
-        title_crop = crop(frame, (x - 87, y - 26, x + 83, y + 31))
-        titles = button_labels(read_texts(self.ocr, button_ocr_crops(title_crop)))
+        # On the shorter dialog the white body enters the wide crop and obscures the OCR mask.
+        heading = crop(frame, (x - 72, y - 20, x + 72, y + 20))
+        wide = crop(frame, (x - 87, y - 26, x + 83, y + 31))
+        titles = button_labels(read_texts(self.ocr, button_ocr_crops(heading) + button_ocr_crops(wide)))
         if "总攻未完成" not in titles:
-            return None
+            # The map controls remain visible behind the modal. Do not navigate through it.
+            return Scene("unknown")
         confirm = self.confirmation_text(frame, (x - 108, y + 175, x + 108, y + 307), x, (y + 184, y + 298))
         if confirm is None:
             return Scene("rally_failure_wait")

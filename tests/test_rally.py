@@ -716,6 +716,29 @@ class VisionTests(unittest.TestCase):
         self.ocr.read.return_value = ["系统提示", "系统提示"]
         self.assertEqual(self.detector.read(self.frame), Scene("unknown"))
 
+    def test_short_failure_dialog_blocks_the_map_even_if_title_ocr_fails(self):
+        self.place("map-chat", 353, 717)
+        self.place("map-battle", 110, 793)
+        self.assertEqual(self.detector.read(self.frame).kind, "map")
+        title = cv2.resize(self.detector.templates["failure-title"], None, fx=.94, fy=.94)
+        self.frame[338:364, 156:276] = title[:, :, None]
+        self.frame[378:550] = 250
+
+        # The wide title crop includes part of the white body on this layout.
+        self.ocr.read.side_effect = lambda crops: [
+            "总 攻 未 完 成" if image.ndim == 3 and image[-1].mean() < 250
+            else "" for _, image in crops]
+        self.ocr.read_lines.return_value = [[("确定", (86, 42, 129, 63))], []]
+        failure = self.detector.read(self.frame)
+        self.assertEqual(failure, Scene("rally_failure", close=(215, 578)))
+        action, _ = Session().step(failure, 0)
+        self.ocr.read.side_effect = None
+        self.ocr.read.return_value = ["总 攻 耒 成", ""] * 2
+        uncertain = self.detector.read(self.frame)
+        self.assertEqual(uncertain.kind, "unknown")
+        self.assertFalse(action.valid_for(uncertain))
+        self.assertIsNone(Session().step(uncertain, 1)[0])
+
     def test_home_requires_both_bottom_navigation_labels(self):
         self.place("home-gold", 207, 850)
         self.assertEqual(self.detector.read(self.frame), Scene("unknown"))

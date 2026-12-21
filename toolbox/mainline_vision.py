@@ -9,7 +9,8 @@ import numpy as np
 from .navigation import ASSETS, SIZE, locate
 
 
-STAGE = re.compile(r"([1-9]\d{0,2})[-–−]([1-9]\d{0,2})")
+# Windows OCR can read the same separator as a hyphen, dash or minus across crops.
+STAGE = re.compile(r"([1-9]\d{0,2})[-\u2010-\u2015−﹣－]([1-9]\d{0,2})")
 BOARD_COLUMNS = (102, 158, 214, 270, 326)
 BOARD_ROWS = (368, 424, 480, 536, 592)
 BOARD_POINTS = tuple((x, y - 13) for y in BOARD_ROWS for x in BOARD_COLUMNS)
@@ -98,13 +99,22 @@ class Detector:
         ink = cv2.inRange(data, 150, 255)
         padded = gray[7:39, left - 2:left + 78]
         seen = set()
+        unmatched = []
         for text in self.ocr.read([("en-US", crop) for crop in (data, 255 - ink, padded)]):
-            match = STAGE.fullmatch("".join(text.split()))
+            parts = text.split()
+            match = STAGE.fullmatch("".join(parts))
             if match:
                 stage = int(match[1]), int(match[2])
                 if stage in seen:
                     return check_stage_strokes(ink, stage)
                 seen.add(stage)
+            else:
+                unmatched.append(parts)
+        # Windows OCR can replace the dash with a space in both grayscale crops.
+        if len(seen) == 1:
+            stage = seen.pop()
+            if unmatched.count(list(map(str, stage))) == 2:
+                return check_stage_strokes(ink, stage)
         return None
 
     def formation_count(self, gray):

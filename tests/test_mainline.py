@@ -77,6 +77,12 @@ class ReplayTests(unittest.TestCase):
         self.observe(report)
         self.observe(report, self.worker.report_ready_at)
 
+    def observe_report_retry(self, report):
+        # close_report schedules the next attempt from the clock at the simulated deadline.
+        deadline = self.worker.deadline
+        with patch("toolbox.mainline.time.monotonic", return_value=deadline):
+            self.observe(report, deadline)
+
     def test_backup_defeat_report_closes_and_retries_original_stage(self):
         board = self.backup_defeat()
         self.observe(REPORT_PREP)
@@ -196,7 +202,7 @@ class ReplayTests(unittest.TestCase):
         self.assertFalse(check(self.frame, REPORT_PREP))
         self.assertFalse(check(self.frame, replace(report, point=(40, 586))))
         self.worker.send.return_value = True
-        self.observe(report, self.worker.deadline)
+        self.observe_report_retry(report)
         self.assertEqual(self.worker.send.call_count, 5)
         self.assertIn("2/3", self.worker.message)
         with patch.object(self.worker, "fight_with_guide") as retry:
@@ -213,7 +219,7 @@ class ReplayTests(unittest.TestCase):
             deadline = self.worker.deadline
             self.observe(report, deadline - .01)
             self.assertEqual(self.worker.send.call_count, 3 + attempt)
-            self.observe(report, deadline)
+            self.observe_report_retry(report)
         self.assertEqual([c.args[1] for c in self.worker.send.call_args_list[3:]], [report.point] * 3)
         self.assertFalse(self.worker.enabled.is_set())
         self.assertIn("战报仍未关闭", self.worker.message)
@@ -875,6 +881,10 @@ class ScreenTests(unittest.TestCase):
         gray[15:26, 188:193] = 220
         detector = Detector(Mock())
         for readings, expected in ((["31-3", "37-3", "37–3"], (37, 3)),
+                                   (["46—75", "46-75", "46—75"], (46, 75)),
+                                   (["46－75", "46‐75", ""], (46, 75)),
+                                   (["46—75", "46-15", ""], None),
+                                   (["46/75", "46-75", "46/75"], None),
                                    (["31-3", "37-3", "31-3"], (31, 3)),
                                    (["31-3", "37-3", ""], None),
                                    (["37-3", "", ""], None)):
@@ -885,6 +895,20 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(original.shape, (28, 76))
         self.assertEqual(set(np.unique(binary)), {0, 255})
         self.assertEqual(padded.shape, (32, 80))
+
+    def test_stage_recovers_a_missing_dash_only_when_all_three_crops_agree(self):
+        # MuMu 44-25: only the binary crop retained the dash in Windows OCR.
+        gray = np.zeros((960, 432), np.uint8)
+        detector = Detector(Mock())
+        for readings, expected in ((["44 25", "44-25", "44 25"], (44, 25)),
+                                   (["44 25", "44 25", "44 25"], None),
+                                   (["44 25", "44-25", "44 26"], None),
+                                   (["44 25", "44-25", "44-26"], None),
+                                   (["4425", "44-25", "4425"], None),
+                                   (["44 25", "44-25", ""], None)):
+            with self.subTest(readings=readings):
+                detector.ocr.read.return_value = readings
+                self.assertEqual(detector.stage(gray), expected)
 
     def test_uses_both_home_controls_to_recognize_the_battle_entry(self):
         detector = Detector(Mock())
