@@ -11,6 +11,7 @@ import numpy as np
 
 from toolbox.android import AdbUnavailable, PACKAGE
 from toolbox.game import GameRecovery
+from toolbox.mumu_capture import MuMuCapture
 from toolbox.navigation import HomeNavigator
 from toolbox.video import VideoFrame, VideoStream
 from toolbox.ocr import WindowsOcr
@@ -37,8 +38,10 @@ class Status:
 
 
 class RuinsRuntime:
-    def __init__(self, device, expedition, observe=False):
+    def __init__(self, device, expedition, observe=False, *, mumu=None):
         self.device = device
+        self.mumu = mumu
+        self.renderer = None
         self.expedition = expedition
         self.observe = observe
         self.stop = threading.Event()
@@ -122,21 +125,59 @@ class RuinsRuntime:
         # An interrupted paid click remains counted. Reopening does not confirm an old settlement.
         self.expedition.pending = None
         self.expedition.entered_multiplier = None
+        self.expedition.expect_arrival = False
         self.expedition.reset_backpack_check()
         self.expedition.ready_at = now
         self.navigator.reset()
 
     def _capture(self, number):
         # A lossless capture preserves the small floor, balance and bonus glyphs.
-        image = self.device.screenshot(self.size)
+        pending = self.expedition.pending
+        # Always use an independent ADB reading to confirm an unchanged paid click.
+        retry = number == -1 and pending is not None and pending.move.action == "advance"
+        if self.renderer is not None and not retry:
+            self.device.verify_instance()
+            started = time.perf_counter()
+            image = self.renderer.capture()
+            if image is None:
+                self.renderer.close()
+                self.renderer = None
+            elif (time.perf_counter() - started <= MAX_FRAME_AGE and image[::16, ::16].any()
+                  and (number != -1 or self._matches_preview(image))):
+                return VideoFrame(image, started, number)
+        image = self.device.screenshot(self.size, fast=True)
         return VideoFrame(image, time.perf_counter(), number)
+
+    def _matches_preview(self, image):
+        # If the renderer is frozen or showing a different screen, get the
+        # pre-click frame from ADB. The detailed button/odds checks still follow.
+        latest = self.stream.latest
+        if not self.fresh(latest):
+            return False
+        a, b = (cv2.resize(frame, (36, 80), interpolation=cv2.INTER_AREA)
+                for frame in (image, latest.image))
+        return cv2.absdiff(a, b).mean() < 18
+
+    def _sample(self, previous, detector):
+        # Large reward and settlement controls survive video compression. Never count
+        # one frame twice or use a frame that predates the last click.
+        latest = self.stream.latest
+        pending = self.expedition.pending
+        if (self.renderer is None and self._live() and previous is not None and self.fresh(latest)
+                and latest.received_at > previous.received_at
+                and (pending is None or latest.received_at > pending.sent_at)
+                and detector.identify(detector.canvas(latest.image)) in ("reward", "reward_accept", "settlement")):
+            return latest
+        return self._capture(0 if previous is None else previous.number + 1)
 
     def _read_scene(self, frame, detector, *, check_payment=False, before_advance=False):
         canvas = detector.canvas(frame.image)
         state = detector.identify(canvas)
         pending = self.expedition.pending
-        checking_payment = check_payment or state in ("entrance", "advance") or (
-            pending is not None and pending.move.action in ("enter", "advance"))
+        # Read the warning before each paid input and while its outcome is unresolved.
+        checking_payment = check_payment or (
+            pending is not None and pending.move.action in ("enter", "advance")
+            and state not in ("reward", "reward_accept", "encounter", "settlement"))
         if self._live() and checking_payment and detector.torch_shortage(canvas):
             return Scene("torch_empty")
         # Compare counters only when an advance still lacks a screen transition, or before recording a press.
@@ -309,17 +350,21 @@ class RuinsRuntime:
         frame = None
         scene = Scene("unknown")
         stable = previous = None
-        last_sample = float("-inf")
+        next_sample = 0.
         self.reason = "正在恢复画面…" if self._live() else "已连接 · 点击开始后执行"
         while not self.stop.is_set():
             if self._commands(stable):
                 self.watch.reset()
+                frame = None
                 stable = previous = None
-                last_sample = float("-inf")
+                next_sample = 0.
             if self.stream.error:
                 raise OSError("视频预览中断。")
-            if time.perf_counter() - last_sample >= .25:
-                frame = self._capture(0 if frame is None else frame.number + 1)
+            now = time.perf_counter()
+            if now >= next_sample:
+                # Count capture and recognition time toward the interval while running.
+                next_sample = now + .15
+                frame = self._sample(frame, detector)
                 foreground = not self._live() or self.device.foreground()
                 focus = PACKAGE if foreground else self.device.focused_app()
                 recovery = self.game.update(focus, frame.received_at, self.recovery_allowed, self.game_exited)
@@ -343,6 +388,8 @@ class RuinsRuntime:
                 elif foreground and self._live() and frame.image is not None:
                     navigation = self.navigator.step(frame.image, self.size, frame.received_at, self.recovery_allowed)
                 last_sample = time.perf_counter()
+                if not self._live():
+                    next_sample = last_sample + .25
                 if not foreground or navigation:
                     self.expedition.bag_unread_since = None
                     stable = previous = None
@@ -368,7 +415,7 @@ class RuinsRuntime:
                     elif scene.state == "unknown":
                         if last_sample >= max(self.navigator.opening_until, self.expedition.ready_at):
                             issue = "遗迹页面待识别"
-                    elif scene.state not in {"wait", "torch_empty"} and not scene.ready:
+                    elif scene.state not in {"wait", "arrival", "torch_empty"} and not scene.ready:
                         missing = {"encounter": "胜率", "entrance": "倍率", "advance": "倍率",
                                    "reward_gacha": "奖励按钮", "backpack": "背包品级"}
                         issue = self.reason if stable else f"遗迹{missing.get(scene.state, '关键读数')}待识别"
@@ -393,9 +440,13 @@ class RuinsRuntime:
             detector.ocr = ocr
             self.stream = VideoStream(self.device, self.size)
             self.stream.start()
+            self.renderer = MuMuCapture.open(self.device, self.mumu, self.size)
             self._monitor(detector)
         finally:
             try:
+                if self.renderer is not None:
+                    self.renderer.close()
+                    self.renderer = None
                 if self.stream is not None:
                     self.stream.close()
             finally:

@@ -232,6 +232,56 @@ class ExpeditionTests(unittest.TestCase):
         self.assertIn("预算", reason)
         self.assertEqual(run.spent, 1)
 
+    def test_early_advance_retry_requires_sustained_identical_readings(self):
+        move, source = Move("advance", 1), advance()
+        run = Expedition(1)
+        run.record(move, source, 10)
+        for now in (11, 12, 14.9):
+            self.assertEqual(run.step(source, now), (None, ""))
+        self.assertEqual(run.step(source, 15), (move, ""))
+        run.record(move, source, 15)
+        self.assertEqual(run.spent, 1)
+        for change in (advance(balance=None), advance(floor=None), advance(multiplier=2),
+                       advance(balance=49), Scene("unknown"), Scene("advance", 1, 1, 50)):
+            with self.subTest(change=change):
+                run.record(move, source, 20)
+                run.step(source, 21)
+                run.step(change, 24)
+                self.assertEqual(run.step(source, 25), (None, ""))
+
+    def test_fast_reward_retry_does_not_shorten_a_paid_retry(self):
+        run = Expedition(2)
+        run.record(Move("advance", 1), advance(), 10)
+        self.assertEqual(run.step(advance(), 13), (None, ""))
+        reward = Scene("reward")
+        self.assertEqual(run.step(reward, 14), (Move("dismiss"), ""))
+        run.record(Move("dismiss"), reward, 14)
+        self.assertIsNone(run.step(reward, 16)[0])
+        self.assertEqual(run.step(reward, 16.5), (Move("dismiss"), ""))
+        run.record(Move("dismiss"), reward, 16.5)
+        self.assertIsNone(run.step(advance(2), 16.9)[0])
+        self.assertEqual(run.step(advance(2), 17.1), (Move("advance", 1), ""))
+        self.assertEqual(run.spent, 1)
+
+    def test_arrival_waits_only_after_a_region_boundary_and_does_not_confirm_a_press(self):
+        for floor in (4, 5, 10):
+            with self.subTest(floor=floor):
+                run = Expedition(2)
+                source, target = advance(floor), advance(floor + 1, balance=49)
+                run.record(Move("advance", 1), source, 10)
+                reward = Scene("reward")
+                move, _ = run.step(reward, 14)
+                run.record(move, reward, 14)
+                early, _ = run.step(target, 14.7)
+                self.assertEqual(early, Move("advance", 1) if floor == 4 else None)
+                self.assertIsNone(run.step(Scene("arrival"), 16)[0])
+                self.assertEqual(run.step(target, 16.7), (Move("advance", 1), ""))
+                run.record(Move("advance", 1), target, 17)
+                self.assertIsNone(run.step(Scene("arrival"), 18)[0])
+                self.assertFalse(run.pending.saw_wait)
+                self.assertEqual(run.step(target, 21), (None, ""))
+                self.assertEqual(run.spent, 2)
+
     def test_unreadable_paid_result_waits_then_uses_a_new_reservation(self):
         run = Expedition(20)
         run.record(Move("advance", 5), advance(multiplier=5), 10)
@@ -262,6 +312,18 @@ class ExpeditionTests(unittest.TestCase):
         self.assertEqual(run.step(lobby, 30), (Move("enter"), ""))
         self.assertIsNone(run.pending)
         self.assertEqual(run.spent, 1)
+
+    def test_free_entry_can_retry_only_the_unchanged_lobby_after_three_seconds(self):
+        run = Expedition(1)
+        start = Scene("entrance", multiplier=1, action_points=(("enter", (249, 845)),))
+        move = Move("enter")
+        run.record(move, start, 10)
+        self.assertIsNone(run.step(start, 12.99)[0])
+        for scene in (Scene("wait"), Scene("unknown"), Scene("entrance", multiplier=1),
+                      Scene("entrance", multiplier=2, action_points=start.action_points)):
+            self.assertIsNone(run.step(scene, 13)[0])
+        self.assertEqual(run.step(start, 13), (move, ""))
+        self.assertEqual((run.spent, run.rounds), (0, 0))
 
     def test_retries_unchanged_free_clicks_and_counts_settlement_once(self):
         for action, source, next_scene in (
@@ -476,6 +538,27 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual(RuinsDetector.balance("297", "292"), 297)
         self.assertEqual(RuinsDetector.balance("23456", "123456", glyph_count=6), 123456)
 
+    def test_native_balance_skips_small_ocr_only_when_all_digits_match(self):
+        # Reconstruct the misread 746 from native 742 and 736 captures.
+        path = Path(__file__).parent / "assets/ruins-balance-746.png"
+        row = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), 1)
+        raw = np.zeros((2400, 1080, 3), np.uint8)
+        bounds = BALANCE_ROWS["advance"]
+        native_crop(raw, bounds)[:] = row
+        ocr = Mock()
+        detector = RuinsDetector(ocr)
+        frame = detector.canvas(raw)
+        left, top, right, bottom = TEMPLATE_REGIONS["inside-1x"]
+        frame[top:bottom, left:right] = detector.templates["inside-1x"][:, :, None]
+        ocr.read.return_value = ["探险第7层"]
+        self.assertEqual(detector.read(frame, "advance", raw=raw).balance, 746)
+        self.assertEqual(len(ocr.read.call_args.args[0]), 1)  # Floor only.
+        self.assertIsNone(detector.native_balance(raw, bounds, 2))
+        with patch.object(detector.odds_glyphs, "match", return_value=None):
+            ocr.read.return_value = ["746", "746", "探险第7层"]
+            self.assertEqual(detector.read(frame, "advance", raw=raw).balance, 746)
+            self.assertEqual(len(ocr.read.call_args.args[0]), 3)
+
     def test_balance_crop_tracks_width_and_ignores_torch_icon(self):
         detector = RuinsDetector(None)
         previous_width = 0
@@ -514,14 +597,25 @@ class RecognitionTests(unittest.TestCase):
         detector = RuinsDetector(None)
         for state, names in (
             ("entrance", ("entrance", "enter")),
+            ("wait", ("entrance", "enter", "flying_coin")),
             ("advance", ("floor", "advance", "advance_ring")),
             ("advance", ("advance", "advance_ring")),
+            ("arrival", ("floor", "advance", "advance_ring", "arrival")),
             ("encounter", ("floor", "fight", "retreat")),
             ("reward", ("reward_floor", "reward")),
+            ("reward", ("treasure_value", "reward")),
             ("reward", ("treasure_title", "reward")),
             ("reward_accept", ("reward_floor", "reward_accept")),
+            ("reward_accept", ("triple_bonus", "reward_accept")),
+            ("reward_accept", ("golden_touch", "reward_accept")),
             ("settlement", ("settlement", "collect")),
+            ("settlement", ("settlement_total", "collect")),
+            ("unknown", ("triple_bonus",)),
+            ("unknown", ("golden_touch",)),
+            ("unknown", ("settlement_total",)),
+            ("unknown", ("collect",)),
             ("unknown", ("reward",)),
+            ("unknown", ("treasure_value",)),
             ("unknown", ("treasure_title",)),
             ("unknown", ("reward_accept",)),
             ("unknown", ("reward_floor",)),
@@ -533,6 +627,10 @@ class RecognitionTests(unittest.TestCase):
                     left, top, right, bottom = TEMPLATE_REGIONS[name]
                     frame[top:bottom, left:right, :] = detector.templates[name][:, :, None]
                 self.assertEqual(detector.identify(frame), state)
+                if state == "arrival":
+                    self.assertFalse(detector.action_points(frame[:, :, 0], "advance"))
+                if "flying_coin" in names:
+                    self.assertFalse(detector.action_points(frame[:, :, 0], "entrance"))
 
     def test_advance_in_compressed_preview_requires_both_label_and_ring(self):
         detector = RuinsDetector(None)
@@ -630,6 +728,20 @@ class RecognitionTests(unittest.TestCase):
                 self.assertEqual(run.spent, 0)
                 run.record(move, floor, 3)
                 self.assertEqual(run.spent, value)
+
+    def test_one_times_label_survives_partial_or_missing_badge_background(self):
+        detector = RuinsDetector(None)
+        path = Path(__file__).parent / "assets/ruins-plain-1x.png"
+        plain = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_GRAYSCALE)
+        for split in (0, 12, 27, 46):
+            with self.subTest(split=split):
+                frame = np.zeros((960, 432, 3), np.uint8)
+                badge = plain.copy()
+                badge[:, :split] = detector.templates["inside-1x"][:, :split]
+                frame[48:69, 192:241] = badge[:, :, None]
+                self.assertEqual(detector.read(frame, "advance", read_counters=False).multiplier, 1)
+                frame[48:69, 192:205] = 0
+                self.assertIsNone(detector.read(frame, "advance", read_counters=False).multiplier)
 
     def test_unmatched_floor_badge_requires_a_complete_supported_ocr_label(self):
         ocr = Mock()
@@ -1043,6 +1155,83 @@ class RuntimeTests(unittest.TestCase):
         self.detector = Mock()
         self.detector.identify.return_value = "encounter"
         self.detector.torch_shortage.return_value = False
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_preview_must_be_new_and_only_replaces_reward_or_settlement_samples(self, _):
+        runtime = RuinsRuntime(self.device, Expedition(5))
+        runtime.size = (1080, 2400)
+        runtime.active = True
+        runtime.cancel.clear()
+        runtime.stream = self.runtime.stream
+        previous = VideoFrame(None, 99.8, 1)
+        preview = runtime.stream.latest
+        for state in ("reward", "settlement", "reward_accept"):
+            self.detector.identify.return_value = state
+            self.assertIs(runtime._sample(previous, self.detector), preview)
+        self.device.screenshot.assert_not_called()
+        for state in ("advance", "entrance", "encounter", "backpack", "unknown", "wait"):
+            self.detector.identify.return_value = state
+            self.assertEqual(runtime._sample(previous, self.detector).received_at, 100)
+        self.detector.identify.return_value = "reward"
+        self.assertIsNot(runtime._sample(preview, self.detector), preview)
+        self.assertIsNot(runtime._sample(None, self.detector), preview)
+        runtime.expedition.record(Move("advance", 1), advance(), 99.95)
+        self.assertIsNot(runtime._sample(previous, self.detector), preview)
+        self.device.screenshot.assert_called_with(runtime.size, fast=True)
+
+    def test_warning_ocr_runs_before_payment_and_during_unresolved_advance(self):
+        runtime = self.runtime
+        frame = runtime._capture(1)
+        self.detector.identify.return_value = "advance"
+        runtime._read_scene(frame, self.detector)
+        self.detector.torch_shortage.assert_not_called()
+        runtime._read_scene(frame, self.detector, check_payment=True)
+        self.detector.torch_shortage.assert_called_once()
+        runtime.expedition.record(Move("advance", 1), advance(), 100)
+        self.detector.identify.return_value = "wait"
+        self.detector.torch_shortage.return_value = True
+        self.assertEqual(runtime._read_scene(frame, self.detector), Scene("torch_empty"))
+        self.detector.identify.return_value = "reward"
+        self.detector.read.return_value = Scene("reward")
+        self.assertEqual(runtime._read_scene(frame, self.detector), Scene("reward"))
+        self.assertEqual(self.detector.torch_shortage.call_count, 2)
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_renderer_rechecks_the_device_and_falls_back_to_adb_on_mismatch_or_retry(self, _):
+        runtime = RuinsRuntime(self.device, Expedition(1))
+        runtime.size = (108, 240)
+        runtime.stream = Mock()
+        image = np.full((240, 108, 3), 200, np.uint8)
+        renderer = runtime.renderer = Mock()
+        renderer.capture.return_value = image
+        runtime.stream.latest = VideoFrame(image.copy(), 99.9, 1)
+        self.assertIs(runtime._capture(-1).image, image)
+        self.device.verify_instance.assert_called_once()
+        self.device.screenshot.assert_not_called()
+        for video in (None, VideoFrame(image, 98, 2), VideoFrame(255-image, 99.9, 3)):
+            runtime.stream.latest = video
+            self.assertIs(runtime._capture(-1).image, self.device.screenshot.return_value)
+        runtime.stream.latest = VideoFrame(image, 99.9, 4)
+        runtime.expedition.record(Move("advance", 1), advance(), 95)
+        self.assertIs(runtime._capture(-1).image, self.device.screenshot.return_value)
+        renderer.capture.return_value = None
+        self.assertIs(runtime._capture(5).image, self.device.screenshot.return_value)
+        renderer.close.assert_called_once()
+        self.assertIsNone(runtime.renderer)
+        self.device.screenshot.assert_called_with(runtime.size, fast=True)
+
+    @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
+    def test_early_retry_aborts_when_independent_reading_is_missing_or_changed(self, _):
+        move, source = Move("advance", 1), advance()
+        self.detector.identify.return_value = "advance"
+        for changed in (advance(balance=None), advance(floor=None), advance(balance=49), advance(2)):
+            self.runtime.expedition = Expedition(2)
+            self.runtime.expedition.record(move, source, 95)
+            self.runtime.expedition.step(source, 96)
+            self.detector.read.return_value = changed
+            self.runtime._progress(source, 100, self.detector)
+            self.device.tap.assert_not_called()
+            self.assertEqual(self.runtime.expedition.spent, 1)
 
     @patch("fisher.ruins_runtime.time.perf_counter", return_value=100)
     def test_close_bag_reads_grades_at_the_button_in_the_latest_frame(self, _):

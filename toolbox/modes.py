@@ -81,7 +81,7 @@ class ModeRuntime:
         elif mode == "ruins":
             if saved.ruins is None:
                 saved.ruins = Expedition(values["budget"], values["retreat_below"], values["s_retreat_below"])
-            runtime = RuinsRuntime(device, saved.ruins, observe=observe)
+            runtime = RuinsRuntime(device, saved.ruins, observe=observe, mumu=choice.mumu)
         elif mode == "rally":
             session = deepcopy(saved.rally) if observe else saved.rally
             runtime = RallyRuntime(device, observe=observe, session=session,

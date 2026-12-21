@@ -24,12 +24,17 @@ MULTIPLIERS = (1, 2, 5, 10, 20, 50, 100)
 TEMPLATE_REGIONS = {
     "entrance": (156, 63, 275, 94),
     "enter": (210, 829, 289, 862),
+    "flying_coin": (327, 360, 358, 393),
     "floor": (151, 7, 232, 38),
     "advance": (196, 842, 236, 867),
     "advance_ring": (149, 773, 184, 840),
+    "arrival": (99, 352, 252, 393),
     "fight": (273, 717, 352, 799),
     "retreat": (68, 715, 159, 799),
     "reward": (145, 893, 250, 913),
+    "treasure_value": (183, 543, 211, 570),
+    "triple_bonus": (120, 483, 312, 506),
+    "golden_touch": (126, 482, 306, 506),
     "treasure_title": (104, 204, 328, 255),
     "rare_treasure_title": (99, 202, 335, 254),
     "backpack": (14, 535, 74, 596),
@@ -37,6 +42,7 @@ TEMPLATE_REGIONS = {
     "reward_accept": (164, 884, 268, 914),
     "reward_floor": (151, 7, 232, 38),
     "settlement": (112, 82, 320, 133),
+    "settlement_total": (138, 830, 242, 856),
     "collect": (182, 884, 250, 918),
     "inside-1x": (192, 48, 241, 69),
 }
@@ -61,7 +67,7 @@ LABELS = {
     "reward_popup": "恭喜获得", "reward_lobby": "恭喜获得", "reward_gacha": "扭蛋奖励",
     "reward_confirm": "确认扭蛋结果", "reward_ok": "奖励确认", "reward_group": "逐组开启扭蛋",
     "backpack": "核对探险背包",
-    "settlement": "探险结束", "wait": "等待画面", "torch_empty": "火把不足",
+    "settlement": "探险结束", "arrival": "正在切换遗迹区域", "wait": "等待画面", "torch_empty": "火把不足",
 }
 ACTION_LABELS = {
     "enter": "入场", "advance": "前进", "battle": "战斗", "retreat": "撤退",
@@ -211,6 +217,9 @@ class RuinsDetector:
                 raise ValueError(f"遗迹识别资源无法读取：{name}")
             self.templates[name] = template
         self.blurred_entrance = cv2.GaussianBlur(self.templates["entrance"], (17, 17), 0)
+        # During the badge animation the gold fill can vanish behind the same outlined text.
+        badge = self.templates["inside-1x"]
+        self.one_times_ink = ((badge < 110) | (badge >= 245)).astype(np.uint8)
         self.odds_glyphs = OddsGlyphs(template_dir / GLYPH_ASSET)
 
     def canvas(self, raw):
@@ -231,6 +240,13 @@ class RuinsDetector:
 
     def floor_header(self, gray):
         return self.locate(gray, "floor", HEADER_REGION, .82)
+
+    def arrival_banner(self, gray):
+        return self.locate(gray, "arrival", (40, 245, 390, 492), .75) is not None
+
+    def collecting_proceeds(self, gray):
+        # Exclude the fixed currency icons in the lobby header.
+        return self.locate(gray, "flying_coin", (55, 200, 394, 800), .84) is not None
 
     def advance_point(self, gray):
         # Match the lit lower arc, which excludes the animated torch and the floor artwork.
@@ -265,10 +281,12 @@ class RuinsDetector:
             return (("close_bag", button),) if self.backpack_open(gray, button) else ()
         if state == "entrance":
             enter = self.locate(gray, "enter", CONTROL_REGION)
-            if enter is not None and self.locate(gray, "entrance", HEADER_REGION) is not None:
+            if (enter is not None and self.locate(gray, "entrance", HEADER_REGION) is not None
+                    and not self.collecting_proceeds(gray)):
                 return (("enter", self.center("enter", enter)),)
         if state == "advance":
-            if point := self.advance_point(gray):
+            # The button stays lit through the arrival animation, but ignores taps.
+            if (point := self.advance_point(gray)) and not self.arrival_banner(gray):
                 return (("advance", point),)
         if state == "encounter" and self.floor_header(gray) is not None:
             fight = self.locate(gray, "fight", COMBAT_REGION)
@@ -283,17 +301,22 @@ class RuinsDetector:
     def identify(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
-        if (self.locate(gray, "settlement", HEADER_REGION) is not None
-                and self.settlement_button(gray) is not None):
+        # Confetti can cover the title. The total above the button also identifies settlement.
+        if (self.settlement_button(gray) is not None
+                and (self.locate(gray, "settlement", HEADER_REGION) is not None
+                     or self.locate(gray, "settlement_total", (60, 740, 345, 881), .91) is not None)):
             return "settlement"
         lobby_reward = self.locate(gray, "entrance", HEADER_REGION, .80, template=self.blurred_entrance)
         behind_reward = not lobby_reward and self.locate(gray, "reward_floor", HEADER_REGION, .76)
-        if behind_reward and self.locate(gray, "reward_accept", REWARD_BUTTON_REGION, .86) is not None:
+        if (self.locate(gray, "reward_accept", REWARD_BUTTON_REGION, .86) is not None
+                and (behind_reward or any(self.locate(gray, name, (65, 370, 368, 555), .9) is not None
+                                          for name in ("triple_bonus", "golden_touch")))):
             return "reward_accept"
-        # Confetti on the treasure screen can cover the floor header above the reward.
+        # The floor header can be partly sharp and partly blurred during a drop.
         if (not lobby_reward and self.locate(gray, "reward", REWARD_BUTTON_REGION, .85) is not None
-                and (behind_reward or any(self.locate(gray, title, (48, 100, 384, 340)) is not None
-                                          for title in ("treasure_title", "rare_treasure_title"))
+                and (behind_reward or self.locate(gray, "treasure_value", (130, 515, 260, 587), .91)
+                     or any(self.locate(gray, title, (48, 100, 384, 340)) is not None
+                            for title in ("treasure_title", "rare_treasure_title"))
                      or self.has_s_treasure(frame))):
             return "reward"
         if self.ocr is not None and (behind_reward or lobby_reward) and self.has_reward_title(frame):
@@ -305,6 +328,11 @@ class RuinsDetector:
                     if self.backpack_open(gray, button):
                         return "backpack"
                 return state
+        # A banner does not prove that a paid press was accepted.
+        if self.arrival_banner(gray):
+            return "arrival"
+        if self.locate(gray, "entrance", HEADER_REGION) is not None and self.collecting_proceeds(gray):
+            return "wait"
         return "wait" if self.floor_header(gray) is not None else "unknown"
 
     def settlement_button(self, gray):
@@ -470,17 +498,29 @@ class RuinsDetector:
             badge_region = shifted((163, 38, 271, 79), offset)
             multiplier = next((value for value in MULTIPLIERS
                                if self.locate(gray, f"inside-{value}x", badge_region, .96) is not None), None)
+            if multiplier is None:
+                badge = crop(gray, badge_region)
+                template = self.templates["inside-1x"]
+                if all(actual >= needed for actual, needed in zip(badge.shape, template.shape)):
+                    errors = cv2.matchTemplate(badge, template, cv2.TM_SQDIFF_NORMED, mask=self.one_times_ink)
+                    if cv2.minMaxLoc(errors)[0] <= .035:
+                        multiplier = 1
             floor = balance = None
             if read_counters:
                 offset_from_ring = (0, 0)
                 if points:
                     ring = tuple(value - distance for value, distance in zip(points[0][1], ADVANCE_RING_TO_CENTER))
                     offset_from_ring = anchor_offset("advance_ring", ring)
-                crops, glyphs = balance_crops(frame, shifted(BALANCE_ROWS[state], offset_from_ring))
+                bounds = shifted(BALANCE_ROWS[state], offset_from_ring)
+                crops, glyphs = balance_crops(frame, bounds)
+                balance = self.native_balance(raw, bounds, len(glyphs))
+                if balance is not None:
+                    crops = ()
                 fields = [*crops, (zh, crop(frame, floor_bounds))]
                 *balances, floor_text = text_options(self.ocr, fields)
                 floor = self.floor(*floor_text)
-                balance = self.read_balance(list(chain.from_iterable(balances)), glyphs)
+                if balance is None:
+                    balance = self.read_balance(list(chain.from_iterable(balances)), glyphs)
             if multiplier is None and self.ocr is not None:
                 badge = crop(frame, shifted((173, 40, 259, 73), offset))
                 multiplier = self.multiplier(*read_texts(self.ocr, [(zh, badge)]))
@@ -532,6 +572,18 @@ class RuinsDetector:
         glyphs = self.odds_glyphs.read_color(native_crop(raw, shifted((280, 846, 393, 870), offset)))
         base, bonus = verified_probability(texts[len(floor_crop):], glyphs)
         return Scene("encounter", floor=floor, base_chance=base, bonus=bonus, action_points=points)
+
+    def native_balance(self, raw, bounds, count):
+        # A small 7 can look like 1 to OCR. Skip both balance OCR crops only
+        # when segmentation agrees at both sizes and every full-size digit matches.
+        if not count or raw is None or raw.shape[1] <= SCREEN_SIZE[0]:
+            return None
+        row = native_crop(raw, bounds)
+        _, glyphs = balance_crops(row, (0, 0, row.shape[1], row.shape[0]))
+        if len(glyphs) != count:
+            return None
+        digits = [self.odds_glyphs.match(glyph, digits_only=True, min_score=.83) for glyph in glyphs]
+        return int("".join(digits)) if all(digits) else None
 
     def read_balance(self, texts, glyphs):
         if not glyphs:
@@ -603,9 +655,12 @@ class Pending:
     source: Scene
     sent_at: float
     saw_wait: bool = False
+    unchanged_since: float | None = None
 
     @property
     def timeout(self):
+        if self.move.action == "dismiss" and self.source.state == "reward":
+            return 2.5
         return 16 if self.move.action == "battle" else 10
 
     def same_advance(self, scene):
@@ -613,6 +668,17 @@ class Pending:
                 and scene.floor is not None and scene.floor == self.source.floor
                 and scene.balance is not None and scene.balance == self.source.balance
                 and scene.multiplier == self.source.multiplier)
+
+    def retry_due(self, scene, now):
+        if now - self.sent_at >= self.timeout:
+            return True
+        if self.move.action == "enter":
+            return now - self.sent_at >= 3 and scene.state == "entrance" and scene.rechecks(self.source)
+        # A missed press leaves both counters and the button unchanged. Give
+        # slow transitions time to start, and require sustained positive reads.
+        return (not self.saw_wait and now - self.sent_at >= 5
+                and self.unchanged_since is not None and now - self.unchanged_since >= 2
+                and self.same_advance(scene) and self.source.same_action(scene))
 
     def accepted_by(self, scene, now):
         action, state = self.move.action, scene.state
@@ -702,6 +768,7 @@ class Expedition:
         self.pending = None
         self.ready_at = 0.0
         self.entered_multiplier = None
+        self.expect_arrival = False
         self.reset_backpack_check()
 
     def reset_backpack_check(self):
@@ -721,8 +788,18 @@ class Expedition:
         if move.action == "enter":
             self.entered_multiplier = scene.multiplier
         self.pending = Pending(move, scene, now)
-        # A reward can leave its button visible during dismissal. Wait for the new screen to settle.
-        self.ready_at = now + (1.35 if move.action in ("dismiss", "open_all", "open_group") else .8)
+        # Pending still blocks repeated clicks until a confirmed transition or a guarded retry.
+        delay = .55 if move.action in ("dismiss", "open_all", "open_group") else .35
+        if move.action == "advance":
+            self.expect_arrival = scene.floor in (5, 10)
+        elif move.action == "dismiss" and self.expect_arrival:
+            # On floors 6 and 11 the banner appears about 1.2 s after dismissal.
+            # Let it appear first. The detector handles its actual duration.
+            delay = 1.8
+            self.expect_arrival = False
+        elif move.action in ("enter", "collect"):
+            self.expect_arrival = False
+        self.ready_at = now + delay
 
     def acknowledge(self, scene, now):
         if self.pending and self.pending.move.action == "advance":
@@ -753,7 +830,11 @@ class Expedition:
             return None, TORCH_STOP_REASON
         if self.pending:
             pending = self.pending
-            if now - pending.sent_at >= pending.timeout:
+            if pending.move.action == "advance" and not pending.saw_wait:
+                unchanged = pending.same_advance(scene) and pending.source.same_action(scene)
+                if unchanged != (pending.unchanged_since is not None):
+                    pending = self.pending = replace(pending, unchanged_since=now if unchanged else None)
+            if pending.retry_due(scene, now):
                 if pending.move.action == "close_bag" and bag_can_close:
                     return pending.move, ""
                 same = (pending.same_advance(scene) if pending.move.action == "advance"
