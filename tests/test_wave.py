@@ -19,7 +19,7 @@ from toolbox.wave_runtime import Runtime
 
 
 class WaveEntranceTests(unittest.TestCase):
-    def test_selects_only_the_visible_top_left_difficulty_one_in_both_layouts(self):
+    def test_selects_only_the_visible_top_left_difficulty_one_across_layouts(self):
         detector = Detector()
         frame = np.zeros((960, 432, 3), np.uint8)
 
@@ -35,14 +35,18 @@ class WaveEntranceTests(unittest.TestCase):
         place("first-option", 113, 556)
         blocked = Scene("difficulty", back=(33, 915))
         self.assertEqual(detector.read(frame), blocked)
-        for x, y in ((109, 469), (113, 498)):
+        for x, y in ((109, 469), (113, 498), (113, 419)):
             with self.subTest(row=y):
                 place("first-option", x, y)
                 expected = Scene("difficulty", (x + 25, y + 10), (33, 915))
                 self.assertEqual(detector.read(frame), expected)
-                frame[450:530, 65:205] //= 2
+                frame[y:y+20, x:x+50] //= 2
                 self.assertEqual(detector.read(frame), blocked)
-                frame[450:530, 65:205] = 0
+                frame[y:y+20, x:x+50] = 0
+        # In the seven-option menu the next row falls inside the old first-row range.
+        place("first-option", 112, 478)
+        frame[478:498, 147:162] = 225  # Keep 难度 but erase the digit.
+        self.assertEqual(detector.read(frame), blocked)
         place("first-option", 113, 498)
         frame[681:723, 259:302] = 0
         self.assertEqual(detector.read(frame), Scene("prepare", back=(33, 915)))

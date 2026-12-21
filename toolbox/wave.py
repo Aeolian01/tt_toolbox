@@ -68,6 +68,19 @@ class Detector:
         # The same 恭喜获得 title is larger on the 432-wide wave canvas.
         self.templates["receipt"] = cv2.resize(self.templates["receipt"], (214, 62))
 
+    def first_difficulty(self, gray):
+        # The left column grows upward as more difficulties become available.
+        option = self.templates["first-option"]
+        point = locate(gray, option, (65, 390, 205, 530), .88, lit=True)
+        if point is None:
+            return None
+        # Other rows share the two large 难度 glyphs. Verify the trailing 1 separately.
+        height, width = option.shape
+        left, top = point[0] - width // 2, point[1] - height // 2
+        label = gray[top:top + height, left:left + width]
+        score = cv2.matchTemplate(label[:, -15:], option[:, -15:], cv2.TM_CCOEFF_NORMED)[0, 0]
+        return point if score >= .88 else None
+
     def read(self, frame, rally_kind=None):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
@@ -107,9 +120,7 @@ class Detector:
                         and find("wait-next-wave", (254, 889, 422, 940), .91)):
                     return Scene("no_attempts", back=back)
                 if find("difficulty-up", (259, 681, 302, 723)):
-                    # The top-left option is lower in the four-difficulty layout.
-                    first = locate(gray, self.templates["first-option"], (65, 450, 205, 530), .88, lit=True)
-                    return Scene("difficulty", first, back)
+                    return Scene("difficulty", self.first_difficulty(gray), back)
                 dropdown = find("difficulty-down", (259, 681, 302, 723))
                 if dropdown and find("first-selected", (163, 684, 251, 719)):
                     match = find("match", (266, 891, 420, 935))
