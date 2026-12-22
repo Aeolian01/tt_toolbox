@@ -267,13 +267,13 @@ class AdbDevice:
         command = ("shell", "input") if self.tcp else ("shell", "cmd", "input")
         return self._input((*command, "text", uid), cancelled, 2)
 
-    def clear_uid(self, uid, cancelled, guard):
-        if not re.fullmatch(r"[0-9]+", uid):
-            raise ValueError("玩家 UID 须为纯数字。")
+    def clear_uid(self, cancelled, guard):
         if cancelled() or not guard():
             return False
         command = ("shell", "input") if self.tcp else ("shell", "cmd", "input")
-        delete_digits = ("KEYCODE_DEL",) * len(uid)
+        # The editor shows a placeholder once empty. Clear in batches without
+        # depending on an OCR reading of the previous player's digits.
+        delete_digits = ("KEYCODE_DEL",) * 12
         return self._input((*command, "keyevent", "KEYCODE_MOVE_END", *delete_digits), cancelled, 2)
 
     def press_back(self, cancelled, guard):

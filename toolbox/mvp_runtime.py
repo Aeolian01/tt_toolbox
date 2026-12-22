@@ -11,6 +11,7 @@ import cv2
 from .android import AdbUnavailable, PACKAGE
 from .diagnostics import LocalLog
 from .game import FAST_POPUP_RETRY, GameRecovery
+from .mumu_capture import MuMuCapture
 from .mvp import BEIJING, FINAL_RESULTS, PASSES, POLL_SECONDS, SETTLEMENT_TEXT, WEEK_SECONDS, Run
 from .mvp_vision import Detector, SIZE
 from .ocr import WindowsOcr
@@ -28,6 +29,7 @@ RETURN_PAGES = {"settlement", "map", "chat", "profile", "visitor", "gift", "hall
 SEARCH_PAGES = {"friends", "results"}
 OWN_PAGES = SEARCH_PAGES | {"home"}
 VISIT_PAGES = {"home", "friends", "editor", "results", "profile", "visitor"}
+RECEIPT_PAGES = FINAL_RESULTS | {"claim", "confirm_gift", "receipt"}
 
 
 @dataclass(frozen=True)
@@ -46,7 +48,7 @@ class Input:
     next_stage: str | None = None
     claim: bool = False
     android_back: bool = False
-    clear_uid: str | None = None
+    clear_uid: bool = False
 
 
 class Journey:
@@ -57,8 +59,8 @@ class Journey:
         self.target = None
         self.stage = "start"
         self.changed_at = 0.
+        self.last_marker_at = 0.
         self.can_go_back = False
-        self.previous_query = None
 
     def bind(self, uid, tick):
         if uid != self.target:
@@ -105,21 +107,19 @@ class Journey:
             return Input(scene.point, next_stage="search"), "打开找朋友。"
         if kind in SEARCH_PAGES and scene.search_button:
             if self.stage in {"start", "search"}:
-                self.previous_query = scene.uid
                 return Input((100, scene.search_button[1]), next_stage="typing"), "打开 UID 输入框。"
-            if self.stage == "typing" and scene.uid == uid:
-                if kind == "friends" or self.previous_query == uid:
-                    return Input(scene.search_button, next_stage="results"), "按已核对的 UID 搜索。"
+            if self.stage == "typed":
+                if kind == "friends":
+                    return Input(scene.search_button, next_stage="results"), "搜索已输入的 UID。"
                 if scene.back:
                     return Input(scene.back, next_stage="search"), "清除尚未刷新的搜索结果。"
         if kind == "editor" and self.stage == "typing":
-            if scene.uid == uid:
-                return Input(scene.point), "核对并确认 UID 输入。"
-            if scene.uid == "":
-                return Input(uid=uid), "输入目标 UID。"
-            if scene.uid is not None:
-                return Input(clear_uid=scene.uid), "清空上一位玩家的 UID。"
-        if kind in SEARCH_PAGES and scene.uid == uid and self.stage == "results":
+            if scene.uid_empty:
+                return Input(uid=uid, next_stage="typed"), "输入目标 UID。"
+            return Input(clear_uid=True), "清空上一位玩家的 UID。"
+        if kind == "editor" and self.stage == "typed" and not scene.uid_empty:
+            return Input(scene.point), "确认 UID 输入。"
+        if kind in SEARCH_PAGES and self.stage == "results":
             if kind == "results" and scene.point:
                 return Input(scene.point, next_stage="profile"), "打开该 UID 的玩家资料。"
             if tick - self.changed_at >= SEARCH_RESULT_WAIT:
@@ -127,17 +127,17 @@ class Journey:
                 self.stage = "return"
                 return None, "暂无该 UID 的搜索结果，继续走访。"
         if kind == "profile" and self.stage == "profile":
-            return Input(scene.point, next_stage="visitor"), "按已核对的搜索结果拜访玩家营地。"
+            return Input(scene.point, next_stage="visitor"), "拜访玩家营地。"
         if kind == "visitor" and self.stage in {"visitor", "camp"}:
             if self.stage == "visitor":
                 self.stage, self.changed_at = "camp", tick
-            elapsed = tick - self.changed_at
-            if scene.point and elapsed <= GIFT_FOCUS_WAIT:
+            # Only time out a blank camp. A late marker can still be tapped, and
+            # a flash during the tap check must not consume its last chance.
+            if scene.point:
+                self.last_marker_at = tick
                 return Input(scene.point, next_stage="gift"), "打开聚会厅上的礼盒标记。"
-            if elapsed >= GIFT_FOCUS_WAIT:
-                run.finish_target("unavailable")
-                self.stage = "return"
-                return (Input(scene.back) if scene.back else None, "营地未发现礼盒，退出后继续走访。")
+            if scene.back and tick - max(self.changed_at, self.last_marker_at) >= GIFT_FOCUS_WAIT:
+                return Input(scene.back, next_stage="return"), "营地未发现礼盒，退出后继续走访。"
             return None, "等待游戏自动聚焦礼盒。"
         if kind == "claim" and self.stage == "gift" and not run.awaiting_receipt:
             return Input(scene.point, next_stage="receipt", claim=True), "选择祝福并等待领取回显。"
@@ -155,8 +155,10 @@ class Journey:
 
 
 class Runtime:
-    def __init__(self, device, data, *, observe=False):
+    def __init__(self, device, data, *, observe=False, mumu=None):
         self.device, self.data, self.observe = device, data, observe
+        self.mumu = mumu
+        self.renderer = None
         self.enabled, self.stop = threading.Event(), threading.Event()
         self.uids = ()
         self.thread = threading.Thread(target=self.run, name="mvp-gift", daemon=True)
@@ -180,6 +182,22 @@ class Runtime:
     def allowed(self):
         return not self.observe and not self.stop.is_set() and self.enabled.is_set() and self.device.gate.enabled
 
+    def camp_frame(self, size):
+        # Sample more than one or two frames during auto-focus. All input guards
+        # still use ADB, including the last check before leaving an empty camp.
+        if self.mumu is not None:
+            if self.renderer is None:
+                self.renderer = MuMuCapture.open(self.device, self.mumu, size)
+            if self.renderer is not None:
+                self.device.verify_instance()
+                image = self.renderer.capture()
+                if image is not None and image[::16, ::16].any():
+                    return image
+                self.renderer.close()
+                self.renderer = None
+            self.mumu = None
+        return self.device.screenshot(size, fast=True)
+
     def finish_marker_check(self, opened_scene=None):
         if self.pending_marker_uid is not None:
             self.log.write("礼盒入口复核", UID=self.pending_marker_uid,
@@ -199,8 +217,9 @@ class Runtime:
             if not self.allowed() or not self.device.foreground():
                 return False
             current = read(self.device.screenshot(size, fast=True))
-            leaving_camp = scene.kind == "visitor" and action.point == scene.back
-            if (not same_scene(scene, current, check_point=not leaving_camp)
+            # Only ignore a moving marker when leaving an already finished visit.
+            returning = scene.kind == "visitor" and action.point == scene.back and action.next_stage is None
+            if (not same_scene(scene, current, check_point=not returning)
                     or not self.device.foreground() or not self.allowed()):
                 return False
             if action.claim:
@@ -211,8 +230,8 @@ class Runtime:
             return True
 
         cancelled = lambda: not self.allowed()
-        if action.clear_uid is not None:
-            sent = self.device.clear_uid(action.clear_uid, cancelled, guard)
+        if action.clear_uid:
+            sent = self.device.clear_uid(cancelled, guard)
         elif action.uid is not None:
             sent = self.device.type_uid(action.uid, cancelled, guard)
         elif action.android_back:
@@ -223,6 +242,8 @@ class Runtime:
             return False
         if marked and not sent:
             run.undo_submission()
+        if sent and action.next_stage == "return":
+            run.finish_target("unavailable")
         if sent and action.next_stage == "gift" and scene.marker_scale is not None:
             self.pending_marker_uid = run.target
             self.log.write("点击营地礼盒", UID=run.target, 倍率=scene.marker_scale,
@@ -236,12 +257,18 @@ class Runtime:
         finishing = False
         journey = Journey()
         while not self.stop.is_set():
-            native = self.device.screenshot(size, fast=True)
+            if journey.stage in {"visitor", "camp"} and self.allowed():
+                native = self.camp_frame(size)
+            else:
+                native = self.device.screenshot(size, fast=True)
             frame = cv2.resize(native, SIZE, interpolation=cv2.INTER_AREA)
             tick, now = time.monotonic(), time.time()
             fast = False
             looking_for_gift = self.allowed() and (run.target is not None or journey.stage == "return")
-            gift_open = looking_for_gift and journey.stage in {"gift", "receipt", "acknowledged", "return"}
+            resume_uid = run.target if journey.stage == "start" and run.awaiting_receipt else None
+            gift_open = looking_for_gift and (
+                resume_uid is not None or journey.stage in {"gift", "receipt", "acknowledged", "return"}
+            )
             scene = detector.read(frame, looking_for_gift=looking_for_gift, gift_open=gift_open,
                                   handle_notices=self.allowed())
             phase, message = "夺金 MVP 红包", f"按 F8 等待夺金结算（{SETTLEMENT_TEXT}）。"
@@ -300,6 +327,8 @@ class Runtime:
                 elif journey.stage == "return" or run.target:
                     if journey.stage != "return":
                         journey.bind(run.target, tick)
+                        if resume_uid == run.target and run.awaiting_receipt and scene.kind in RECEIPT_PAGES:
+                            journey.stage, journey.changed_at = "receipt", tick
                     phase = f"走访 UID {journey.target}" if journey.target else phase
                     receipt = (scene.kind == "claimed" and run.awaiting_receipt
                                and journey.stage in {"gift", "receipt", "acknowledged"})
@@ -328,9 +357,14 @@ class Runtime:
                         action = Input(scene.back)
                     message = f"等待夺金结算 · 北京时间 {datetime.fromtimestamp(entry.end, BEIJING):%m-%d %H:%M}。"
 
+                issue = message if scene.kind == "unknown" and not popup else None
+                sample = native
                 action_key = (action, scene.kind, scene.notice)
                 if action is not None and (action_key != last_action or tick >= retry_at):
                     def read(image):
+                        nonlocal sample
+                        if action.next_stage == "return":
+                            sample = image
                         canvas = cv2.resize(image, SIZE, interpolation=cv2.INTER_AREA)
                         return detector.read(canvas, looking_for_gift=looking_for_gift, gift_open=gift_open,
                                              handle_notices=self.allowed())
@@ -341,15 +375,19 @@ class Runtime:
                         journey.changed_at = time.monotonic()
                         if action.next_stage:
                             journey.stage = action.next_stage
+                        if action.next_stage == "return":
+                            issue = message
                         if action.android_back:
                             journey.can_go_back = False
-                    elif action.next_stage == "gift":
-                        last_action = None  # Recheck a moving marker before the visit deadline.
+                    elif action.next_stage in {"gift", "return"}:
+                        last_action = None
+                        journey.last_marker_at = tick
+                        if self.allowed():
+                            issue = "礼盒复核时画面变化，继续识别。"
                     previous = None
                 else:
                     previous = None if popup else scene
-                issue = message if scene.kind == "unknown" and not popup else None
-                message = self.watch.observe(issue, tick, native) or message
+                message = self.watch.observe(issue, tick, sample) or message
             if journey.stage != "gift" or journey.target != self.pending_marker_uid:
                 self.finish_marker_check()
             total = len(self.uids or (run.entry.uids if run.entry else ()))
@@ -377,6 +415,9 @@ class Runtime:
                     self.stop.wait(1)
                 finally:
                     self.finish_marker_check()
+                    if self.renderer is not None:
+                        self.renderer.close()
+                        self.renderer = None
                     if ocr is not None:
                         ocr.close()
         finally:
@@ -386,7 +427,7 @@ class Runtime:
 def same_scene(first, second, *, check_point=True):
     if first is None:
         return False
-    if (first.kind, first.notice, first.uid) != (second.kind, second.notice, second.uid):
+    if (first.kind, first.notice, first.uid_empty) != (second.kind, second.notice, second.uid_empty):
         return False
     points = [(first.back, second.back), (first.search_button, second.search_button)]
     if check_point:

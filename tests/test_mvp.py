@@ -12,9 +12,9 @@ from toolbox.android import PACKAGE
 from toolbox.local import parse_mvp_uids, write_json
 from toolbox.mvp import BEIJING, PASSES, POLL_SECONDS, WEEK_SECONDS, Run, latest_settlement
 from toolbox.mvp_runtime import (
-    FAST_FRAME_DELAY, GIFT_FOCUS_WAIT, RECEIPT_WAIT, SEARCH_RESULT_WAIT, Input, Journey, Runtime,
+    FAST_FRAME_DELAY, GIFT_FOCUS_WAIT, RECEIPT_WAIT, SEARCH_RESULT_WAIT, VISIT_WAIT, Input, Journey, Runtime,
 )
-from toolbox.mvp_vision import Detector, Scene, SIZE
+from toolbox.mvp_vision import Detector, Scene, SIZE, has_gift_colors
 
 
 class ScheduleTests(unittest.TestCase):
@@ -149,6 +149,14 @@ class ScheduleTests(unittest.TestCase):
         self.run.schedule(self.end + PASSES[-1])
         self.assertEqual(self.run.entry.end, self.end + WEEK_SECONDS)
         self.assertFalse(self.run.entry.complete)
+        resumed = Run(self.path, "emulator", self.log)
+        resumed.schedule(self.end + PASSES[-1] + 15)
+        resumed.advance(self.end + PASSES[-1] + 15, self.uids)
+        self.assertEqual(resumed.entry.end, self.end + WEEK_SECONDS)
+        self.assertIsNone(resumed.target)
+        resumed.schedule(self.end + WEEK_SECONDS)
+        resumed.advance(self.end + WEEK_SECONDS, self.uids)
+        self.assertEqual(resumed.entry.queue, list(self.uids))
 
     def test_settlement_popups_run_before_uid_search_at_the_fast_interval(self):
         device = Mock()
@@ -232,23 +240,54 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(journey.step(self.run, home, 7)[0], Input(home.point, next_stage="search"))
         self.assertEqual(journey.target, self.uids[1])
 
-    def test_profile_visit_uses_the_checked_search_result(self):
+    def test_monitor_resumes_pending_confirm_and_receipt_after_restart(self):
+        self.run.advance(self.end, self.uids)
+        self.run.mark_submitted()
+        resumed = Run(self.path, "emulator", self.log)
+        device = Mock()
+        device.focused_app.return_value = PACKAGE
+        device.screenshot.return_value = np.zeros((960, 432, 3), np.uint8)
+        device.tap.side_effect = lambda point, cancelled, guard: not cancelled() and guard()
+        runtime = Runtime(device, self.path.parent)
+        runtime.begin(self.uids)
+        confirm = Scene("confirm_gift", (210, 847))
+        receipt = Scene("claimed", (216, 764))
+        pages = iter([confirm, confirm, confirm, receipt, receipt])
+
+        def read(frame, *, gift_open, **kwargs):
+            self.assertTrue(gift_open)
+            return next(pages)
+
+        detector = Mock()
+        detector.read.side_effect = read
+
+        def wait(_):
+            if detector.read.call_count >= 5:
+                runtime.stop.set()
+
+        with patch("toolbox.mvp_runtime.time.time", return_value=self.end + 20), \
+                patch.object(runtime.stop, "wait", side_effect=wait):
+            runtime.monitor(detector, resumed, SIZE)
+        self.assertEqual([c.args[0] for c in device.tap.call_args_list], [confirm.point, receipt.point])
+        self.assertEqual(resumed.entry.submitted, [self.uids[0]])
+        self.assertEqual(resumed.count, 1)
+        self.assertEqual(resumed.target, self.uids[1])
+
+    def test_search_opens_result_then_visits_profile_without_uid_ocr(self):
         self.run.advance(self.end, self.uids)
         journey = Journey()
         journey.bind(self.run.target, 0)
         profile = Scene("profile", (60, 840), back=(216, 940))
         self.assertEqual(journey.step(self.run, profile, 1)[0], Input(profile.back))
         journey.stage = "results"
-        wrong = Scene("results", (70, 500), uid="123")
-        self.assertIsNone(journey.step(self.run, wrong, 2)[0])
-        result = Scene("results", (70, 500), uid=self.run.target)
+        result = Scene("results", (70, 500))
         open_profile, _ = journey.step(self.run, result, 2)
         self.assertEqual(open_profile, Input(result.point, next_stage="profile"))
         device = Mock()
         device.tap.side_effect = lambda point, cancelled, guard: not cancelled() and guard()
         runtime = Runtime(device, self.path.parent)
         runtime.begin(self.uids)
-        self.assertFalse(runtime.send(open_profile, result, SIZE, lambda _: wrong, self.run))
+        self.assertFalse(runtime.send(open_profile, result, SIZE, lambda _: Scene("friends"), self.run))
         self.assertTrue(runtime.send(open_profile, result, SIZE, lambda _: result, self.run))
         journey.stage = open_profile.next_stage
         visit, _ = journey.step(self.run, profile, 3)
@@ -279,9 +318,21 @@ class ScheduleTests(unittest.TestCase):
         self.assertIsNone(journey.step(self.run, scene, arrived)[0])
         self.assertIsNone(journey.step(self.run, scene, arrived + 1.49)[0])
         self.assertEqual(self.run.target, self.uids[0])
-        self.assertEqual(journey.step(self.run, scene, arrived + 1.5)[0], Input(scene.back))
+        leave, _ = journey.step(self.run, scene, arrived + 1.5)
+        self.assertEqual(leave, Input(scene.back, next_stage="return"))
+        self.assertEqual(self.run.target, self.uids[0])
+        self.assertEqual(journey.stage, "camp")
+        device = Mock()
+        device.tap.side_effect = lambda p, cancelled, guard: not cancelled() and guard()
+        runtime = Runtime(device, self.path.parent)
+        runtime.begin(self.uids)
+        late = Scene("visitor", (205, 471), scene.back)
+        self.assertFalse(runtime.send(leave, scene, SIZE, lambda _: late, self.run))
+        self.assertFalse(runtime.send(leave, scene, SIZE, lambda _: Scene("home"), self.run))
+        self.assertEqual(self.run.entry.outcomes, {})
+        self.assertTrue(runtime.send(leave, scene, SIZE, lambda _: scene, self.run))
+        self.assertEqual(self.run.entry.outcomes, {self.uids[0]: "unavailable"})
         self.assertEqual(self.run.target, self.uids[1])
-        self.assertEqual(journey.stage, "return")
 
     def test_opens_the_auto_focused_gift_as_soon_as_its_marker_appears(self):
         self.run.advance(self.end, self.uids)
@@ -291,6 +342,75 @@ class ScheduleTests(unittest.TestCase):
         self.assertIsNone(journey.step(self.run, Scene("visitor", back=(216, 932)), 8)[0])
         focused = Scene("visitor", (205, 471), back=(216, 932))
         self.assertEqual(journey.step(self.run, focused, 9.25)[0], Input(focused.point, next_stage="gift"))
+
+    def test_mumu_marker_on_exit_recheck_keeps_target_and_taps_gift(self):
+        self.run.advance(self.end, self.uids)
+        device, renderer = Mock(), Mock()
+        device.focused_app.return_value = PACKAGE
+        device.screenshot.return_value = np.full((960, 432, 3), 55, np.uint8)
+        renderer.capture.return_value = np.full((960, 432, 3), 90, np.uint8)
+        taps = []
+
+        def tap(point, cancelled, guard):
+            if cancelled() or not guard():
+                return False
+            taps.append(point)
+            return True
+
+        device.tap.side_effect = tap
+        runtime = Runtime(device, self.path.parent, mumu=Mock())
+        runtime.log = Mock()
+        runtime.watch.sample_dir = self.path.parent
+        runtime.begin(self.uids)
+        journey = Journey()
+        journey.bind(self.run.target, 10)
+        journey.stage = "visitor"
+        camp = Scene("visitor", back=(216, 932))
+        gift = Scene("visitor", (200, 460), camp.back, marker_scale=1.)
+        detector = Mock()
+        detector.read.side_effect = [camp, camp, gift, gift, gift]
+        ticks = iter([10., 11.55, 11.95])
+        now = next(ticks)
+
+        def wait(_):
+            nonlocal now
+            now = next(ticks, None)
+            if now is None:
+                runtime.stop.set()
+
+        with patch("toolbox.mvp_runtime.MuMuCapture.open", return_value=renderer) as open_capture, \
+                patch("toolbox.mvp_runtime.Journey", return_value=journey), \
+                patch("toolbox.mvp_runtime.time.time", return_value=self.end), \
+                patch("toolbox.mvp_runtime.time.monotonic", side_effect=lambda: now), \
+                patch.object(runtime.stop, "wait", side_effect=wait):
+            runtime.monitor(detector, self.run, SIZE)
+        open_capture.assert_called_once_with(device, runtime.mumu, SIZE)
+        self.assertEqual(renderer.capture.call_count, 3)
+        self.assertEqual(device.verify_instance.call_count, 3)
+        self.assertEqual(device.screenshot.call_count, 2)
+        self.assertEqual([c.args[0][0, 0, 0] for c in detector.read.call_args_list], [90, 90, 55, 90, 55])
+        self.assertEqual(taps, [gift.point])
+        self.assertEqual(self.run.target, self.uids[0])
+        self.assertEqual(journey.stage, "gift")
+        sample, = self.path.parent.glob("sample-*.png")
+        self.assertTrue(np.array_equal(read_fixture(sample), device.screenshot.return_value))
+
+    def test_missing_or_blank_mumu_capture_falls_back_to_adb(self):
+        for failure in ("unavailable", "missing", "black"):
+            with self.subTest(failure=failure):
+                device = Mock()
+                runtime = Runtime(device, self.path.parent, mumu=Mock())
+                renderer = None if failure == "unavailable" else Mock()
+                if renderer is not None:
+                    renderer.capture.return_value = None if failure == "missing" else np.zeros((10, 10, 3), np.uint8)
+                with patch("toolbox.mvp_runtime.MuMuCapture.open", return_value=renderer) as opening:
+                    for _ in range(2):
+                        self.assertIs(runtime.camp_frame(SIZE), device.screenshot.return_value)
+                opening.assert_called_once()
+                if renderer is not None:
+                    renderer.close.assert_called_once()
+                self.assertEqual(device.screenshot.call_count, 2)
+                device.screenshot.assert_called_with(SIZE, fast=True)
 
     def test_moving_gift_is_rechecked_before_tap_and_logged_after_opening(self):
         self.run.advance(self.end, self.uids)
@@ -337,7 +457,7 @@ class ScheduleTests(unittest.TestCase):
         runtime.log.write.assert_any_call("礼盒入口复核", UID=uid, 结果="已打开", 回显="claim")
         self.assertEqual(runtime.log.write.call_count, 2)
 
-    def test_unstable_marker_exits_on_deadline_using_verified_back_button(self):
+    def test_late_or_temporarily_obscured_marker_retries_until_visit_timeout(self):
         self.run.advance(self.end, self.uids)
         journey = Journey()
         journey.bind(self.run.target, 0)
@@ -351,8 +471,17 @@ class ScheduleTests(unittest.TestCase):
         runtime.begin(self.uids)
         open_gift, _ = journey.step(self.run, first, 1)
         self.assertFalse(runtime.send(open_gift, first, SIZE, lambda _: moving, self.run))
-        leave, _ = journey.step(self.run, moving, 1 + GIFT_FOCUS_WAIT + .01)
-        self.assertEqual(leave, Input(first.back))
+        late = 1 + GIFT_FOCUS_WAIT + .05
+        retry, _ = journey.step(self.run, moving, late)
+        self.assertEqual(retry, Input(moving.point, next_stage="gift"))
+        blank = Scene("visitor", back=first.back)
+        self.assertFalse(runtime.send(retry, moving, SIZE, lambda _: blank, self.run))
+        self.assertIsNone(journey.step(self.run, blank, late + .7)[0])
+        self.assertEqual(journey.step(self.run, first, late + 1.4)[0], open_gift)
+        self.assertEqual(self.run.entry.outcomes, {})
+        self.assertIsNone(journey.step(self.run, moving, 1 + VISIT_WAIT + .1)[0])
+        self.assertEqual(self.run.entry.outcomes, {self.uids[0]: "unavailable"})
+        leave, _ = journey.step(self.run, moving, 1 + VISIT_WAIT + .2)
         self.assertTrue(runtime.send(leave, moving, SIZE, lambda _: first, self.run))
         self.assertFalse(runtime.send(leave, moving, SIZE, lambda _: Scene("home"), self.run))
         runtime.log.write.assert_not_called()
@@ -389,10 +518,10 @@ class ScheduleTests(unittest.TestCase):
         journey = Journey()
         journey.bind(self.run.target, 0)
         journey.stage = "results"
-        suggestions = Scene("friends", (392, 399), (216, 932), self.run.target)
+        suggestions = Scene("friends", (392, 399), (216, 932))
         self.assertIsNone(journey.step(self.run, suggestions, SEARCH_RESULT_WAIT - .1)[0])
         self.assertEqual(self.run.target, self.uids[0])
-        result = Scene("results", (71, 493), suggestions.back, self.run.target)
+        result = Scene("results", (71, 493), suggestions.back)
         self.assertEqual(journey.step(self.run, result, SEARCH_RESULT_WAIT)[0],
                          Input(result.point, next_stage="profile"))
         self.assertIsNone(journey.step(self.run, suggestions, SEARCH_RESULT_WAIT)[0])
@@ -402,24 +531,25 @@ class ScheduleTests(unittest.TestCase):
         self.run.advance(self.end, self.uids)
         journey = Journey()
         journey.bind(self.run.target, 0)
-        past_uid = journey.target
         self.run.finish_target("unavailable")
         journey.stage = "return"
         search = (392, 396)
-        stale_result = Scene("results", (71, 493), (216, 932), past_uid, search_button=search)
+        stale_result = Scene("results", (71, 493), (216, 932), search_button=search)
         open_editor, _ = journey.step(self.run, stale_result, 1)
         self.assertEqual(open_editor, Input((100, 396), next_stage="typing"))
         self.assertEqual(journey.target, self.uids[1])
         journey.stage = open_editor.next_stage
-        filled_editor = Scene("editor", (403, 936), uid=past_uid)
-        self.assertEqual(journey.step(self.run, filled_editor, 2)[0], Input(clear_uid=past_uid))
-        blank_editor = Scene("editor", (403, 936), uid="")
-        self.assertEqual(journey.step(self.run, blank_editor, 3)[0], Input(uid=self.uids[1]))
-        stale_after_edit = Scene("results", stale_result.point, stale_result.back, self.uids[1],
-                                 search_button=search)
-        self.assertEqual(journey.step(self.run, stale_after_edit, 4)[0],
+        filled_editor = Scene("editor", (403, 936))
+        self.assertEqual(journey.step(self.run, filled_editor, 2)[0], Input(clear_uid=True))
+        blank_editor = Scene("editor", (403, 936), uid_empty=True)
+        entry = journey.step(self.run, blank_editor, 3)[0]
+        self.assertEqual(entry, Input(uid=self.uids[1], next_stage="typed"))
+        journey.stage = entry.next_stage
+        self.assertIsNone(journey.step(self.run, blank_editor, 3.1)[0])
+        self.assertEqual(journey.step(self.run, filled_editor, 3.5)[0], Input(filled_editor.point))
+        self.assertEqual(journey.step(self.run, stale_result, 4)[0],
                          Input(stale_result.back, next_stage="search"))
-        cleared_results = Scene("friends", back=(216, 932), uid=self.uids[1], search_button=search)
+        cleared_results = Scene("friends", back=(216, 932), search_button=search)
         self.assertEqual(journey.step(self.run, cleared_results, 4)[0], Input(search, next_stage="results"))
 
 
@@ -432,6 +562,38 @@ def read_fixture(path, flags=cv2.IMREAD_COLOR):
 
 
 class ReplayTests(unittest.TestCase):
+    def test_editor_ignores_tap_flash_and_does_not_ocr_the_entered_digits(self):
+        ocr = Mock()
+        detector = Detector(ocr)
+        gray = np.zeros((960, 432), np.uint8)
+        gray[379:412, 379:405] = detector.templates["magnifier"]
+        gray[924:949, 387:419] = detector.templates["editor-confirm"]
+        gray[380:411, 29:158] = detector.templates["empty-uid"]
+        cv2.circle(gray, (100, 396), 22, 225, 3)
+        self.assertEqual(detector.find_player(gray, None), Scene("editor", (403, 936), uid_empty=True))
+        gray[380:411, 29:158] = 32
+        gray[388:403, 36:39] = 255
+        self.assertEqual(detector.find_player(gray, None), Scene("editor", (403, 936)))
+        self.assertFalse(ocr.mock_calls)
+
+    def test_tiny_character_with_six_purple_pixels_is_not_a_gift(self):
+        # In the 9x9 window of a 0.5x match, this character scored 0.842.
+        pixels = np.zeros((9, 9, 3), np.uint8)
+        pixels.reshape(-1, 3)[:34] = (0, 210, 255)
+        pixels[4:7, 3:5] = (225, 40, 200)
+        self.assertFalse(has_gift_colors(pixels, 4, 4, .5))
+
+    def test_unreadable_rally_title_does_not_stop_mvp_or_close_the_popup(self):
+        detector = Detector(Mock())
+        notices = detector.rally_notices = Mock()
+        notices.daily_report.return_value = notices.day_card.return_value = None
+        notices.rally_failure.return_value = Mock(kind="unknown", day_heading="", close=None)
+        frame = np.zeros((SIZE[1], SIZE[0], 3), np.uint8)
+        self.assertEqual(detector.read(frame, handle_notices=True), Scene())
+        notices.rally_failure.return_value = Mock(kind="rally_failure", day_heading="", close=(214, 675))
+        self.assertEqual(detector.read(frame, handle_notices=True),
+                         Scene("notice", back=(214, 675), notice="总攻未完成"))
+
     def test_original_aspect_gifts_across_camp_at_five_sizes(self):
         assets = Path(__file__).with_name("assets")
         # Only the annotated bubble is composited; its original building stays behind.

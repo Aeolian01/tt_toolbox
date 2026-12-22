@@ -94,7 +94,7 @@ class ModeRuntime:
         elif mode == "wave":
             runtime = WaveRuntime(device, data, observe=observe)
         elif mode == "mvp":
-            runtime = MvpRuntime(device, data, observe=observe)
+            runtime = MvpRuntime(device, data, observe=observe, mumu=choice.mumu)
         else:
             runtime = Worker(device, data / "hunt", log_path=data / "logs" / "hunt.jsonl")
         runtime.watch.sample_dir = data / "logs" / "recognition" / mode

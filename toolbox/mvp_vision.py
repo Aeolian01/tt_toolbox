@@ -34,7 +34,7 @@ class Scene:
     kind: str = "unknown"
     point: tuple[int, int] | None = None
     back: tuple[int, int] | None = None
-    uid: str | None = None
+    uid_empty: bool = False
     notice: str = ""
     search_button: tuple[int, int] | None = None
     marker_scale: float | None = None
@@ -67,7 +67,9 @@ def has_gift_colors(frame, x, y, scale):
     yellow = cv2.countNonZero(cv2.inRange(hsv, (15, 105, 130), (44, 255, 255)))
     purple = cv2.countNonZero(cv2.inRange(hsv, (125, 90, 90), (177, 255, 255)))
     area = hsv.shape[0] * hsv.shape[1]
-    return yellow * 361 >= 10 * area and purple * 361 >= 6 * area
+    # At half scale, a few stray purple pixels on a yellow character can
+    # otherwise pass the grayscale match. Both colors cover the actual box.
+    return yellow * 100 >= 5 * area and purple * 100 >= 8 * area
 
 
 def component_boxes(mask):
@@ -217,8 +219,8 @@ class Detector:
                 self.rally_notices = RallyDetector(self.ocr)
             notice = (self.rally_notices.daily_report(gray) or self.rally_notices.day_card(frame, gray)
                       or self.rally_notices.rally_failure(frame, gray) or self.rally_notices.battle_result(frame, gray))
-            if notice:
-                return Scene("notice", back=notice.close, notice=notice.day_heading or NOTICE_LABELS[notice.kind])
+            if notice and (label := notice.day_heading or NOTICE_LABELS.get(notice.kind)):
+                return Scene("notice", back=notice.close, notice=label)
         return Scene()
 
     def find_hall_marker(self, frame, gray):
@@ -244,21 +246,21 @@ class Detector:
             return None
         if visit := self.find(gray, "visit", (17, 780, 114, 865), .87, lit=True):
             return Scene("profile", visit, close)
-        empty = self.find(gray, "empty-uid", (21, 374, 174, 415), .94)
-        digits = self.texts(gray, (28, 380, 355, 415), language="en-US")[0] if not empty else ""
-        if digits and not re.fullmatch(r"[0-9]+", digits):
-            return Scene()
         if not close:
+            # The tap animation covers the middle of the grey placeholder.
+            # A filled field starts with a white digit to the left of that flash.
+            empty = (self.find(gray, "empty-uid", (21, 374, 174, 415), .94) is not None
+                     or not np.any(gray[386:405, 31:43] > 200))
             if confirm := self.find(gray, "editor-confirm", (374, 906, 432, 960), .85):
-                return Scene("editor", confirm, uid=digits)
+                return Scene("editor", confirm, uid_empty=empty)
             # Android software keyboards can move the native editor above their keys.
             if confirm := self.find(gray, "editor-confirm", (374, 640, 432, 909), .9):
-                return Scene("editor", confirm, uid=digits)
+                return Scene("editor", confirm, uid_empty=empty)
             return Scene()
         if self.find(gray, "search-results", (154, 414, 278, 450), lit=True):
             level = self.find(gray, "result-level", (104, 478, 154, 534), .9)
-            return Scene("results", (71, 493) if level else None, close, digits, search_button=search)
-        return Scene("friends", back=close, uid=digits, search_button=search)
+            return Scene("results", (71, 493) if level else None, close, search_button=search)
+        return Scene("friends", back=close, search_button=search)
 
     def gift(self, frame, gray, close, *, gift_open):
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)

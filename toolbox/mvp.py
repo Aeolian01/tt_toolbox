@@ -76,9 +76,13 @@ class Run:
     def schedule(self, now):
         recent = latest_settlement(now)
         current = self.entry
-        same_period = current is not None and abs(current.end - recent) <= 10
         in_window = now <= recent + PASSES[-1] + FINAL_START_GRACE
-        end = recent if in_window and not (same_period and current.complete) else recent + WEEK_SECONDS
+        next_end = recent + WEEK_SECONDS
+        # A completed period may already have rolled forward on an earlier restart.
+        finished = current is not None and (
+            abs(current.end - next_end) <= 10 or (abs(current.end - recent) <= 10 and current.complete)
+        )
+        end = recent if in_window and not finished else next_end
         if current and abs(current.end - end) <= 10:
             if current.end != end:
                 self.store(replace(current, end=end))
