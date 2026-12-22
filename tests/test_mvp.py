@@ -205,6 +205,11 @@ class ScheduleTests(unittest.TestCase):
         journey.stage = "gift"
         action, _ = journey.step(self.run, Scene("confirm_gift", (210, 847)), 1)
         self.assertIsNone(action)
+        # A different event can show the same reward before we select a blessing.
+        receipt = Scene("claimed", (216, 764))
+        self.assertIsNone(journey.step(self.run, receipt, 1.2)[0])
+        self.assertEqual(self.run.count, 0)
+        self.assertEqual(self.run.target, self.uids[0])
         self.run.mark_submitted()
         resumed = Run(self.path, "emulator", self.log)
         self.assertTrue(resumed.awaiting_receipt)
@@ -214,7 +219,6 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(action, Input((210, 847), next_stage="acknowledged"))
         self.assertEqual(resumed.count, 0)
         journey.stage = action.next_stage
-        receipt = Scene("claimed", (216, 764))
         self.assertEqual(journey.step(resumed, receipt, 3)[0], Input(receipt.point))
         self.assertEqual(journey.step(resumed, receipt, 4)[0], Input(receipt.point))
         self.assertEqual(resumed.count, 1)
@@ -728,6 +732,42 @@ class ReplayTests(unittest.TestCase):
                         self.assertLessEqual(replay[ty, tx].max(), 45)
                     else:
                         self.assertLessEqual(np.hypot(tx - x, ty - y), 2)
+
+    def test_settled_marble_reward_requires_three_highlights_and_amount(self):
+        # The gold ring fades before the receipt disappears. Keep the number,
+        # purple halo and triangular cluster, without using an exact game sprite.
+        title = read_fixture(Path(__file__).with_name("assets") / "mvp-gift-controls.png")[110:166]
+        ocr = Mock()
+        ocr.read_lines.return_value = [[]]
+        detector = Detector(ocr)
+
+        def reward(scale, *, count=3, amount=True, purple=True):
+            frame = np.full((960, 432, 3), 20, np.uint8)
+            label = cv2.resize(title, None, fx=scale, fy=scale)
+            h, w = label.shape[:2]
+            frame[120:120+h, 61:61+w] = label
+            patch = np.full((110, 110, 3), 20, np.uint8)
+            cv2.circle(patch, (55, 55), 50, (210, 60, 170) if purple else (90, 90, 90), -1)
+            for center, axes in [((40, 56), (12, 13)), ((70, 56), (12, 13)), ((59, 34), (11, 6))][:count]:
+                cv2.ellipse(patch, center, axes, 0, 0, 360, (255, 239, 221), -1)
+            if amount:
+                cv2.putText(patch, "105", (33, 93), cv2.FONT_HERSHEY_SIMPLEX, .72, (255, 255, 255), 2)
+            icon = cv2.resize(patch, None, fx=scale, fy=scale)
+            h, w = icon.shape[:2]
+            frame[493:493+h, 205:205+w] = icon
+            return frame
+
+        for scale in (.67, 1., 1.5):
+            with self.subTest(scale=scale):
+                frame = reward(scale)
+                scene = detector.read(frame, looking_for_gift=True, gift_open=True)
+                self.assertEqual(scene.kind, "claimed")
+                self.assertGreater(scene.point[1], 493 + 105*scale)
+                self.assertEqual(detector.read(frame, looking_for_gift=True).kind, "unknown")
+        for changes in ({"count": 2}, {"amount": False}, {"purple": False}):
+            with self.subTest(changes=changes):
+                partial = detector.read(reward(1., **changes), looking_for_gift=True, gift_open=True)
+                self.assertEqual(partial.kind, "receipt")
 
     def test_gift_ok_requires_the_correct_label_and_an_open_gift(self):
         ocr = Mock()

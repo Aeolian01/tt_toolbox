@@ -90,6 +90,28 @@ def word_regions(ink):
     return regions
 
 
+def settled_marbles(below, bright, title, kernel):
+    # After the flash, two front marbles and one behind them remain in a
+    # purple glow. Measure their highlights relative to the glow, not the screen.
+    violet = cv2.inRange(below, (125, 95, 108), (169, 255, 255))
+    halo = cv2.morphologyEx(violet, cv2.MORPH_CLOSE, kernel)
+    for x, y, w, h in component_boxes(halo):
+        if not (.4*title[2] <= w <= title[2] and 1.3*title[3] <= h <= 3*title[3]):
+            continue
+        if cv2.countNonZero(violet[y:y+h, x:x+w]) < .25*w*h:
+            continue
+        patch = bright[y:y+h, x:x+w]
+        amount = patch[round(.7*h):, w//5:4*w//5]
+        if not .04*amount.size <= cv2.countNonZero(amount) <= .45*amount.size:
+            continue
+        highlights = [((a+dx/2)/w, (b+dy/2)/h) for a, b, dx, dy in component_boxes(patch)
+                      if .16*w <= dx <= .4*w and .08*h <= dy <= .42*h]
+        if all(any(abs(cx-u) <= .10 and abs(cy-v) <= .10 for cx, cy in highlights)
+               for u, v in ((.35, .51), (.65, .51), (.54, .29))):
+            return x, y+title[1]+title[3], w, h
+    return None
+
+
 def receipt_orb(hsv, title):
     # The white glow and purple marbles form a bright group below the heading.
     _, top, _, title_h = title
@@ -99,7 +121,8 @@ def receipt_orb(hsv, title):
         return None
     bright = cv2.inRange(below, (0, 0, 215), (179, 88, 255))
     width = max(3, round(title_h * .16)) | 1
-    joined = cv2.morphologyEx(bright, cv2.MORPH_CLOSE, np.ones((width, width), np.uint8))
+    kernel = np.ones((width, width), np.uint8)
+    joined = cv2.morphologyEx(bright, cv2.MORPH_CLOSE, kernel)
     best, best_area = None, 0
     for x, y, w, h in component_boxes(joined):
         if min(w, h) < title_h * .42 or not .4 <= w / h <= 2.2:
@@ -112,7 +135,7 @@ def receipt_orb(hsv, title):
         gold = cv2.inRange(colors, (10, 80, 160), (43, 255, 255))
         if cv2.countNonZero(purple) >= .012 * area and cv2.countNonZero(gold) >= .012 * area:
             best, best_area = (x, y+start, w, h), area
-    return best
+    return best or settled_marbles(below, bright, title, kernel)
 
 
 def receipt_blank(gray, title, orb):
