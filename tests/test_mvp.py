@@ -490,6 +490,24 @@ class ScheduleTests(unittest.TestCase):
         self.assertFalse(runtime.send(leave, moving, SIZE, lambda _: Scene("home"), self.run))
         runtime.log.write.assert_not_called()
 
+    def test_unopened_marker_back_in_empty_camp_rechecks_before_leaving(self):
+        self.run.advance(self.end, self.uids)
+        journey = Journey()
+        journey.bind(self.run.target, 0)
+        journey.stage = "gift"
+        blank = Scene("visitor", back=(216, 932))
+        self.assertIsNone(journey.step(self.run, blank, 2.9)[0])
+        leave, _ = journey.step(self.run, blank, 3.)
+        self.assertEqual(leave, Input(blank.back, next_stage="return"))
+        device = Mock()
+        device.tap.side_effect = lambda point, cancelled, guard: not cancelled() and guard()
+        runtime = Runtime(device, self.path.parent)
+        runtime.begin(self.uids)
+        self.assertFalse(runtime.send(leave, blank, SIZE, lambda _: Scene("claim", (80, 710)), self.run))
+        self.assertEqual(self.run.entry.outcomes, {})
+        self.assertTrue(runtime.send(leave, blank, SIZE, lambda _: blank, self.run))
+        self.assertEqual(self.run.entry.outcomes, {self.uids[0]: "unavailable"})
+
     def test_only_reaching_the_hall_does_not_confirm_opening_a_gift(self):
         self.run.advance(self.end, self.uids)
         uid = self.run.target
@@ -586,6 +604,14 @@ class ReplayTests(unittest.TestCase):
         pixels.reshape(-1, 3)[:34] = (0, 210, 255)
         pixels[4:7, 3:5] = (225, 40, 200)
         self.assertFalse(has_gift_colors(pixels, 4, 4, .5))
+
+    def test_pink_flower_with_yellow_centre_lacks_the_blue_ribbon(self):
+        pixels = np.full((9, 9, 3), (85, 40, 205), np.uint8)
+        pixels[:7, 3:6] = (0, 230, 245)
+        pixels[:, :2] = (255, 200, 45)
+        self.assertFalse(has_gift_colors(pixels, 4, 4, .5))
+        pixels[1:8, 4] = (255, 200, 45)
+        self.assertTrue(has_gift_colors(pixels, 4, 4, .5))
 
     def test_unreadable_rally_title_does_not_stop_mvp_or_close_the_popup(self):
         detector = Detector(Mock())

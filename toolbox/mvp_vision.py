@@ -67,9 +67,11 @@ def has_gift_colors(frame, x, y, scale):
     yellow = cv2.countNonZero(cv2.inRange(hsv, (15, 105, 130), (44, 255, 255)))
     purple = cv2.countNonZero(cv2.inRange(hsv, (125, 90, 90), (177, 255, 255)))
     area = hsv.shape[0] * hsv.shape[1]
-    # At half scale, a few stray purple pixels on a yellow character can
-    # otherwise pass the grayscale match. Both colors cover the actual box.
-    return yellow * 100 >= 5 * area and purple * 100 >= 8 * area
+    # Yellow-centred pink flowers also match the small grayscale template.
+    # The gift has a blue ribbon down its middle, even at half scale.
+    band = max(1, radius // 3)
+    ribbon = cv2.inRange(hsv[:, radius-band:radius+band+1], (75, 32, 105), (130, 255, 255))
+    return yellow * 100 >= 5 * area and purple * 100 >= 8 * area and cv2.countNonZero(ribbon) * 100 >= 4 * area
 
 
 def component_boxes(mask):

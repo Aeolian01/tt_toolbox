@@ -141,6 +141,9 @@ class Journey:
             return None, "等待游戏自动聚焦礼盒。"
         if kind == "claim" and self.stage == "gift" and not run.awaiting_receipt:
             return Input(scene.point, next_stage="receipt", claim=True), "选择祝福并等待领取回显。"
+        if (kind == "visitor" and self.stage == "gift" and not scene.point and scene.back
+                and tick - self.changed_at >= 3):
+            return Input(scene.back, next_stage="return"), "礼盒未打开，已回到访客营地，继续走访。"
         if kind == "hall" and self.stage == "gift" and tick - self.changed_at >= 3:
             run.finish_target("unavailable")
             self.stage = "return"
