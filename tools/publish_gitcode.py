@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
+from tempfile import TemporaryDirectory
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
@@ -24,6 +26,19 @@ def version_number(tag):
 
 def manifest_data(envelope):
     return json.loads(b64decode(json.loads(envelope)["payload"], validate=True))
+
+
+def public_test_index(repo):
+    """Read the exact main-branch blob without checkout, credentials or line ending conversion."""
+    if not REPO.fullmatch(repo):
+        raise ValueError("测试仓库名无效。")
+    with TemporaryDirectory() as directory:
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        subprocess.run(["git", "-c", "credential.helper=", "clone", "--quiet", "--bare", "--depth=1",
+                        "--single-branch", "--branch=main", "--no-tags", f"https://gitcode.com/{repo}.git", "index.git"],
+                       cwd=directory, env=env, check=True, timeout=60)
+        return subprocess.check_output(["git", "-C", "index.git", "cat-file", "blob",
+                                        "refs/heads/main:tt-update-v2.json"], cwd=directory, env=env, timeout=10)
 
 
 def github_current(source, version, hashes):
@@ -134,31 +149,34 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
                 payload["sha"] = current["sha"]
             api("POST" if current is None else "PUT", f"/contents/{asset.name}", payload=payload, root=repository)
         url = f"https://raw.gitcode.com/{repo}/raw/main/{asset.name}"
-        # Retry the same public main file with a build-specific cache key on the test channel.
-        urls = [url]
-        if test_candidate:
-            urls.append(f"{url}?build={manifest_data(signed)['test_build']}")
         deadline = time.monotonic() + 330
-        last_status = {}
+        last_status = None
+        mismatch = False
         while True:
-            for address in urls:
-                request = Request(address, headers={"User-Agent": "TataToolbox-Windows", "Cache-Control": "no-cache"})
-                try:
-                    with urlopen(request, timeout=20) as response:
-                        data = response.read(len(signed) + 1)
-                    if data == signed:
-                        print(f"Verified GitCode index: {address}", flush=True)
-                        return
-                    status = f"content mismatch ({len(data)} bytes)"
-                except HTTPError as error:
-                    status = f"HTTP {error.code}"
-                except URLError as error:
-                    status = type(error.reason).__name__
-                except TimeoutError:
-                    status = "timeout"
-                if last_status.get(address) != status:
-                    print(f"GitCode index: {address} - {status}", flush=True)
-                    last_status[address] = status
+            request = Request(url, headers={"User-Agent": "TataToolbox-Windows", "Cache-Control": "no-cache"})
+            try:
+                with urlopen(request, timeout=20) as response:
+                    data = response.read(len(signed) + 1)
+                if data == signed:
+                    return
+                mismatch = True
+                status = f"content mismatch ({len(data)} bytes)"
+            except HTTPError as error:
+                # Some hosted runners receive HTTP 418 from raw.gitcode.com only.
+                # Never override a content mismatch or change the official release gate.
+                if test_candidate and error.code == 418 and not mismatch:
+                    if public_test_index(repo) != signed:
+                        raise ValueError("GitCode 测试仓库 main 清单与签名附件不符。")
+                    print("Raw HTTP 418. Verified signed test index via anonymous Git on main.", flush=True)
+                    return
+                status = f"HTTP {error.code}"
+            except URLError as error:
+                status = type(error.reason).__name__
+            except TimeoutError:
+                status = "timeout"
+            if last_status != status:
+                print(f"GitCode index: {url} - {status}", flush=True)
+                last_status = status
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break

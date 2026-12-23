@@ -172,32 +172,43 @@ class MirrorTests(unittest.TestCase):
             self.publish(test_candidate=True)
         self.assertEqual(self.index, envelope(TAG, "15.2"))
 
-    def test_test_index_retries_same_public_file_with_build_query(self):
-        self.assets["tt-test-15.1.json"] = self.assets.pop(INDEX)
-        self.raw_reads = 1
-        urls = []
+    def raw_unavailable(self, request, timeout):
+        if urlsplit(request.full_url).hostname == "raw.gitcode.com":
+            raise HTTPError(request.full_url, 418, "unavailable", {}, None)
+        return self.request(request, timeout)
 
-        def cached(request, timeout):
-            url = urlsplit(request.full_url)
-            if url.hostname == "raw.gitcode.com":
-                urls.append((url.path, url.query))
-                if not url.query:
-                    raise HTTPError(request.full_url, 403, "pending", {}, None)
-            return self.request(request, timeout)
-
-        with patch.object(mirror, "urlopen", side_effect=cached):
+    def test_test_channel_requires_matching_public_git_blob_on_raw_418(self):
+        signed = self.assets["tt-test-15.1.json"] = self.assets.pop(INDEX)
+        with patch.object(mirror, "urlopen", side_effect=self.raw_unavailable), \
+                patch.object(mirror, "public_test_index", return_value=envelope(OLD)) as read:
+            with self.assertRaisesRegex(ValueError, "签名附件不符"):
+                self.publish(test_candidate=True)
+            read.assert_called_once_with("owner/repo")
+            self.assertEqual(self.latest, OLD)
+            read.return_value = signed
             self.publish(test_candidate=True)
-        path = f"/owner/repo/raw/main/{INDEX}"
-        self.assertEqual(urls, [(path, ""), (path, "build=15.1")])
         self.assertEqual(self.latest, TAG)
 
-    def test_test_index_mismatch_never_marks_release_latest(self):
+    def test_official_418_still_requires_raw_verification(self):
+        with patch.object(mirror, "urlopen", side_effect=self.raw_unavailable), \
+                patch.object(mirror, "public_test_index") as read, \
+                patch.object(mirror.time, "monotonic", side_effect=[0, 331]):
+            with self.assertRaisesRegex(RuntimeError, "静态更新清单"):
+                self.publish()
+            read.assert_not_called()
+        self.assertEqual(self.latest, OLD)
+
+    def test_raw_mismatch_then_418_cannot_use_git_fallback(self):
         self.assets["tt-test-15.1.json"] = self.assets.pop(INDEX)
         self.index = self.assets["tt-test-15.1.json"]
-        self.after_read = lambda: setattr(self, "index", envelope(OLD))
-        with patch.object(mirror.time, "monotonic", side_effect=[0, 331]):
+        def first_stale(request, timeout):
+            return (self.raw_unavailable if self.raw_reads else self.request)(request, timeout)
+
+        with patch.object(mirror, "urlopen", side_effect=first_stale), \
+                patch.object(mirror, "public_test_index") as read, \
+                patch.object(mirror.time, "monotonic", side_effect=[0, 1, 331]):
             with self.assertRaisesRegex(RuntimeError, "静态更新清单"):
                 self.publish(test_candidate=True)
-        self.assertEqual(self.raw_reads, 2)
+            read.assert_not_called()
         self.assertEqual(self.latest, OLD)
         self.assertFalse(self.writes)
