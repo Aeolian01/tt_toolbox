@@ -90,7 +90,8 @@ class ModeRuntime:
         elif mode == "mainline":
             runtime = MainlineRuntime(device, observe=observe, session=saved.mainline,
                                       cache_dir=data / "mainline-cache", backup_options=values,
-                                      clear_screenshot_dir=data / MAINLINE_CLEAR_DIRECTORY)
+                                      clear_screenshot_dir=data / MAINLINE_CLEAR_DIRECTORY,
+                                      log_path=data / "logs" / "mainline.jsonl")
         elif mode == "wave":
             runtime = WaveRuntime(device, data, observe=observe)
         elif mode == "mvp":

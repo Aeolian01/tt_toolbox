@@ -11,8 +11,9 @@ import cv2
 from hunt.touch import HeldTouch
 
 from .android import AdbUnavailable, PACKAGE
+from .diagnostics import LocalLog
 from .game import GameRecovery, WAIT_FOR_GAME
-from .mainline_clears import ClearScreenshots, read_player_level
+from .mainline_clears import ClearScreenshots, next_mainline_stage, read_player_level
 from .mainline_formation import (RECOGNITION_ATTEMPTS, Editor, FormationError, Portraits, RosterCache, RosterChanged,
                                  UnrecognizedUnits)
 from .mainline_guides import LINEUP_SIZES, Unit, clashofcritters_guides, guide_source, tatafish_guide
@@ -37,6 +38,7 @@ UNLOCK_SECONDS = 16
 UNLOCK_ANIMATION_START = 2
 RECOGNITION_RETRY_SECONDS = .2
 CLEAR_LEVEL_ATTEMPTS = 6
+STAGE_RECHECK_FRAMES = 3
 
 
 @dataclass
@@ -235,7 +237,7 @@ class BoardInput:
 
 class Runtime:
     def __init__(self, device, observe=False, session=None, *, cache_dir=None, backup_options=None,
-                 clear_screenshot_dir=None):
+                 clear_screenshot_dir=None, log_path=None):
         self.device = device
         self.observe = observe
         self.session = session if session is not None else Session()
@@ -243,6 +245,7 @@ class Runtime:
         self.game = GameRecovery(device)
         self.resume_until = None
         self.watch = RecognitionWatch()
+        self.log = LocalLog(log_path) if log_path else None
         self.enabled = threading.Event()
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.run, name="mainline-monitor", daemon=True)
@@ -263,6 +266,7 @@ class Runtime:
 
     def reset_transitions(self):
         self.clear_screenshots.discard()
+        self.reset_progress()
         self.previous = None
         self.transition = None
         self.pending_guide = None
@@ -276,6 +280,14 @@ class Runtime:
         self.retry_report = None
         self.report_ready_at = None
         self.report_close_attempts = 0
+
+    def reset_progress(self):
+        self.chain_stage = None
+        self.missed_battle = False
+        self.confirmed_frames = 0
+        self.progress_since = None
+        self.last_issue = None
+        self.watch.reset()
 
     def configure(self, *, save_clear_screenshots=False, clear_screenshot_folder="", **backup_options):
         self.configure_backup(**backup_options)
@@ -323,7 +335,7 @@ class Runtime:
         self.native_frame = native
         frame = cv2.resize(native, SIZE, interpolation=cv2.INTER_AREA)
         scene = self.detector.read(frame)
-        if (scene.kind == "unknown" and self.session.stage
+        if (scene.kind == "unknown" and scene.reading is None and self.session.stage
                 and self.transition not in {"defeat", "open-report", "close-report"}
                 and self.live(self.epoch)):
             scene = self.detector.victory(frame)
@@ -341,8 +353,27 @@ class Runtime:
                              len(self.session.backups.get(stage, ())), self.session.backup_names if same_stage else (),
                              self.session.last_report)
 
+    def diagnose(self, frame, scene, reason, *, event="关卡识别异常"):
+        key = event, reason, self.session.stage, scene.stage
+        if self.last_issue == key:
+            return
+        if self.last_issue and self.last_issue[1:] != key[1:] and event != "主线暂停":
+            self.watch.reset()
+        self.last_issue = key
+        if frame is not None and not self.watch.sample_note:
+            self.watch.observe(RecognitionWait(reason), time.monotonic(), frame)
+        if self.log:
+            reading = scene.reading
+            self.log.write(event, 原因=str(reason), 页面=scene.kind, 上一关=self.session.stage,
+                           当前读数=scene.stage, 战败关卡=self.session.failed, 操作=self.transition,
+                           模板=reading.template if reading else None,
+                           数字分数及领先差值=reading.scores if reading else (),
+                           OCR=reading.texts if reading else (), OCR判定=reading.ocr if reading else None,
+                           截图=self.watch.sample_note)
+
     def halt(self, epoch, frame, scene, message):
         if self.live(epoch):
+            self.diagnose(frame, scene, message, event="主线暂停")
             self.publish(frame, scene, message)
             self.enabled.clear()
 
@@ -359,6 +390,8 @@ class Runtime:
                 return None
             if check(frame, scene):
                 return frame, scene
+            if scene.reading and (not scene.stage or scene.stage != self.session.stage):
+                self.diagnose(frame, scene, "操作前关卡复核未通过")
             if remaining and self.live(epoch):
                 self.retry_recognition(frame, scene)
         return None
@@ -493,6 +526,8 @@ class Runtime:
 
     def record_fight(self, attempt):
         self.session.record_attempt(attempt)
+        self.chain_stage = self.session.stage
+        self.missed_battle = False
         self.session.failed = None
         self.retry_report = None
         guide, board = attempt if attempt is not None else (None, None)
@@ -665,6 +700,50 @@ class Runtime:
         self.halt(epoch, frame, scene, "战报操作后未确认回到原关卡上阵页，请核对后按 F8。")
         return True
 
+    def check_progress(self, epoch, frame, scene, now):
+        """Run before changing stage, attributing a clear, or selecting a guide."""
+        prior = self.session.stage
+        if self.progress_since is not None and scene.kind in {"defeat", "victory"}:
+            self.halt(epoch, frame, scene, "战斗结束前未确认跳关后的关卡号，请核对后按 F8。")
+            return False
+        if not prior or scene.kind not in {"formation", "battle"} or not scene.stage:
+            return True
+        following = next_mainline_stage(prior)
+        retry = self.transition in {"defeat", "map-retry"} and self.session.failed is not None
+        if scene.stage == prior or (scene.stage == following and not retry):
+            self.progress_since = None
+            return True
+        if self.transition == "confirm-short" or self.report_battle:
+            return True  # These transitions have stricter checks for the original stage.
+        if self.resume_until is not None and scene.stage < prior:
+            return True  # The restart guard stops immediately.
+        if retry:
+            if (scene.kind != "formation" or self.session.failed != prior or not self.missed_battle
+                    or self.chain_stage != prior or scene.stage != following):
+                return True  # Keep the original wrong-stage stop.
+            reason = "战败返回的关卡与记录不符，正在复核上阵页。"
+            ready = scene.report_point is not None and scene.count in LINEUP_SIZES
+        else:
+            reason = "关卡进度不连续，正在重新识别。"
+            ready = scene.stage > prior and (scene.kind == "battle" or self.transition != "fight")
+            self.clear_screenshots.discard()
+        if self.progress_since is None:
+            self.progress_since = now
+        if ready and self.confirmed_frames >= STAGE_RECHECK_FRAMES:
+            self.diagnose(frame, scene, reason, event="纠正战败关卡" if retry else "重新同步关卡")
+            self.progress_since = None
+            if retry:
+                self.set_stage(scene.stage)
+                self.session.failed = scene.stage
+                self.missed_battle = False
+            return True
+        self.diagnose(frame, scene, reason)
+        if now - self.progress_since >= TRANSITION_SECONDS:
+            self.halt(epoch, frame, scene, "多次复核未确认主线进度，请检查关卡后按 F8。")
+        else:
+            self.publish(frame, scene, reason)
+        return False
+
     def step(self, epoch, frame, scene, now):
         if not self.live(epoch):
             return
@@ -673,6 +752,19 @@ class Runtime:
         same_report = (previous is not None and scene.kind == previous.kind == "defeat-report"
                        and scene.point == previous.point)
         self.previous = scene
+        reading = scene.reading
+        if scene.stage_confirmed:
+            self.confirmed_frames = self.confirmed_frames + 1 if stable else 1
+        else:
+            self.confirmed_frames = 0
+        if reading and not scene.stage:
+            self.diagnose(frame, scene, "模板与 OCR 读数冲突" if reading.conflict else "关卡号无法确认")
+        elif reading and (not reading.template or not reading.ocr):
+            self.diagnose(frame, scene, "仅一种方式识别出关卡号")
+        if scene.kind in {"home", "victory", "milestone", "unlock"} or (
+                scene.kind == "map" and scene.point and not (scene.map_retry and self.transition in {"defeat", "map-retry"})):
+            self.chain_stage = None
+            self.missed_battle = False
         if not stable:
             self.chapter_ready_at = None
         if scene.kind in {"battle", "victory", "defeat", "defeat-report"}:
@@ -712,6 +804,11 @@ class Runtime:
         self.unknown_since = None
         if not stable:
             return
+        if not self.check_progress(epoch, frame, scene, now):
+            return
+        if scene.stage_confirmed:
+            self.last_issue = None
+            self.watch.reset()
         self.clear_screenshots.observe(scene, self.transition, self.session.stage)
         # The chapter introduction can still block input after the button becomes visible.
         if scene.kind == "formation" and self.transition not in {"fight", "confirm-short"}:
@@ -789,10 +886,14 @@ class Runtime:
         elif scene.kind == "battle":
             if scene.stage is not None:
                 self.set_stage(scene.stage)
+                self.chain_stage = scene.stage
+                self.missed_battle = False
                 self.session.failed = None
                 if self.backup_fight and self.backup_fight[0] == scene.stage:
                     self.backup_confirmed = True
-            self.publish(frame, scene, "等待游戏战斗结束。")
+            elif self.chain_stage and self.chain_stage == self.session.stage:
+                self.missed_battle = True
+            self.publish(frame, scene, "等待游戏战斗结束。" if scene.stage else "战斗中，正在复核关卡号。")
         elif scene.kind == "defeat":
             if self.session.stage is None:
                 self.halt(epoch, frame, scene, "请在游戏中回到主线上阵页，再按 F8。")
@@ -840,6 +941,7 @@ class Runtime:
         recovery = self.game.update(focus, now, allowed, self.game_exited)
         if focus != PACKAGE:
             self.previous = self.unknown_since = None
+            self.reset_progress()
             self.clear_screenshots.discard()
             self.publish(frame, Scene(), recovery or WAIT_FOR_GAME)
         elif self.resume_until is not None and scene.kind in {"home", "unknown"} and (popup := self.game.startup_popup(
@@ -895,9 +997,12 @@ class Runtime:
                     self.game.connection_lost()
                     self.publish(self.status.frame, Scene(), f"正在重连 · {exc}")
                 else:
+                    self.diagnose(self.status.frame, self.status.scene, str(exc), event="主线暂停")
                     self.pause()
                     self.publish(self.status.frame, Scene(), f"主线已暂停 · {exc}")
             finally:
                 if ocr is not None:
                     ocr.close()
+                if self.log:
+                    self.log.close()
             self.stop.wait(1)

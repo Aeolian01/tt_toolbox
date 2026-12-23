@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Recognize the main-stage screens and their controls in the 9:20 layout."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 
 import cv2
@@ -16,15 +16,43 @@ BOARD_ROWS = (368, 424, 480, 536, 592)
 BOARD_POINTS = tuple((x, y - 13) for y in BOARD_ROWS for x in BOARD_COLUMNS)
 
 
-def check_stage_strokes(ink, stage):
+def digit_boxes(ink):
+    _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
+    return sorted((x, y, w, h) for x, y, w, h, _ in stats[1:].tolist()
+                  if 7 <= y <= 9 and 11 <= h <= 13 and 4 <= w <= 10)
+
+
+def match_stage(data, boxes, atlas):
+    """Match the two groups by spacing. Each atlas row contains 0..9 at 9x12."""
+    if atlas is None or atlas.shape != (24, 90) or not 2 <= len(boxes) <= 5:
+        return None, ()
+    gaps = [b[0] - a[0] - a[2] for a, b in zip(boxes, boxes[1:])]
+    split = gaps.index(max(gaps)) + 1
+    if not (1 <= split <= 3 and 1 <= len(boxes) - split <= 2
+            and 6 <= max(gaps) <= 13 and sum(gap > 4 for gap in gaps) == 1):
+        return None, ()
+    references = atlas.astype(np.float32).reshape(2, 12, 10, 9)
+    digits = ""
+    scores = []
+    for x, y, w, h in boxes:
+        patch = cv2.resize(data[y:y+h, x:x+w], (9, 12))
+        errors = np.abs(references - patch[:, None, :]).mean(axis=(1, 3)).min(axis=0)
+        first, second = errors.argsort()[:2]
+        digits += str(first)
+        scores.append((int(first), round(float(1 - errors[first] / 255), 3),
+                       round(float((errors[second] - errors[first]) / 255), 3)))
+    # Both closeness and separation from the runner-up matter for 0, 6, 8 and 9.
+    if digits[0] == "0" or digits[split] == "0" or any(s < .84 or gap < .045 for _, s, gap in scores):
+        return None, tuple(scores)
+    return (int(digits[:split]), int(digits[split:])), tuple(scores)
+
+
+def check_stage_strokes(ink, boxes, stage):
     """Disambiguate 1 and 7 in the fixed-size stage badge after the OCR vote."""
     chapter, number = map(str, stage)
     digits = list(chapter + number)
     if "1" not in digits and "7" not in digits:
         return stage
-    _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
-    boxes = sorted((x, y, w, h) for x, y, w, h, _ in stats[1:].tolist()
-                   if 7 <= y <= 9 and 11 <= h <= 13 and 4 <= w <= 10)
     # Match every digit and the wider gap at the dash before indexing glyphs.
     if len(boxes) != len(digits):
         return stage
@@ -59,6 +87,23 @@ def report_columns(image):
 
 
 @dataclass(frozen=True)
+class StageReading:
+    template: tuple[int, int] | None
+    ocr: tuple[int, int] | None
+    texts: tuple[str, ...]
+    scores: tuple[tuple[int, float, float], ...]
+
+    @property
+    def conflict(self):
+        return self.template is not None and self.ocr is not None and self.template != self.ocr
+
+    @property
+    def stage(self):
+        candidate = self.template or self.ocr
+        return candidate if candidate and candidate[1] <= 80 and not self.conflict else None
+
+
+@dataclass(frozen=True)
 class Scene:
     kind: str = "unknown"
     stage: tuple[int, int] | None = None
@@ -69,6 +114,12 @@ class Scene:
     boss: bool = False
     report_point: tuple[int, int] | None = None
     failed_columns: tuple[int, ...] = ()
+    reading: StageReading | None = field(default=None, compare=False, repr=False)
+
+    @property
+    def stage_confirmed(self):
+        return (self.stage is not None and self.reading is not None
+                and self.reading.template == self.reading.ocr == self.stage)
 
     @property
     def label(self):
@@ -94,27 +145,47 @@ class Detector:
         return locate(gray, template, bounds, threshold, lit=lit) if template is not None else None
 
     def stage(self, gray, *, fight=False):
+        return self.read_stage(gray, fight=fight).stage
+
+    def read_stage(self, gray, *, fight=False):
         left = 165 if fight else 151
         data = gray[9:37, left:left + 76]
         ink = cv2.inRange(data, 150, 255)
         padded = gray[7:39, left - 2:left + 78]
+        boxes = digit_boxes(ink)
+        template, scores = match_stage(data, boxes, self.templates.get("stage-digits"))
+        texts = tuple(self.ocr.read([("en-US", crop) for crop in (data, 255 - ink, padded)]))
+        vote = self.stage_vote(texts)
+        # The two layouts have different text centres. A lost outer digit can fool
+        # both methods into agreeing on a shorter number, e.g. 49-5 becomes 9-5.
+        if len(boxes) >= 2:
+            centre = (boxes[0][0] + boxes[-1][0] + boxes[-1][2]) / 2
+            if abs(centre - (34 if fight else 36)) > 2:
+                return StageReading(None, None, texts, scores)
+        if vote:
+            vote = check_stage_strokes(ink, boxes, vote)
+        return StageReading(template, vote, texts, scores)
+
+    @staticmethod
+    def stage_vote(texts):
         seen = set()
         unmatched = []
-        for text in self.ocr.read([("en-US", crop) for crop in (data, 255 - ink, padded)]):
+        for text in texts:
             parts = text.split()
             match = STAGE.fullmatch("".join(parts))
             if match:
                 stage = int(match[1]), int(match[2])
                 if stage in seen:
-                    return check_stage_strokes(ink, stage)
+                    return stage
                 seen.add(stage)
             else:
-                unmatched.append(parts)
-        # Windows OCR can replace the dash with a space in both grayscale crops.
+                # On 49-5 in battle, two crops read "49_5". Treat this like a missing dash.
+                unmatched.append([part.strip() for part in text.split("_")] if "_" in text else parts)
+        # Require a real dash in one crop and matching digits in both other crops.
         if len(seen) == 1:
             stage = seen.pop()
             if unmatched.count(list(map(str, stage))) == 2:
-                return check_stage_strokes(ink, stage)
+                return stage
         return None
 
     def formation_count(self, gray):
@@ -165,15 +236,17 @@ class Detector:
             return Scene("defeat", point=point)
         # The deployed count and formation button distinguish the board from battle and results.
         if self.find(gray, "formation", (25, 630, 128, 666)):
-            stage = self.stage(gray)
             start_row = (275, 892, 409, 939)
             boss_button = self.find(gray, "boss", start_row)
             point = boss_button or self.find(gray, "auto", start_row)
-            if stage and point:
+            if point:
+                reading = self.read_stage(gray)
+                if not reading.stage:
+                    return Scene(reading=reading)
                 count = self.formation_count(gray)
                 report = self.find(gray, "formation-report-button", (8, 548, 74, 626), .92)
-                return Scene("formation", stage, point, count == 15, count, boss=boss_button is not None,
-                             report_point=report)
+                return Scene("formation", reading.stage, point, count == 15, count, boss=boss_button is not None,
+                             report_point=report, reading=reading)
         if (self.find(gray, "map", (330, 737, 430, 830))
                 or (close and self.find(gray, "map-chapter-reward", (148, 40, 286, 78), .94))
                 or (close and self.find(gray, "map-label", (340, 790, 420, 830), .96))):
@@ -182,11 +255,11 @@ class Detector:
                 return Scene("map", point=point, map_retry=True)
             point = self.find(gray, "map-boss", button_row) or self.find(gray, "map-fight", button_row)
             return Scene("map", point=point)
-        if self.find(gray, "battle", (139, 844, 310, 895)):
-            return Scene("battle", self.stage(gray, fight=True))
-        if (self.find(gray, "battle-badge", (236, 3, 287, 41))
-                and self.find(gray, "clock", (349, 6, 390, 39))):
-            return Scene("battle", self.stage(gray, fight=True))
+        if (self.find(gray, "battle", (139, 844, 310, 895))
+                or (self.find(gray, "battle-badge", (236, 3, 287, 41))
+                    and self.find(gray, "clock", (349, 6, 390, 39)))):
+            reading = self.read_stage(gray, fight=True)
+            return Scene("battle", reading.stage, reading=reading)
         if ((point := self.find(gray, "home-fight", (0, 872, 88, 960), .93))
                 and self.find(gray, "home-play", (76, 863, 184, 960))):
             return Scene("home", point=point)

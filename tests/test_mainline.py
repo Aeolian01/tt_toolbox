@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 from dataclasses import replace
 from itertools import cycle, product
+import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import time
 import unittest
 from unittest.mock import Mock, patch
@@ -11,12 +13,13 @@ import numpy as np
 
 from fisher.vision import read_image
 from toolbox.android import AdbUnavailable, InputGate, PACKAGE
+from toolbox.diagnostics import LocalLog
 from toolbox.mainline import (CHAPTER_SETTLE_SECONDS, REPORT_SETTLE_SECONDS, TRANSITION_SECONDS, UNLOCK_SECONDS,
                               BoardInput, Cancelled, Runtime, Session)
 from toolbox.mainline_formation import (RECOGNITION_ATTEMPTS, Card, Editor, FormationError, LEFT, Portraits, RIGHT,
                                        RosterCache, RosterChanged, board_patch, card_patch)
 from toolbox.mainline_guides import Guide, Unit
-from toolbox.mainline_vision import BOARD_POINTS, Detector, Scene, SIZE
+from toolbox.mainline_vision import BOARD_POINTS, Detector, Scene, SIZE, StageReading
 
 
 ASSETS = Path(__file__).with_name("assets")
@@ -31,6 +34,11 @@ def lineup(stages=(15,), *, name="current", offset=0, count=15):
     units = tuple(Unit(f"unit-{n + offset}", f"塔塔 {n + offset}", "T3") for n in range(count))
     return Guide(30, stages, f"stage-30-{name}", "2026-11-28", units + (None,) * (25 - count),
                  source_url="https://www.bilibili.com/video/BV1i11YzSE5M/?t=9")
+
+
+def corroborated(scene, stage):
+    text = f"{stage[0]}-{stage[1]}"
+    return replace(scene, stage=stage, reading=StageReading(stage, stage, (text,) * 3, ()))
 
 
 class GuideTests(unittest.TestCase):
@@ -491,6 +499,19 @@ class ReplayTests(unittest.TestCase):
         self.assertTrue(self.worker.enabled.is_set())
         self.assertEqual(self.worker.transition, "fight")
 
+    def test_chained_battle_updates_failed_stage_before_choosing_guide(self):
+        self.session.stage = (49, 4)
+        detector = Detector(Mock(read=Mock(return_value=["49-5", "49_5", "49_5"])))
+        battle = read_image(ASSETS / "mainline-battle.jpg")
+        battle[7:39, 163:243] = read_image(ASSETS / "mainline-stage-49-5.png")
+        self.observe(detector.read(battle))
+        self.observe(DEFEAT)
+        prep = replace(REPORT_PREP, stage=(49, 5))
+        with patch.object(self.worker, "fight_with_guide") as arrange:
+            self.observe(prep)
+        self.assertEqual(self.session.failed, (49, 5))
+        arrange.assert_called_once_with(self.worker.epoch, self.frame, prep)
+
     def test_defeat_can_return_to_formation_through_map_retry(self):
         self.session.stage = (30, 75)
         self.observe(DEFEAT)
@@ -505,6 +526,136 @@ class ReplayTests(unittest.TestCase):
             self.observe(prep)
         arrange.assert_called_once_with(self.worker.epoch, self.frame, prep)
         self.assertEqual(self.session.failed, (30, 75))
+
+    def test_unreadable_chained_battle_recovers_only_on_third_verified_retry_frame(self):
+        self.observe(corroborated(FIGHT, (49, 4)))
+        self.session.tried[(49, 4)] = {lineup().key}
+        self.observe(Scene("map"))
+        self.observe(Scene("battle"))
+        self.observe(DEFEAT)
+        self.assertEqual(self.session.failed, (49, 4))
+        prep = corroborated(REPORT_PREP, (49, 5))
+        with patch.object(self.worker, "arrange_guide") as arrange:
+            self.observe(prep)
+            self.assertEqual(self.session.stage, (49, 4))
+            self.worker.step(self.worker.epoch, self.frame, replace(prep, reading=None), time.monotonic())
+            self.observe(prep)
+            arrange.assert_not_called()
+            self.worker.step(self.worker.epoch, self.frame, prep, time.monotonic())
+        arrange.assert_called_once()
+        guide = arrange.call_args.args[-1]
+        self.assertEqual(guide.chapter, 49)
+        self.assertIn(5, guide.stages)
+        self.assertIn("bilibili.com", guide.url)
+        self.assertEqual(self.session.stage, (49, 5))
+        self.assertEqual(self.session.failed, (49, 5))
+        self.assertEqual(self.session.tried, {(49, 4): {lineup().key}})
+
+    def test_map_retry_can_recover_a_missed_battle(self):
+        self.observe(FIGHT)
+        self.observe(Scene("battle"))
+        self.observe(DEFEAT)
+        self.observe(Scene("map", point=(215, 868), map_retry=True))
+        prep = corroborated(REPORT_PREP, (30, 16))
+        with patch.object(self.worker, "fight_with_guide") as arrange:
+            self.observe(prep)
+            arrange.assert_not_called()
+            self.worker.step(self.worker.epoch, self.frame, prep, time.monotonic())
+        arrange.assert_called_once()
+        self.assertEqual(self.session.failed, (30, 16))
+
+    def test_retry_cannot_correct_known_battle_or_skip_a_stage_or_survive_focus_loss(self):
+        for missing, focus_loss, number in ((False, False, 16), (True, False, 17), (True, True, 16)):
+            with self.subTest(missing=missing, focus_loss=focus_loss, number=number):
+                self.worker.reset_transitions()
+                self.worker.begin()
+                self.observe(FIGHT)
+                if missing:
+                    self.observe(Scene("battle"))
+                if focus_loss:
+                    self.device.focused_app.return_value = "other"
+                    self.worker.advance(self.worker.epoch, self.frame, Scene(), time.monotonic())
+                self.observe(DEFEAT)
+                with patch.object(self.worker, "fight_with_guide") as arrange:
+                    self.observe(corroborated(REPORT_PREP, (30, number)))
+                arrange.assert_not_called()
+                self.assertFalse(self.worker.enabled.is_set())
+                self.assertEqual(self.session.stage, FIGHT.stage)
+
+    def test_progress_rechecks_skips_and_never_rewinds_or_credits_unseen_clears(self):
+        self.observe(FIGHT)
+        gap = corroborated(FIGHT, (30, 18))
+        with patch.object(self.worker.clear_screenshots, "observe") as observe:
+            self.observe(gap, 10)
+            self.assertEqual(self.session.stage, FIGHT.stage)
+            observe.assert_not_called()
+            self.worker.step(self.worker.epoch, self.frame, gap, 11)
+            self.assertEqual(self.session.stage, (30, 18))
+            observe.assert_called_once()
+            self.observe(corroborated(PREP, (30, 17)), 12)
+            self.observe(corroborated(PREP, (30, 17)), 12 + TRANSITION_SECONDS)
+            self.assertEqual(self.session.stage, (30, 18))
+            self.assertFalse(self.worker.enabled.is_set())
+            self.worker.send.assert_not_called()
+
+    def test_unverified_jump_cannot_replace_progress_and_next_stage_still_chains(self):
+        self.observe(corroborated(FIGHT, (49, 4)))
+        self.observe(replace(FIGHT, stage=(49, 45)))
+        self.observe(replace(FIGHT, stage=(49, 45)))
+        self.assertEqual(self.session.stage, (49, 4))
+        self.observe(corroborated(FIGHT, (49, 5)))
+        self.assertEqual(self.session.stage, (49, 5))
+        self.assertTrue(self.worker.enabled.is_set())
+        self.worker.send.assert_not_called()
+
+    def test_unresolved_jump_cannot_credit_or_retry_an_older_stage(self):
+        for result in (DEFEAT, Scene("victory", point=(156, 865))):
+            with self.subTest(result=result.kind):
+                self.worker.reset_transitions()
+                self.worker.begin()
+                self.observe(FIGHT)
+                self.observe(corroborated(FIGHT, (30, 18)))
+                self.observe(result)
+                self.assertFalse(self.worker.enabled.is_set())
+                self.assertIsNone(self.session.failed)
+                self.assertEqual(self.session.stage, FIGHT.stage)
+                self.worker.send.assert_not_called()
+
+    def test_retry_without_report_entry_does_not_assume_next_stage(self):
+        self.observe(FIGHT)
+        self.observe(Scene("battle"))
+        self.observe(DEFEAT)
+        prep = corroborated(PREP, (30, 16))
+        with patch.object(self.worker, "fight_with_guide") as arrange:
+            self.observe(prep, 10)
+            self.observe(prep, 10 + TRANSITION_SECONDS)
+        arrange.assert_not_called()
+        self.assertFalse(self.worker.enabled.is_set())
+        self.assertEqual(self.session.failed, (30, 15))
+
+    def test_conflicting_stage_saves_one_sample_and_logs_votes_and_stop(self):
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        self.worker.log = LocalLog(folder / "mainline.jsonl")
+        self.addCleanup(self.worker.log.close)
+        self.worker.watch.sample_dir = folder / "samples"
+        self.session.stage = (30, 14)
+        self.frame = read_image(ASSETS / "mainline-formation.jpg")
+        detector = Detector(Mock(read=Mock(return_value=["30-16"] * 3)))
+        scene = detector.read(self.frame)
+        self.assertIsNone(scene.stage)
+        self.observe(scene, 10)
+        self.observe(scene, 10 + TRANSITION_SECONDS)
+        self.worker.send.assert_not_called()
+        self.assertEqual(self.session.stage, (30, 14))
+        sample, = self.worker.watch.sample_dir.glob("*.png")
+        records = [json.loads(line) for line in self.worker.log.path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([e["事件"] for e in records], ["关卡识别异常", "主线暂停"])
+        self.assertEqual(records[0]["上一关"], [30, 14])
+        self.assertEqual(records[0]["模板"], [30, 15])
+        self.assertEqual(records[0]["OCR"], ["30-16"] * 3)
+        self.assertEqual(len(records[0]["数字分数及领先差值"]), 4)
+        self.assertIn(sample.name, records[0]["截图"])
+        self.assertIn("无法确认", records[1]["原因"])
 
     def test_unlocks_once_waits_for_reward_and_returns_to_mainline(self):
         self.session.stage = (30, 20)
@@ -818,6 +969,34 @@ class ReplayTests(unittest.TestCase):
 
 
 class ScreenTests(unittest.TestCase):
+    def test_templates_read_real_formation_and_battle_badges_without_ocr(self):
+        detector = Detector(Mock(read=Mock(return_value=["", "", ""])))
+        for sample, expected in (("formation", (30, 15)), ("boss-formation", (30, 60)),
+                                 ("battle", (30, 15)), ("boss", (30, 20)), ("report-entry", (37, 70))):
+            with self.subTest(sample=sample):
+                scene = detector.read(read_image(ASSETS / f"mainline-{sample}.jpg"))
+                self.assertEqual(scene.stage, expected)
+                self.assertEqual(scene.reading.template, expected)
+                self.assertIsNone(scene.reading.ocr)
+        gray = np.zeros((960, 432), np.uint8)
+        gray[7:39, 163:243] = cv2.cvtColor(read_image(ASSETS / "mainline-stage-49-5.png"), cv2.COLOR_BGR2GRAY)
+        detector.ocr.read.return_value = ["49_5"] * 3
+        self.assertEqual(detector.stage(gray, fight=True), (49, 5))
+        gray[16:30, 180:190] = 0
+        self.assertIsNone(detector.stage(gray, fight=True))
+        detector.ocr.read.return_value = ["9-5"] * 3
+        self.assertIsNone(detector.stage(gray, fight=True))
+
+    def test_ocr_fallback_requires_consensus_and_valid_stage_number(self):
+        detector = Detector(Mock())
+        gray = cv2.cvtColor(read_image(ASSETS / "mainline-formation.jpg"), cv2.COLOR_BGR2GRAY)
+        detector.templates.pop("stage-digits")
+        for votes, expected in ((["30-15", "30-15", ""], (30, 15)), (["30-15", "30-16", ""], None),
+                                (["30-81"] * 3, None), (["30-0"] * 3, None)):
+            with self.subTest(votes=votes):
+                detector.ocr.read.return_value = votes
+                self.assertEqual(detector.stage(gray), expected)
+
     def test_report_entry_exists_on_formation_and_not_the_statistics_button_on_defeat(self):
         ocr = Mock(read=Mock(side_effect=[["37-70"] * 3, ["15/15"] * 2]))
         detector = Detector(ocr)
@@ -901,6 +1080,11 @@ class ScreenTests(unittest.TestCase):
         gray = np.zeros((960, 432), np.uint8)
         detector = Detector(Mock())
         for readings, expected in ((["44 25", "44-25", "44 25"], (44, 25)),
+                                   (["49-5", "49_5", "49 _ 5"], (49, 5)),
+                                   (["49_5", "49-5", "49 5"], (49, 5)),
+                                   (["49_5", "49_5", "49_5"], None),
+                                   (["49-4", "49_5", "49_5"], None),
+                                   (["49-5", "49_5", ""], None),
                                    (["44 25", "44 25", "44 25"], None),
                                    (["44 25", "44-25", "44 26"], None),
                                    (["44 25", "44-25", "44-26"], None),
