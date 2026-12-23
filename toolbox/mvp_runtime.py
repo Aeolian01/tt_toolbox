@@ -29,6 +29,7 @@ RETURN_PAGES = {"settlement", "map", "chat", "profile", "visitor", "gift", "hall
 SEARCH_PAGES = {"friends", "results"}
 OWN_PAGES = SEARCH_PAGES | {"home"}
 VISIT_PAGES = {"home", "friends", "editor", "results", "profile", "visitor"}
+CAMP_STAGES = {"visitor", "retry_visit", "camp"}
 RECEIPT_PAGES = FINAL_RESULTS | {"claim", "confirm_gift", "receipt"}
 
 
@@ -126,10 +127,16 @@ class Journey:
                 run.finish_target("unavailable")
                 self.stage = "return"
                 return None, "暂无该 UID 的搜索结果，继续走访。"
-        if kind == "profile" and self.stage == "profile":
-            return Input(scene.point, next_stage="visitor"), "拜访玩家营地。"
-        if kind == "visitor" and self.stage in {"visitor", "camp"}:
-            if self.stage == "visitor":
+        if kind == "profile":
+            if self.stage == "profile":
+                return Input(scene.point, next_stage="visitor"), "拜访玩家营地。"
+            # The visit button can move as the player's badges finish loading.
+            if self.stage == "visitor" and tick - self.changed_at >= ACTIONS_WAIT:
+                return Input(scene.point, next_stage="retry_visit"), "资料卡仍在，重新点击拜访。"
+            if self.stage in {"visitor", "retry_visit"}:
+                return None, "等待进入访客营地。"
+        if kind == "visitor" and self.stage in CAMP_STAGES:
+            if self.stage != "camp":
                 self.stage, self.changed_at = "camp", tick
             # Only time out a blank camp. A late marker can still be tapped, and
             # a flash during the tap check must not consume its last chance.
@@ -260,7 +267,7 @@ class Runtime:
         finishing = False
         journey = Journey()
         while not self.stop.is_set():
-            if journey.stage in {"visitor", "camp"} and self.allowed():
+            if journey.stage in CAMP_STAGES and self.allowed():
                 native = self.camp_frame(size)
             else:
                 native = self.device.screenshot(size, fast=True)
@@ -315,7 +322,8 @@ class Runtime:
                 entry = run.entry
                 action = None
                 popup_enabled = (scene.kind == "unknown"
-                                 and journey.stage not in {"visitor", "camp", "gift", "receipt", "acknowledged"}
+                                 and journey.stage not in CAMP_STAGES
+                                 and journey.stage not in {"gift", "receipt", "acknowledged"}
                                  and (fast or journey.stage == "return" or (journey.stage == "start" and not run.target)))
                 popup = self.game.startup_popup(native, size, tick, self.allowed, in_activity=False,
                                                 handled_by_activity=not popup_enabled, quick=fast)

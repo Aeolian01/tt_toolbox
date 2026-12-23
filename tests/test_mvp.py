@@ -12,7 +12,8 @@ from toolbox.android import PACKAGE
 from toolbox.local import parse_mvp_uids, write_json
 from toolbox.mvp import BEIJING, PASSES, POLL_SECONDS, WEEK_SECONDS, Run, latest_settlement
 from toolbox.mvp_runtime import (
-    FAST_FRAME_DELAY, GIFT_FOCUS_WAIT, RECEIPT_WAIT, SEARCH_RESULT_WAIT, VISIT_WAIT, Input, Journey, Runtime,
+    ACTIONS_WAIT, FAST_FRAME_DELAY, GIFT_FOCUS_WAIT, RECEIPT_WAIT, SEARCH_RESULT_WAIT, VISIT_WAIT, Input, Journey,
+    Runtime,
 )
 from toolbox.mvp_vision import Detector, Scene, SIZE, has_gift_colors
 
@@ -297,6 +298,46 @@ class ScheduleTests(unittest.TestCase):
         visit, _ = journey.step(self.run, profile, 3)
         self.assertEqual(visit, Input(profile.point, next_stage="visitor"))
         self.assertTrue(runtime.send(visit, profile, SIZE, lambda _: profile, self.run))
+
+    def test_visit_retries_the_moved_button_once_then_waits_for_camp_focus(self):
+        self.run.advance(self.end, self.uids)
+        journey = Journey()
+        journey.bind(self.run.target, 0)
+        journey.stage = "profile"
+        loading = Scene("profile", (62, 797), back=(216, 932))
+        loaded = Scene("profile", (62, 817), back=loading.back)
+        first, _ = journey.step(self.run, loading, 0)
+        self.assertEqual(first, Input(loading.point, next_stage="visitor"))
+        journey.stage = first.next_stage
+        self.assertIsNone(journey.step(self.run, loaded, ACTIONS_WAIT - .01)[0])
+        retry, _ = journey.step(self.run, loaded, ACTIONS_WAIT)
+        self.assertEqual(retry, Input(loaded.point, next_stage="retry_visit"))
+        device = Mock()
+        device.tap.side_effect = lambda p, cancelled, guard: not cancelled() and guard()
+        runtime = Runtime(device, self.path.parent)
+        runtime.begin(self.uids)
+        camp = Scene("visitor", back=loading.back)
+        self.assertFalse(runtime.send(retry, loaded, SIZE, lambda _: camp, self.run))
+        self.assertTrue(runtime.send(retry, loaded, SIZE, lambda _: loaded, self.run))
+        journey.stage, journey.changed_at = retry.next_stage, ACTIONS_WAIT
+        self.assertIsNone(journey.step(self.run, loaded, 2 * ACTIONS_WAIT)[0])
+        self.assertIsNone(journey.step(self.run, camp, 6)[0])
+        self.assertIsNone(journey.step(self.run, camp, 6 + GIFT_FOCUS_WAIT - .01)[0])
+        gift = Scene("visitor", (205, 471), back=camp.back)
+        self.assertEqual(journey.step(self.run, gift, 6 + GIFT_FOCUS_WAIT)[0], Input(gift.point, next_stage="gift"))
+        self.assertEqual(self.run.target, self.uids[0])
+
+    def test_persistent_profile_after_retry_times_out_without_another_tap(self):
+        self.run.advance(self.end, self.uids)
+        journey = Journey()
+        journey.bind(self.run.target, 0)
+        journey.stage = "retry_visit"
+        profile = Scene("profile", (62, 817), back=(216, 932))
+        self.assertIsNone(journey.step(self.run, profile, VISIT_WAIT - .1)[0])
+        self.assertIsNone(journey.step(self.run, profile, VISIT_WAIT + .1)[0])
+        self.assertEqual(self.run.entry.outcomes, {self.uids[0]: "unavailable"})
+        self.assertEqual(self.run.target, self.uids[1])
+        self.assertEqual(journey.step(self.run, profile, VISIT_WAIT + .2)[0], Input(profile.back))
 
     def test_changed_scene_and_pause_prevent_claim_input(self):
         self.run.advance(self.end, self.uids)
