@@ -171,3 +171,33 @@ class MirrorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "已被覆盖"):
             self.publish(test_candidate=True)
         self.assertEqual(self.index, envelope(TAG, "15.2"))
+
+    def test_test_index_retries_same_public_file_with_build_query(self):
+        self.assets["tt-test-15.1.json"] = self.assets.pop(INDEX)
+        self.raw_reads = 1
+        urls = []
+
+        def cached(request, timeout):
+            url = urlsplit(request.full_url)
+            if url.hostname == "raw.gitcode.com":
+                urls.append((url.path, url.query))
+                if not url.query:
+                    raise HTTPError(request.full_url, 403, "pending", {}, None)
+            return self.request(request, timeout)
+
+        with patch.object(mirror, "urlopen", side_effect=cached):
+            self.publish(test_candidate=True)
+        path = f"/owner/repo/raw/main/{INDEX}"
+        self.assertEqual(urls, [(path, ""), (path, "build=15.1")])
+        self.assertEqual(self.latest, TAG)
+
+    def test_test_index_mismatch_never_marks_release_latest(self):
+        self.assets["tt-test-15.1.json"] = self.assets.pop(INDEX)
+        self.index = self.assets["tt-test-15.1.json"]
+        self.after_read = lambda: setattr(self, "index", envelope(OLD))
+        with patch.object(mirror.time, "monotonic", side_effect=[0, 331]):
+            with self.assertRaisesRegex(RuntimeError, "静态更新清单"):
+                self.publish(test_candidate=True)
+        self.assertEqual(self.raw_reads, 2)
+        self.assertEqual(self.latest, OLD)
+        self.assertFalse(self.writes)

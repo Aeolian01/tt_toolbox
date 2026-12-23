@@ -134,16 +134,31 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
                 payload["sha"] = current["sha"]
             api("POST" if current is None else "PUT", f"/contents/{asset.name}", payload=payload, root=repository)
         url = f"https://raw.gitcode.com/{repo}/raw/main/{asset.name}"
-        # GitCode serves the raw manifest with a five-minute cache lifetime.
+        # Retry the same public main file with a build-specific cache key on the test channel.
+        urls = [url]
+        if test_candidate:
+            urls.append(f"{url}?build={manifest_data(signed)['test_build']}")
         deadline = time.monotonic() + 330
+        last_status = {}
         while True:
-            request = Request(url, headers={"User-Agent": "TataToolbox-Windows", "Cache-Control": "no-cache"})
-            try:
-                with urlopen(request, timeout=20) as response:
-                    if response.read(len(signed) + 1) == signed:
+            for address in urls:
+                request = Request(address, headers={"User-Agent": "TataToolbox-Windows", "Cache-Control": "no-cache"})
+                try:
+                    with urlopen(request, timeout=20) as response:
+                        data = response.read(len(signed) + 1)
+                    if data == signed:
+                        print(f"Verified GitCode index: {address}", flush=True)
                         return
-            except URLError:
-                pass
+                    status = f"content mismatch ({len(data)} bytes)"
+                except HTTPError as error:
+                    status = f"HTTP {error.code}"
+                except URLError as error:
+                    status = type(error.reason).__name__
+                except TimeoutError:
+                    status = "timeout"
+                if last_status.get(address) != status:
+                    print(f"GitCode index: {address} - {status}", flush=True)
+                    last_status[address] = status
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
