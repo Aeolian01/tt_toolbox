@@ -180,7 +180,7 @@ class MirrorTests(unittest.TestCase):
     def test_test_channel_requires_matching_public_git_blob_on_raw_418(self):
         signed = self.assets["tt-test-15.1.json"] = self.assets.pop(INDEX)
         with patch.object(mirror, "urlopen", side_effect=self.raw_unavailable), \
-                patch.object(mirror, "public_test_index", return_value=envelope(OLD)) as read:
+                patch.object(mirror, "public_index", return_value=envelope(OLD)) as read:
             with self.assertRaisesRegex(ValueError, "签名附件不符"):
                 self.publish(test_candidate=True)
             read.assert_called_once_with("owner/repo")
@@ -191,12 +191,31 @@ class MirrorTests(unittest.TestCase):
 
     def test_official_418_still_requires_raw_verification(self):
         with patch.object(mirror, "urlopen", side_effect=self.raw_unavailable), \
-                patch.object(mirror, "public_test_index") as read, \
+                patch.object(mirror, "public_index") as read, \
                 patch.object(mirror.time, "monotonic", side_effect=[0, 331]):
             with self.assertRaisesRegex(RuntimeError, "静态更新清单"):
                 self.publish()
             read.assert_not_called()
         self.assertEqual(self.latest, OLD)
+
+    def test_mirror_418_requires_matching_local_hash_existing_index_and_public_git(self):
+        signed = self.assets[INDEX]
+        digest = sha256(signed).hexdigest()
+        with patch.object(mirror, "urlopen", side_effect=self.raw_unavailable), \
+                patch.object(mirror, "public_index", return_value=envelope(OLD)) as read:
+            with self.assertRaisesRegex(ValueError, "实测哈希"):
+                self.publish(updates_only=True, verified_raw_sha256=digest)
+            self.index = signed
+            with self.assertRaisesRegex(ValueError, "实测哈希"):
+                self.publish(updates_only=True, verified_raw_sha256="0" * 64)
+            read.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "签名附件不符"):
+                self.publish(updates_only=True, verified_raw_sha256=digest)
+            self.assertFalse(self.writes)
+            read.return_value = signed
+            self.publish(updates_only=True, verified_raw_sha256=digest.upper())
+            self.assertEqual(self.writes, ["PATCH"])
+            self.assertEqual(self.latest, TAG)
 
     def test_raw_mismatch_then_418_cannot_use_git_fallback(self):
         self.assets["tt-test-15.1.json"] = self.assets.pop(INDEX)
@@ -205,7 +224,7 @@ class MirrorTests(unittest.TestCase):
             return (self.raw_unavailable if self.raw_reads else self.request)(request, timeout)
 
         with patch.object(mirror, "urlopen", side_effect=first_stale), \
-                patch.object(mirror, "public_test_index") as read, \
+                patch.object(mirror, "public_index") as read, \
                 patch.object(mirror.time, "monotonic", side_effect=[0, 1, 331]):
             with self.assertRaisesRegex(RuntimeError, "静态更新清单"):
                 self.publish(test_candidate=True)

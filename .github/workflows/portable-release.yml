@@ -34,6 +34,10 @@ on:
         description: 补同步 GitHub Release，历史版本仅补附件
         type: boolean
         default: false
+      verified_raw_sha256:
+        description: 仅补同步遇到 HTTP 418 时填写，本地从 GitCode 正式 raw 地址实测的签名清单 SHA-256
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -360,6 +364,7 @@ jobs:
           architecture: x64
       - name: 同步已发布产物并验证 GitCode 匿名下载
         env:
+          VERIFIED_RAW_SHA256: ${{ inputs.mirror_only && inputs.verified_raw_sha256 || '' }}
           GH_TOKEN: ${{ github.token }}
           UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
           GITCODE_REPO: ${{ vars.GITCODE_REPO }}

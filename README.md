@@ -176,6 +176,8 @@ py -3.13 -m venv .venv
 验证分发链路时可勾选 `preview`。两端都会保留为预发布版，工具箱继续使用正式版更新入口。
 GitHub Release 已发布时，在 `main` 上填写原标签并勾选 `mirror_only` 重试 GitCode 同步。工作流从 GitHub 下载并验签，补齐缺失附件，核对匿名下载的 SHA-256。仅 GitHub 最新正式热更新可以刷新 GitCode 的静态清单和最新版本。同步历史版只补附件，遇到同版清单冲突或 GitCode 版本更高时停止覆盖。
 
+若运行机访问 GitCode 静态清单返回 HTTP 418，可在本机匿名下载正式仓库的 `https://raw.gitcode.com/<仓库>/raw/main/tt-update-v2.json`，对原始文件计算 SHA-256，补同步时填入 `verified_raw_sha256`。该模式要求实测哈希、现有清单和 GitHub 签名附件全部一致。运行机遇到 418 时还会通过匿名 Git 逐字节核对 main 上的同一文件。出现内容不一致时停止发布。
+
 ### 脚本资源先测试后发布
 
 在 GitHub Actions 选择 `main`，然后运行对应入口。

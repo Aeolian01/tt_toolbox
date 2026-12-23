@@ -2,7 +2,7 @@
 """Mirror a verified GitHub update release to a public GitCode repository."""
 import argparse
 from base64 import b64decode, b64encode
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
@@ -28,10 +28,10 @@ def manifest_data(envelope):
     return json.loads(b64decode(json.loads(envelope)["payload"], validate=True))
 
 
-def public_test_index(repo):
+def public_index(repo):
     """Read the exact main-branch blob without checkout, credentials or line ending conversion."""
     if not REPO.fullmatch(repo):
-        raise ValueError("测试仓库名无效。")
+        raise ValueError("GitCode 仓库名无效。")
     with TemporaryDirectory() as directory:
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         subprocess.run(["git", "-c", "credential.helper=", "clone", "--quiet", "--bare", "--depth=1",
@@ -62,7 +62,7 @@ def github_current(source, version, hashes):
 
 
 def publish(directory, version, repo, token, source, *, preview=False, updates_only=False,
-            bootstrap=False, test_candidate=False, runtime=False):
+            bootstrap=False, test_candidate=False, runtime=False, verified_raw_sha256=""):
     bootstrap_files = {"test-launcher": "tt_toolbox_test.exe", "test-launcher-v2.1": "tt_toolbox_test.exe",
                        "test-launcher-v3": "tt_toolbox_test.exe",
                        "launcher-v2": "tt_toolbox.exe"}
@@ -138,6 +138,10 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
         signed = asset.read_bytes()
         if not test_candidate:
             check_official_index(previous, signed)
+        if verified_raw_sha256:
+            # A user-side raw download can only confirm an already published, unchanged index.
+            if not updates_only or previous != signed or sha256(signed).hexdigest() != verified_raw_sha256.lower():
+                raise ValueError("本机实测哈希、GitCode 现有清单与签名附件必须全部一致。")
         if previous != signed:
             if test_candidate and previous is not None and build_id(signed) <= build_id(previous):
                 raise ValueError("该测试构建已被覆盖，请重新运行测试发布。")
@@ -163,11 +167,11 @@ def publish(directory, version, repo, token, source, *, preview=False, updates_o
                 status = f"content mismatch ({len(data)} bytes)"
             except HTTPError as error:
                 # Some hosted runners receive HTTP 418 from raw.gitcode.com only.
-                # Never override a content mismatch or change the official release gate.
-                if test_candidate and error.code == 418 and not mismatch:
-                    if public_test_index(repo) != signed:
-                        raise ValueError("GitCode 测试仓库 main 清单与签名附件不符。")
-                    print("Raw HTTP 418. Verified signed test index via anonymous Git on main.", flush=True)
+                # Never override a content mismatch. Normal official releases still require raw.
+                if (test_candidate or verified_raw_sha256) and error.code == 418 and not mismatch:
+                    if public_index(repo) != signed:
+                        raise ValueError("GitCode 仓库 main 清单与签名附件不符。")
+                    print("Raw HTTP 418. Verified signed index via anonymous Git on main.", flush=True)
                     return
                 status = f"HTTP {error.code}"
             except URLError as error:
@@ -293,4 +297,5 @@ if __name__ == "__main__":
     publish(args.directory, args.version, os.environ.get("GITCODE_REPO", ""),
             os.environ.get("GITCODE_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", ""),
             preview=args.preview, updates_only=args.updates_only, bootstrap=args.bootstrap,
-            test_candidate=args.test_candidate, runtime=args.runtime)
+            test_candidate=args.test_candidate, runtime=args.runtime,
+            verified_raw_sha256=os.environ.get("VERIFIED_RAW_SHA256", ""))
