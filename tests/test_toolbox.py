@@ -186,7 +186,7 @@ class Switching(unittest.TestCase):
         for budget, expected in ((None, "无上限"), (60000, "60,000")):
             mode.runtime = Mock(status=HuntStatus("", spent=51000,
                                                   budget=budget, resumable=True, exit_seconds=12.5))
-            self.assertEqual(mode.status().counts, f"累计 51,000 / {expected} · 首次开锁后最多 12.5 秒退场")
+            self.assertEqual(mode.status().counts, f"累计 51,000 / {expected} · 每个目标计时 12.5 秒")
 
     def test_hunt_start_and_new_round_pass_the_edited_timeout(self):
         mode = ModeRuntime.__new__(ModeRuntime)

@@ -14,7 +14,7 @@ import numpy as np
 from toolbox.ocr import read_texts, text_options
 from .coins import (BALANCE_STEP, balance_crops, calibrated_balance, coin_label_gray, enlarged_balance_crops,
                     integer_digit_count, read_balance, read_lobby_balance, read_wan_digits, wan_shape)
-from .session import CAROUSEL_ACTIONS, LOBBY_MULTIPLIERS, SHOT_200, Scene
+from .session import CAROUSEL_ACTIONS, LOBBY_MULTIPLIERS, RETARGET_DISTANCE, SHOT_200, Scene
 from .density import SweepFloor
 from .score import ScoreBadge, read_player_score
 
@@ -26,10 +26,20 @@ SIGNALS = {"room_200_locked", "shaman", "shaman_edge", "shaman_killed", "shaman_
            "lock_active", "lock_inactive", "lock_on_shaman", "shaman_lock_ready"}
 SHAMAN_EDGES = {"shaman_edge", "shaman_edge_left"}
 SHAMAN_IMAGES = {"shaman", "shaman_body", "shaman_hit", "shaman_locked"} | SHAMAN_EDGES
+PORTRAIT_SEPARATION = 135  # pixels in the 432-wide preview, including the entry animation
 SCALED_SIGNALS = SCORE_SIGNALS | (SHAMAN_IMAGES - {"shaman"})
 SIGNALS |= SCORE_SIGNALS | (SHAMAN_IMAGES - {"shaman"})
 STOCK_CONTEXTS = (("Stock:", "coins"), ("Lock:", "available"))
 PAID_SHOT_FIELDS = {"coins", "locks", "cost", "multiplier"}
+
+
+def distant_reticle(point, portrait, width):
+    """A distant crosshair can distinguish a new portrait even after the original track expired."""
+    if point is not None and portrait is not None:
+        scale = width / 432
+        native = tuple(round(v * scale) for v in point)
+        if dist(native, portrait) > PORTRAIT_SEPARATION * scale:
+            return native
 
 
 def read_number(text):
@@ -127,9 +137,12 @@ class Reading:
     balance_crop: np.ndarray | None = field(default=None, compare=False, repr=False)
     balance_texts: tuple = field(default=(), compare=False, repr=False)
     image: np.ndarray | None = field(default=None, compare=False, repr=False)
+    lock_from_video: bool = False
 
     def stable_with(self, previous):
-        if self.exit_from_video:
+        # Both video paths already have two native HUD checks. A new portrait
+        # can share the same balance timestamp with the last native preview.
+        if self.exit_from_video or self.lock_from_video:
             return self
         scene = self.scene
         if (previous is None or previous.screen_name != self.screen_name
@@ -143,7 +156,9 @@ class Reading:
             if label in {"coins", "coins_quantized"} and scene.multiplier == 200 and scene.screen in {"arena", "reward"}:
                 continue
             if label in {"player_score", "shaman_score_edge", "shaman_kill_by",
-                         "reticle_point", "reticle_stable"}:
+                         "reticle_point", "reticle_stable", "shaman_portrait", "shaman_body"}:
+                continue
+            if label == "other_shaman" and value is True:
                 continue
             # The controller checks the portrait again in a newly captured frame before locking.
             if visible_portrait and label in {"shaman", "shaman_lock_ready"}:
@@ -156,10 +171,15 @@ class Reading:
                 changes[label] = None if label == "shaman" else getattr(Scene(), label)
         # A changing lock overlay is unknown. It cannot be treated as inactive.
         controls = {name: point for name, point in self.controls.items()
-                    if name == "sweep" or previous.controls.get(name) == point}
+                    if name in {"sweep", "retarget"} or previous.controls.get(name) == point}
         if scene.reticle_mode:
             current, prior = scene.reticle_point, previous.scene.reticle_point
-            changes["reticle_stable"] = current is not None and prior is not None and dist(current, prior) <= 50
+            fresh = (self.balance_captured_at is None or previous.balance_captured_at is None
+                     or 0 < self.balance_captured_at - previous.balance_captured_at < 1.8)
+            changes["reticle_stable"] = (fresh and current is not None and prior is not None
+                                          and dist(current, prior) <= 50)
+            if scene.lock_active is False and (scene.lock_on_shaman or not fresh):
+                changes["lock_active"] = None
         return replace(self, scene=replace(scene, **changes), controls=controls)
 
 
@@ -179,6 +199,60 @@ class Template:
         return None
 
 
+def lock_hourglass_visible(image, template):
+    """The gray hourglass stays put while the purple cooldown sector rotates behind it."""
+    def mask(pixels):
+        gray = cv2.inRange(cv2.cvtColor(pixels, cv2.COLOR_BGR2HSV), (0, 0, 60), (179, 90, 255))
+        return cv2.GaussianBlur(gray, (5, 5), .9)
+
+    pattern = mask(template.pixels)
+    if not .1 < pattern.mean() / 255 < .8 or pattern.std() < 40:
+        return False
+    x, y, w, h = template.region
+    scores = cv2.matchTemplate(mask(image[y:y+h, x:x+w]), pattern, cv2.TM_CCOEFF_NORMED)
+    return cv2.minMaxLoc(scores)[1] >= max(.94, template.threshold)
+
+
+def lock_countdown_visible(image, template):
+    """During the hourglass flip, the lock button still shows a 00:ss countdown."""
+    x, y, w, h = template.region
+    ink = cv2.inRange(image[y:y+h, x:x+w], (150, 150, 150), (255, 255, 255))
+    parts = cv2.connectedComponentsWithStats(ink)[2][1:]
+    digits = sorted((left, top, width, height) for left, top, width, height, _ in parts
+                    if .25*h <= top <= .5*h and .15*h <= height <= .25*h and .25*height <= width <= .9*height)
+    if len(digits) != 4:
+        return False
+    (a, top, aw, ah), (b, bt, bw, bh), (c, ct, _, _), (d, dt, dw, _) = digits
+    if not (.15*w < a < .35*w and .65*w < d+dw < .85*w and .6*ah <= aw <= .85*ah
+            and abs(aw-bw) <= 2 and abs(ah-bh) <= 2 and abs(top-bt)+abs(top-ct)+abs(top-dt) <= .1*h):
+        return False
+    # Check for two small vertically aligned dots in the gap between the digit pairs.
+    dots = [(left, t) for left, t, width, height, _ in parts
+            if b+bw <= left and left+width <= c and top <= t <= top+ah
+            and width <= .35*ah and height <= .35*ah]
+    return len(dots) == 2 and abs(dots[1][0]-dots[0][0]) <= 2 and abs(dots[1][1]-dots[0][1]) >= .35*ah
+
+
+def reduced(image):
+    return cv2.resize(image, None, fx=1/3, fy=1/3, interpolation=cv2.INTER_AREA)
+
+
+def candidate_scores(gray, pattern, small, coarse, threshold):
+    """Use low-resolution correlation to bound the full-resolution search, including ties."""
+    x = y = 0
+    if coarse is not None:
+        rough = cv2.matchTemplate(small, coarse, cv2.TM_CCOEFF_NORMED)
+        left, top, width, height = cv2.boundingRect(cv2.compare(rough, threshold, cv2.CMP_GE))
+        if not width:
+            return None
+        # Leave room for rounding at either end of a downsampled template.
+        x, y = max(0, 3 * left - 6), max(0, 3 * top - 6)
+        bottom = 3 * (top + height) + pattern.shape[0] + 6
+        right = 3 * (left + width) + pattern.shape[1] + 6
+        gray = gray[y:bottom, x:right]
+    return x, y, cv2.matchTemplate(gray, pattern, cv2.TM_CCOEFF_NORMED)
+
+
 class ScaledTemplate:
     def __init__(self, template, *, mirror=False, edge_bottom=None):
         self.region = template.region
@@ -187,13 +261,24 @@ class ScaledTemplate:
         images = (template.pixels, cv2.flip(template.pixels, 1)) if mirror else (template.pixels,)
         # Both the edge portrait and floating point labels change size during animation.
         self.variants = []
+        scales = (.34, .38, .44, .46, .5, .56, .62)
+        if edge_bottom is not None:
+            # Small portraits pulse through these sizes before settling at a third of the template.
+            scales = (1 / 3, .31, .35, *scales)
         for pixels in images:
-            for scale in (.34, .38, .44, .46, .5, .56, .62):
+            for scale in scales:
                 scaled = cv2.resize(pixels, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-                self.variants.append((scaled, cv2.cvtColor(scaled, cv2.COLOR_BGR2GRAY)))
+                gray = cv2.cvtColor(scaled, cv2.COLOR_BGR2GRAY)
+                coarse = None
+                if min(gray.shape) >= 32:
+                    small = reduced(gray)
+                    # Keep the full search for fine detail that disappears when downsampled.
+                    if small.std() >= .80 * gray.std():
+                        coarse = small
+                self.variants.append((scaled, gray, coarse))
         self.clipped = {True: [], False: []}
         if edge_bottom is not None:
-            for pixels, _ in self.variants:
+            for pixels, _, _ in self.variants:
                 width = pixels.shape[1]
                 for fraction in (.12, .28, .38):
                     cut = round(width * fraction)
@@ -228,13 +313,21 @@ class ScaledTemplate:
         x, y, w, h = self.region if region is None else region
         crop = cv2.resize(image[y:y+h, x:x+w], None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
         gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-        for pixels, pattern in self.variants:
+        small = None
+        for pixels, pattern, coarse in self.variants:
             height, width = pattern.shape
             if height > gray.shape[0] or width > gray.shape[1]:
                 continue
-            scores = cv2.matchTemplate(gray, pattern, cv2.TM_CCOEFF_NORMED)
+            if coarse is not None and small is None:
+                small = reduced(gray)
+            match = candidate_scores(gray, pattern, small, coarse, .50)
+            if match is None:
+                continue
+            ox, oy, scores = match
             if exclude is not None:
                 cx, cy, radius = exclude
+                cx -= 2 * ox
+                cy -= 2 * oy
                 x0 = max(0, (cx - x - width - radius) // 2)
                 y0 = max(0, (cy - y - height - radius) // 2)
                 x1 = max(0, (cx - x - width + radius) // 2 + 1)
@@ -245,8 +338,8 @@ class ScaledTemplate:
                 _, strength, _, (left, top) = cv2.minMaxLoc(scores)
                 if strength < self.threshold - .08:
                     break
-                start_y, start_x = max(0, top-1), max(0, left-1)
-                area = crop[start_y:top+height+2, start_x:left+width+2]
+                start_y, start_x = max(0, oy+top-1), max(0, ox+left-1)
+                area = crop[start_y:oy+top+height+2, start_x:ox+left+width+2]
                 color = cv2.matchTemplate(area, pixels, cv2.TM_CCOEFF_NORMED)
                 _, matched, _, (dx, dy) = cv2.minMaxLoc(color)
                 if matched >= self.threshold:
@@ -295,6 +388,79 @@ class ScaledTemplate:
         return point
 
 
+class ShamanBody:
+    """The mask retains its red-channel outline even when hits tint the whole boss red."""
+
+    def __init__(self, template, frame_width, inactive=None):
+        self.scale = 432 / frame_width
+        self.region = tuple(round(v * self.scale) for v in template.region)
+        self.inactive = None
+        if inactive is not None:
+            region = tuple(round(v * self.scale) for v in inactive.region)
+            if min(region[2:]) >= 8:
+                pixels = cv2.resize(inactive.pixels, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA)
+                # A ready button on live video vetoes an older active native HUD.
+                self.inactive = Template(region, pixels, .75)
+        self.patterns = []
+        if min(template.pixels.shape[:2]) * self.scale < 30:
+            return
+        for factor in (1., .925, 1.075):
+            scale = self.scale * factor
+            mask = cv2.resize(template.pixels[:, :, 2], None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            if mask.std() >= 10:
+                for pattern in (mask, cv2.flip(mask, 1)):
+                    self.patterns.append((pattern, reduced(pattern)))
+
+    def position(self, image, reticle, portrait, *, opening=False):
+        if not self.patterns:
+            return None
+        if image.shape[1] != 432:
+            image = cv2.resize(image, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA)
+        if not opening and self.inactive is not None and self.inactive.match(image):
+            return None
+        x, y, width, height = self.region
+        crop = image[y:y+height, x:x+width]
+        red = cv2.inRange(crop, (0, 0, 98), (64, 62, 255))
+        gold = cv2.inRange(crop, (6, 110, 195), (125, 248, 255))
+        red = cv2.boxFilter(red, -1, (43, 43))
+        gold = cv2.boxFilter(gold, -1, (43, 43))
+        # A partially covered mask can lose gold while its outline is still
+        # clear. Require a stronger shape match for those pixels.
+        faint = (red <= 62) & (gold <= 58)
+        valid = (red > 62) | (gold > 46)
+        # A circular edge portrait and the two side player platforms are never tap targets.
+        if portrait is not None:
+            px, py = (round(v * self.scale) for v in portrait)
+            cv2.circle(valid.view(np.uint8), (px-x, py-y), 33, 0, -1)
+        mid = image.shape[0] // 2 - y
+        for left, right in ((0, 70), (362, 432)):
+            valid[max(0, mid-68):max(0, mid+60), max(0, left-x):max(0, right-x)] = False
+        if not valid.any():
+            return None
+        field = cv2.extractChannel(crop, 2)
+        small = reduced(field)
+        best, result = .69, None
+        for pattern, coarse in self.patterns:
+            h, w = pattern.shape
+            if h > field.shape[0] or w > field.shape[1]:
+                continue
+            match = candidate_scores(field, pattern, small, coarse, .58)
+            if match is None:
+                continue
+            ox, oy, scores = match
+            ox += w // 2
+            oy += h // 2
+            centers = np.s_[oy:oy+scores.shape[0], ox:ox+scores.shape[1]]
+            scores[~valid[centers] | (faint[centers] & (scores < .75))] = -1
+            # Prefer a second visible body over the one already under the reticle.
+            if reticle is not None:
+                cv2.circle(scores, (reticle[0]-x-ox, reticle[1]-y-oy), RETARGET_DISTANCE-1, -1, -1)
+            _, score, _, (dx, dy) = cv2.minMaxLoc(scores)
+            if score > best:
+                best, result = score, (x + ox + dx, y + oy + dy)
+        return result
+
+
 class Reticle:
     def __init__(self, template, frame_width):
         self.scale = 432 / frame_width
@@ -307,6 +473,7 @@ class Reticle:
                 self.patterns.append(pattern)
         if not self.patterns:
             raise ValueError("准星模板缺少可辨识的亮色轮廓")
+        self.coarse = [reduced(pattern) if min(pattern.shape) >= 32 else None for pattern in self.patterns]
         self.lower_arcs = []
         for pattern in self.patterns:
             height, width = pattern.shape
@@ -328,17 +495,22 @@ class Reticle:
         field = self.ink(cv2.resize(src, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA))
         best = .58
         point = None
-        for pattern in self.patterns:
+        small = reduced(field) if min(field.shape) >= 32 else None
+        for pattern, coarse in zip(self.patterns, self.coarse):
             h, w = pattern.shape
             if h > field.shape[0] or w > field.shape[1]:
                 continue
-            _, strength, _, (dx, dy) = cv2.minMaxLoc(cv2.matchTemplate(field, pattern, cv2.TM_CCOEFF_NORMED))
+            match = candidate_scores(field, pattern, small, coarse, .35)
+            if match is None:
+                continue
+            ox, oy, scores = match
+            _, strength, _, (dx, dy) = cv2.minMaxLoc(scores)
             if strength >= best:
                 best = strength
-                point = round(x*self.scale + dx + w/2), round(y*self.scale + dy + h/2)
+                point = round(x*self.scale + ox + dx + w/2), round(y*self.scale + oy + dy + h/2)
         return point
 
-    def near_position(self, image, expected):
+    def near_position(self, image, expected, *, beside_portrait=False):
         """Recover a partially clipped reticle near an already identified Shaman."""
         ex, ey = expected
         left, top = max(0, round((ex - 78) / self.scale)), max(0, round((ey - 78) / self.scale))
@@ -360,39 +532,55 @@ class Reticle:
                 offsets.append((0, cut))
                 if right >= image.shape[1] and ex > 387:
                     offsets.extend((0, round(w * fraction)) for fraction in (.37, .47))
+            # After a lower-edge Shaman steps inward, the portrait may hide
+            # the bottom tab and leave only the side facing the arena visible.
+            if beside_portrait and ey > image.shape[0] * self.scale / 2 and (ex < 75 or ex > 357):
+                hidden = round(w * .59)
+                offsets.append((hidden, 0) if ex < 75 else (0, hidden))
             for a, b in offsets:
                 part = pattern[:, a:w-b]
                 if part.shape[0] > field.shape[0] or part.shape[1] > field.shape[1]:
                     continue
                 scores = cv2.matchTemplate(field, part, cv2.TM_CCOEFF_NORMED)
-                # A heavily clipped pattern must touch the same screen edge.
-                right_offset = max(0, scores.shape[1] - 5) if b > cut else 0
-                if a > cut:
+                # Screen clipping and portrait occlusion are different. The
+                # latter is only usable close to the last confirmed position.
+                side = max(a, b) > w / 2
+                right_offset = max(0, scores.shape[1] - 5) if b > cut and not side else 0
+                if a > cut and not side:
                     scores = scores[:, :5]
-                elif b > cut:
+                elif right_offset:
                     scores = scores[:, right_offset:]
                 _, score, _, (x, y) = cv2.minMaxLoc(scores)
                 candidate = (round(left * self.scale + x + right_offset + w / 2 - a),
                              round(top * self.scale + y + h / 2))
+                if side and (score < .67 or dist(candidate, expected) > 28):
+                    continue
                 if score >= best and dist(candidate, expected) <= 67:
                     best, found = score, candidate
         return found
 
     def covered_position(self, image, portrait, *, after_portrait=False):
-        """Locate the exposed lower arc and tab along the right edge."""
+        """Locate the exposed lower arc and tab at either edge."""
         ex, ey = portrait
-        if ex < 357:
+        mirror = ex < 75
+        if mirror:
+            ex = 432 - ex
+        elif ex < 357:
             return None
         # At the lower edge the portrait covers the upper part of the reticle.
         # Above the upper portrait the arena edge can cover the same part.
         upper = ey < image.shape[0] * self.scale / 2
         low, high = (ey - 110, ey - 38) if upper else (ey + 7, ey + 52)
-        left = round((ex - 56) / self.scale)
+        # The lower portrait stays put while the reticle moves inward.
+        inward = 16 if upper or after_portrait else 38
+        left = round((ex - inward - 40) / self.scale)
         top = max(0, round((low - 8) / self.scale))
         bottom = round((high + 46) / self.scale)
-        crop = image[top:bottom, left:]
+        crop = image[top:bottom, :image.shape[1] - left] if mirror else image[top:bottom, left:]
         if not crop.size:
             return None
+        if mirror:
+            crop = cv2.flip(crop, 1)
         field = self.ink(cv2.resize(crop, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA))
         best, found = (.79 if after_portrait else .71), None
         for part, cx, cy, clipped in self.lower_arcs:
@@ -402,7 +590,7 @@ class Reticle:
             x0 = round(left * self.scale + cx)
             y0 = round(top * self.scale + cy)
             scores = cv2.matchTemplate(field, part, cv2.TM_CCOEFF_NORMED)
-            x1 = max(0, ex - 16 - x0, scores.shape[1] - 4 if clipped else 0)
+            x1 = max(0, ex - inward - x0, scores.shape[1] - 4 if clipped else 0)
             x2 = min(scores.shape[1], ex + 30 - x0)
             y1 = max(0, low - y0)
             y2 = min(scores.shape[0], high + 1 - y0)
@@ -412,7 +600,7 @@ class Reticle:
             if score >= best:
                 best = score
                 found = x0 + x1 + dx, y0 + y1 + dy
-        return found
+        return (432 - found[0], found[1]) if mirror and found else found
 
 
 class GrayEdgeKill:
@@ -483,12 +671,16 @@ class Profile:
         self.sweep_floors = {}
         self.scaled_signals = {}
         self.reticles = {}
+        self.shaman_bodies = {}
         layout_templates = set()
         for name, spec in self.screens.items():
             spec.get("fields", {}).pop("rage_count", None)  # Older local calibrations include a rage OCR crop.
             layout_templates.update(self.validate_screen(name, spec))
             if target := spec.get("target_reticle"):
                 self.reticles[name] = Reticle(self.templates[target], self.size[0])
+                if body := spec.get("signals", {}).get("shaman_body"):
+                    inactive = self.templates.get(spec["signals"].get("lock_inactive"))
+                    self.shaman_bodies[name] = ShamanBody(self.templates[body], self.size[0], inactive)
             lock_button = spec.get("controls", {}).get("lock")
             edge_bottom = self.templates[lock_button].region[1] if lock_button else self.size[1]
             self.scaled_signals[name] = {
@@ -671,9 +863,7 @@ class Profile:
         if position is not None:
             point = tuple(round(coord * reticle.scale) for coord in position)
             return True, True, point, None
-        portrait = next((point for label in markers if label in SHAMAN_EDGES
-                         for region in markers[label].edge_regions(self.size[0])
-                         if (point := markers[label].position(image, region=region)) is not None), None)
+        portrait = self.shaman_portrait(image, name)
         still_present = portrait is not None or any(markers[label].visible(image)
                                                    for label in ("shaman_body", "shaman_hit") if label in markers)
         signals = self.screens[name].get("signals", {})
@@ -681,28 +871,91 @@ class Profile:
             still_present |= self.templates[signals["shaman"]].match(image) is not None
         return still_present, False, reticle.position(image), portrait
 
-    def video_other_shaman(self, image, name, opening, *, tracked=False):
-        """Distinguish an opening portrait that is still visible from another Shaman."""
+    def opening_body(self, image, name, portrait):
+        """The game may prioritize an on-field Shaman over the new edge portrait."""
+        detector = self.shaman_bodies.get(name)
+        if detector is None:
+            return None
+        body = detector.position(image, None, portrait, opening=True)
+        if body is not None and dist(body, tuple(v * detector.scale for v in portrait)) > PORTRAIT_SEPARATION:
+            return body
+
+    def with_shaman_body(self, reading, image, *, opening_portrait=None):
+        scene = reading.scene
+        detector = self.shaman_bodies.get(reading.screen_name)
+        if not detector or scene.lock_active is not True or "exit" not in reading.controls:
+            return reading
+        body = detector.position(image, scene.reticle_point, scene.shaman_portrait)
+        if body is None:
+            return reading
+        if scene.reticle_point is None:
+            # A body arriving from a different edge can keep the room open
+            # through a hidden reticle, but cannot authorize a switch by itself.
+            other = scene.other_shaman
+            if opening_portrait:
+                opening = tuple(round(v * detector.scale) for v in opening_portrait)
+                if dist(body, opening) > PORTRAIT_SEPARATION:
+                    other = True
+            return replace(reading, scene=replace(scene, shaman=True, other_shaman=other))
+        native = tuple(round(v / detector.scale) for v in body)
+        return replace(reading, scene=replace(scene, shaman=True, other_shaman=True, shaman_body=body),
+                       controls={**reading.controls, "retarget": native})
+
+    def shaman_portrait(self, image, name, *, exclude=None):
+        return next((point for label, template in self.scaled_signals[name].items() if label in SHAMAN_EDGES
+                     if (point := template.position(image, exclude=exclude)) is not None), None)
+
+    def portrait_presence(self, image, name, reference, radius, tracked, video_portrait):
+        """Return evidence for the current target and a distinct edge portrait."""
+        px, py = reference
+        original, other = tracked, False
+        if video_portrait:
+            if max(abs(video_portrait[0] - px), abs(video_portrait[1] - py)) <= radius:
+                return True, self.shaman_portrait(image, name, exclude=(px, py, radius)) is not None
+            if tracked:
+                return True, True
+            other = True
         markers = self.scaled_signals[name]
-        x, y = opening
-        portrait_radius = round(self.size[0] * .12)
-        original = tracked
-        other = False
         for label in SHAMAN_EDGES & markers.keys():
             template = markers[label]
             for region in template.edge_regions(self.size[0]):
                 if point := template.position(image, region=region):
-                    if abs(point[0] - x) > portrait_radius or abs(point[1] - y) > portrait_radius:
+                    if abs(point[0] - px) > radius or abs(point[1] - py) > radius:
                         other = True
+                        if not original and region[0] <= px < region[0] + region[2]:
+                            # The strongest match may be the second portrait in this strip.
+                            second = template.position(image, region=region, exclude=(*point, radius))
+                            if second and max(abs(second[0] - px), abs(second[1] - py)) <= radius:
+                                original = True
                     else:
                         original = True
-                        other |= template.position(image, region=region, exclude=(x, y, portrait_radius)) is not None
+                        other |= template.position(image, region=region, exclude=(px, py, radius)) is not None
+                    if original and other:
+                        return True, True
+        return original, other
+
+    def video_other_shaman(self, image, name, reference, *, tracked=False, opening_portrait=None,
+                           video_portrait=None):
+        """Distinguish an opening portrait that is still visible from another Shaman."""
+        x, y = reference
+        radius = round(self.size[0] * .12)
+        portrait = reference
+        if (tracked and opening_portrait and abs(x - opening_portrait[0]) <= radius
+                and abs(y - opening_portrait[1]) <= self.size[0] * .27):
+            # The boss enters above its stationary upper-edge portrait. Its
+            # reticle can be 110 preview pixels away while both are visible.
+            portrait = opening_portrait
+        original, other = self.portrait_presence(image, name, portrait, radius, tracked, video_portrait)
         if not original:
             return False, True if other else None
         if other:
             return True, True
+        markers = self.scaled_signals[name]
         body_radius = round(self.size[0] * .21)
         for label in ("shaman_body", "shaman_hit", "shaman_locked"):
+            if label == "shaman_locked" and video_portrait:
+                # video_shaman() checks this before it searches for portraits.
+                continue
             if label in markers and markers[label].position(image, exclude=(x, y, body_radius)) is not None:
                 return True, True
         anchor = self.screens[name].get("signals", {}).get("shaman")
@@ -713,7 +966,7 @@ class Profile:
 
     def read(self, image, ocr, *, exit_only=False, seek_portrait=False, prepare_lock=False, prepare_exit=False,
              recheck_exit=False, sweep_track=None, sweep_at=None, read_farm_coins=True, read_lobby_coins=True,
-             recheck_balance=False):
+             recheck_balance=False, opening_portrait=None):
         if image.shape[:2][::-1] != self.size:
             return Reading(Scene(), {})
         matches = {}
@@ -733,6 +986,7 @@ class Profile:
             return Reading(Scene(), {})
         reticle = self.reticles.get(name)
         reticle_point = None
+        portrait = locked_position = None
         controls = {action: point for action, anchor in spec.get("controls", {}).items()
                     if (not exit_only or action == "exit") and action not in {"reward", "shot"}
                     and (point := match(anchor)) is not None}
@@ -747,6 +1001,12 @@ class Profile:
                     controls["sweep"] = trajectory
         signals = {signal for signal, anchor in spec.get("signals", {}).items()
                    if signal not in SCALED_SIGNALS and match(anchor) is not None}
+        if spec.get("multiplier") == 200 and not {"lock_active", "lock_inactive"} & signals:
+            active = spec.get("signals", {}).get("lock_active")
+            inactive = spec.get("signals", {}).get("lock_inactive")
+            if active and (lock_hourglass_visible(image, self.templates[active])
+                           or inactive and lock_countdown_visible(image, self.templates[inactive])):
+                signals.add("lock_active")
         portrait_only = (seek_portrait and not exit_only and reticle is not None
                          and "lock_inactive" in signals and "lock_active" not in signals)
         for signal, template in self.scaled_signals[name].items():
@@ -756,7 +1016,12 @@ class Profile:
             if signal == "shaman_locked" and reticle:
                 if position := template.position(image):
                     signals.add(signal)
+                    locked_position = position
                     reticle_point = tuple(round(coord * reticle.scale) for coord in position)
+            elif signal in SHAMAN_EDGES:
+                if position := template.position(image):
+                    portrait = portrait or position
+                    signals.add(signal)
             elif template.visible(image):
                 signals.add(signal)
         if reticle and not prepare_exit and reticle_point is None and "lock_inactive" not in signals:
@@ -769,6 +1034,15 @@ class Profile:
         other_score = "shaman_score_other" in signals
         kill_by = ("self" if own_score else "other") if own_score != other_score else None
         shaman = bool(SHAMAN_IMAGES & signals)
+        other = None
+        reference = (locked_position or opening_portrait
+                     or distant_reticle(reticle_point, portrait, self.size[0]) or portrait)
+        if shaman and reference and not prepare_exit and not prepare_lock:
+            _, other = self.video_other_shaman(image, name, reference, tracked=locked_position is not None,
+                                              opening_portrait=opening_portrait)
+            if inactive and opening_portrait and other:
+                # A second body alone is not a new, lockable edge portrait.
+                portrait = self.shaman_portrait(image, name, exclude=(*opening_portrait, round(self.size[0] * .12)))
         if not shaman and (prepare_exit or portrait_only or (
                 spec["screen"] == "arena" and spec.get("multiplier") == 200
                 and not {"shaman", "shaman_body"} & spec.get("signals", {}).keys())):
@@ -781,7 +1055,8 @@ class Profile:
             lock_active=active if active != inactive else None,
             lock_on_shaman=bool({"lock_on_shaman", "shaman_locked"} & signals),
             lock_target_readable=bool({"lock_on_shaman", "shaman_locked"} & spec.get("signals", {}).keys()),
-            shaman_lock_ready=bool(({"shaman_lock_ready"} | SHAMAN_EDGES) & signals),
+            shaman_lock_ready=portrait is not None or "shaman_lock_ready" in signals,
+            shaman_portrait=portrait, other_shaman=other,
             auto_stop_margin=spec.get("auto_stop_margin"),
             auto_total_margin=spec.get("auto_total_margin"),
             auto_spend_rate=spec.get("auto_spend_rate"),
@@ -897,8 +1172,14 @@ class Profile:
         if "multiplier" in spec.get("fields", {}) and values.get("multiplier") != scene.multiplier:
             return Reading(Scene(), {})
         missing_coins = not {"coins", "coins_quantized", "coins_abbreviated"} & values.keys()
-        return Reading(replace(scene, **values), controls, name, balance_texts=balance_texts,
-                       balance_crop=balance_crop.copy() if missing_coins and balance_crop is not None else None)
+        reading = Reading(replace(scene, **values), controls, name, balance_texts=balance_texts,
+                          balance_crop=balance_crop.copy() if missing_coins and balance_crop is not None else None)
+        if high_room and not prepare_exit and not prepare_lock:
+            if scene.lock_active is False and portrait and "lock" in controls:
+                body = self.opening_body(image, name, portrait)
+                return replace(reading, scene=replace(reading.scene, shaman_body=body))
+            return self.with_shaman_body(reading, image, opening_portrait=opening_portrait)
+        return reading
 
     def gray_edge_detector(self, name):
         if config := self.screens[name].get("gray_edge_kill"):

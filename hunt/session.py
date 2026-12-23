@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The hunt rules and durable ledger. No device or GUI dependencies."""
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 import json
 import math
 from pathlib import Path
@@ -26,6 +26,11 @@ SHOT_200 = 200
 SHAMAN_SCORE = 300000
 SCORE_POPUP_WINDOW = 2.5
 RETICLE_SWITCH_WINDOW = 3.2
+# The edge icon can blink out for 1.6 s before the same mask becomes visible again.
+OTHER_SHAMAN_GRACE = 1.8
+RETARGET_DISTANCE = 90
+RETARGET_TIMEOUT = 1.6
+RETARGET_INTERVAL = 2.0
 POWER_DURATION = 30
 RAGE_INTERVAL = 20
 
@@ -57,6 +62,12 @@ class Scene:
     reticle_stable: bool = False
     other_shaman: bool | None = None
     auto_total_margin: int | None = None
+    # Native framebuffer coordinates. Small movements must not invalidate a
+    # button recheck. The target itself is revalidated on the new frame.
+    shaman_portrait: tuple[int, int] | None = field(default=None, compare=False)
+    reticle_away_from_opening: bool = False
+    # Body and reticle share the 432-pixel-wide video coordinate system.
+    shaman_body: tuple[int, int] | None = field(default=None, compare=False)
 
 
 @dataclass
@@ -68,6 +79,7 @@ class Pending:
     reward: str | None = None
     sent_at: float | None = None
     opening_multiplier: int | None = None
+    body: tuple[int, int] | None = None
 
 
 @dataclass
@@ -99,6 +111,11 @@ class Session:
     lock_end_balance: int | None = None
     spend_incomplete: bool = False
     exit_seconds: float = DEFAULT_HUNT_EXIT_SECONDS
+    opening_portrait: tuple[int, int] | None = None
+    opening_body: tuple[int, int] | None = None
+    other_shaman_at: float | None = None
+    target_started_at: float | None = None
+    last_retarget_at: float | None = None
 
     @property
     def remaining_budget(self):
@@ -110,7 +127,42 @@ class Session:
         return started and self.room == 200 and not self.lobby_seen and self.lock_end_balance is None
 
     def lock_time_elapsed(self, now):
-        return self.auto_started_at is not None and now - self.auto_started_at >= self.exit_seconds
+        # Switching the target never restarts the estimate of unbilled shots.
+        start = self.target_started_at if self.target_started_at is not None else self.auto_started_at
+        return start is not None and now - start >= self.exit_seconds
+
+    def can_retarget(self, scene, now):
+        return (self.pending is None and scene.lock_active is True and scene.reticle_mode
+                and scene.shaman is True and scene.other_shaman is True and scene.shaman_body is not None
+                and scene.reticle_stable and scene.reticle_point is not None
+                and math.dist(scene.reticle_point, scene.shaman_body) >= RETARGET_DISTANCE
+                and (not scene.lock_on_shaman or self.lock_time_elapsed(now))
+                and (self.last_retarget_at is None or now - self.last_retarget_at >= RETARGET_INTERVAL))
+
+    def reconcile_retarget(self, scene, now):
+        pending = self.pending
+        candidate, self.reticle_candidate = self.reticle_candidate, None
+        if (scene.screen == "lobby" or scene.lock_active is False or pending.sent_at is None
+                or now - pending.sent_at >= RETARGET_TIMEOUT):
+            self.pending = None
+            return
+        point = scene.reticle_point
+        if (now <= pending.sent_at or (scene.screen, scene.multiplier) != ("arena", 200)
+                or scene.lock_active is not True or not scene.reticle_mode or point is None
+                or math.dist(point, pending.body) > 55):
+            return
+        # Both sightings must be near the body we tapped. A stable pair can
+        # otherwise include a point from the previous target or a passing mob.
+        if (not scene.reticle_stable or candidate is None or not pending.sent_at < candidate[2] < now
+                or math.dist(point, candidate[:2]) > 50):
+            self.reticle_candidate = (*point, now)
+            return
+        self.target_started_at = self.shaman_locked_at = now
+        self.shaman_reticle = point
+        self.rotate = False
+        self.shaman_kill_by = self.shaman_score_jump_at = None
+        self.opening_portrait = self.opening_body = self.other_shaman_at = None
+        self.pending = None
 
     def final_debit_confirmed(self, scene):
         return (self.lock_end_balance is not None and self.auto_balance < self.lock_end_balance
@@ -119,6 +171,15 @@ class Session:
 
     def recent_shaman_reticle(self, now):
         return self.shaman_locked_at is not None and 0 <= now - self.shaman_locked_at <= RETICLE_SWITCH_WINDOW
+
+    def another_shaman(self, scene, now):
+        if scene.other_shaman is not None:
+            return scene.other_shaman
+        if self.rotate and scene.shaman is True:
+            return True
+        # Briefly bridge occlusion or a switch from video to a native frame.
+        # A remembered portrait can defer exit but cannot authorize a new lock.
+        return self.other_shaman_at is not None and 0 <= now - self.other_shaman_at <= OTHER_SHAMAN_GRACE
 
     def observe_reticle(self, scene, now):
         point = scene.reticle_point
@@ -131,8 +192,14 @@ class Session:
         # A stable, separated reticle after the original Shaman disappeared
         # confirms the turn even if the worker only consumed the second video frame.
         switch_distance = 80 if scene.reticle_stable and scene.shaman is False else 105
-        if (self.shaman_reticle is not None and self.recent_shaman_reticle(now)
-                and math.dist(point, self.shaman_reticle) >= switch_distance):
+        switched = (self.shaman_reticle is not None and self.recent_shaman_reticle(now)
+                    and math.dist(point, self.shaman_reticle) >= switch_distance)
+        # The edge portrait can cover the entire original reticle. Only use
+        # that portrait as a reference immediately after it disappeared.
+        departed = (self.shaman_reticle is None and scene.reticle_away_from_opening
+                    and scene.reticle_stable and scene.shaman is False and not scene.lock_on_shaman
+                    and (self.pending is None or scene.lock_active is True))
+        if switched or departed:
             candidate = self.reticle_candidate
             if scene.reticle_stable or candidate and now > candidate[2] and math.dist(point, candidate[:2]) <= 50:
                 self.rotate = True
@@ -144,13 +211,21 @@ class Session:
                 self.reticle_candidate = (*point, now)
             return
         self.reticle_candidate = None
+        if (self.opening_body is not None and self.auto_started_at is not None and scene.reticle_stable
+                and 0 <= now - self.auto_started_at <= 2.5 and math.dist(point, self.opening_body) <= 65):
+            self.opening_portrait = self.opening_body = None
+            self.shaman_reticle, self.shaman_locked_at = point, now
         if scene.lock_active is True and scene.lock_on_shaman:
             self.shaman_reticle, self.shaman_locked_at = point, now
 
     def observe_shaman(self, scene, now):
         self.shaman_seen |= scene.shaman is True
+        if scene.other_shaman is not None and self.auto_started_at is not None:
+            self.other_shaman_at = now if scene.other_shaman else None
         if scene.reticle_mode:
-            self.observe_reticle(scene, now)
+            # A requested switch has its own two-frame check below.
+            if self.pending is None or self.pending.action != "retarget":
+                self.observe_reticle(scene, now)
             return
         if self.auto_firing and scene.lock_active is True and scene.lock_on_shaman:
             self.shaman_locked_at = now
@@ -239,6 +314,11 @@ class Session:
             unconfirmed_balance = None
         if (not self.lobby_seen and scene.screen in {"arena", "reward"}
                 and self.room == scene.multiplier == 200):
+            # The carousel has no stock counter. Keep the last confirmed count's
+            # destination even if the fast exit check skips OCR.
+            if (scene.screen == "arena" and scene.locks is not None
+                    and (self.auto_started_at is not None or self.auto_balance is not None)):
+                self.target = 1 if scene.locks == 0 else 200
             self.observe_shaman(scene, now)
         pending = self.pending
         if pending:
@@ -251,11 +331,17 @@ class Session:
             elif action == "lock":
                 active = scene.screen == "arena" and scene.multiplier == self.room and scene.lock_active is True
                 lobby = scene.screen == "lobby" and self.auto_balance is None
+                # A pickup can refill inventory before the next stock reading.
+                # Confirmed shots plus the active icon also prove the lock opened.
                 depleted = scene.locks is None or scene.locks < pending.opening_locks
-                if active and depleted or lobby:
+                debited = (pending.opening_coins is not None and self.auto_balance is not None
+                           and self.auto_balance < pending.opening_coins)
+                if active and (depleted or debited) or lobby:
                     if active:
                         self.lock_until = (pending.sent_at if pending.sent_at is not None else now) + POWER_DURATION
                     self.pending = None
+            elif action == "retarget":
+                self.reconcile_retarget(scene, now)
             elif action == "sweep":
                 confirmed = scene.screen == "arena" and scene.multiplier == 1 and scene.locks is not None
                 if confirmed:
@@ -290,14 +376,19 @@ class Session:
             return unconfirmed_balance
         if self.auto_balance is not None:
             # The inactive icon may arrive before the final 200-coin debit.
-            if (self.lock_end_balance is None and scene.screen == "arena" and scene.multiplier == 200
-                    and scene.lock_active is False and self.balance_sample(scene) == self.auto_balance):
-                self.lock_end_balance = self.auto_balance
+            if (scene.screen, scene.multiplier) == ("arena", 200):
+                if scene.lock_active is True:
+                    self.lock_end_balance = None
+                elif (self.lock_end_balance is None and scene.lock_active is False and not scene.lock_on_shaman
+                      and self.balance_sample(scene) == self.auto_balance):
+                    self.lock_end_balance = self.auto_balance
             return unconfirmed_balance
         if scene.screen == "lobby":
             self.room_exit_reason = None
             self.auto_started_at = None
             self.auto_start_spent = 0
+            self.target_started_at = self.last_retarget_at = None
+            self.opening_portrait = self.opening_body = self.other_shaman_at = None
             self.lobby_seen = True
         elif scene.screen == "arena" and scene.multiplier in {1, 200}:
             if self.lobby_seen or self.room is None:
@@ -311,52 +402,93 @@ class Session:
                 self.shaman_locked_at = None
                 self.shaman_reticle = self.reticle_candidate = None
                 self.auto_started_at = None
+                self.target_started_at = self.last_retarget_at = None
+                self.opening_portrait = self.opening_body = self.other_shaman_at = None
                 self.room_exit_reason = None
                 self.lobby_seen = False
                 if self.room == 200:
                     self.observe_shaman(scene, now)
+
+    def firing_block(self, scene, now):
+        """Wallet and cumulative budget protection apply even when another target is present."""
+        if self.auto_balance is None:
+            return None
+        balance = self.balance_sample(scene)
+        outstanding = self.outstanding_timed_spend(scene, now)
+        if ((balance is None and outstanding is None and self.budget is not None)
+                or (balance is not None and balance != self.auto_balance)):
+            return "扣费无法确认，退出 200 倍场"
+        margin = scene.auto_total_margin or scene.auto_stop_margin
+        if margin is None:
+            return "缺少自动开火的退场预留，保护退场"
+        balance_left = self.auto_balance - (self.auto_balance_step - 1)
+        required = margin + (outstanding or 0)
+        if self.budget is not None and self.remaining_budget <= min(balance_left, required):
+            return "总预算剩余达到退场预留"
+        if balance_left <= required:
+            return "游戏余额达到退场预留"
+
+    def after_lock(self, scene, now, balance_rechecked):
+        """The button became available again. Keep the last debit baseline until the next reservation."""
+        if not self.another_shaman(scene, now):
+            return "exit", "已确认锁定效果结束，退出 200 倍场"
+        if scene.lock_active is not False or scene.lock_on_shaman:
+            return None, "等待确认上次锁定已结束"
+        if scene.locks == 0:
+            self.target = 1
+            return "exit", "锁定已耗尽且效果结束，回 1 倍场补充"
+        block = self.lock_block(scene)
+        if block == BALANCE_WAIT:
+            if balance_rechecked:
+                return "exit", "换锁前余额复读未确认，保护退场"
+            return None, block
+        if block:
+            return "exit", block
+        if self.auto_balance is not None and self.balance_sample(scene) != self.auto_balance:
+            return "exit", "换锁前扣费无法确认，保护退场"
+        if scene.locks is None:
+            return None, RecognitionWait("等待读取锁定库存")
+        fresh_target = (scene.other_shaman is True or not scene.reticle_mode and self.rotate
+                        and scene.other_shaman is not False)
+        if not (scene.shaman and scene.shaman_lock_ready and scene.lock_target_readable and fresh_target):
+            return None, "留场复核另一只萨满的头像和锁定按钮"
+        return "lock", "重新锁定另一只萨满，重新计时"
 
     def decision(self, scene, now=None, *, rage_available=False, balance_rechecked=False):
         """Return the next action and the reason shown in the desktop app."""
         now = time() if now is None else now
         if scene.screen == "reward":
             return None, "已识别围猎奖励页，等待手动关闭"
-        no_shaman = scene.shaman is False and not scene.lock_on_shaman and scene.other_shaman is not True
+        another = self.another_shaman(scene, now)
+        no_shaman = scene.shaman is False and not scene.lock_on_shaman and not another
         budget_left = self.remaining_budget
         if self.auto_balance is not None and scene.screen == "lobby":
             return None, self.lobby_debit_wait(scene)
-        if ((scene.screen, scene.multiplier, self.room) == ("arena", 200, 200) and not self.lobby_seen
-                and self.lock_time_elapsed(now)
-                and (self.pending is None or self.pending.action == "lock")):
-            return "exit", f"首次开锁已满 {self.exit_seconds} 秒，退出 200 倍场"
+        if (self.lock_end_balance is not None and not self.pending
+                and (scene.screen, scene.multiplier, self.room) == ("arena", 200, 200)):
+            return self.after_lock(scene, now, balance_rechecked)
         if self.auto_firing:
             if (scene.screen == "arena" and scene.multiplier == self.room == 200
-                    and (self.pending is None or self.pending.action == "lock")):
+                    and (self.pending is None or self.pending.action in {"lock", "retarget"})):
+                if block := self.firing_block(scene, now):
+                    return "exit", block
+                if self.pending and self.pending.action == "retarget":
+                    return None, "等待准星确认切换到萨满"
+                if self.can_retarget(scene, now):
+                    return "retarget", "点击萨满本体切换锁定"
+                if self.lock_time_elapsed(now) and not another:
+                    event = "本次开锁" if self.target_started_at is None else "切换目标后"
+                    return "exit", f"{event}已满 {self.exit_seconds} 秒，退出 200 倍场"
                 if self.rotate and no_shaman:
                     return "exit", self.shaman_exit_reason()
-                if self.auto_balance is None and self.pending is None and scene.lock_active is False:
-                    return "exit", "已确认锁定效果结束，退出 200 倍场"
-                if self.auto_balance is not None:
-                    balance = self.balance_sample(scene)
-                    outstanding = self.outstanding_timed_spend(scene, now)
-                    if ((balance is None and outstanding is None and self.budget is not None)
-                            or (balance is not None and balance != self.auto_balance)):
-                        return "exit", "扣费无法确认，退出 200 倍场"
-                    total_margin = scene.auto_total_margin or scene.auto_stop_margin
-                    if total_margin is None:
-                        return "exit", "缺少自动开火的退场预留，保护退场"
-                    balance_left = self.auto_balance - (self.auto_balance_step - 1)
-                    required = total_margin + (outstanding or 0)
-                    if budget_left is not None and budget_left <= min(balance_left, required):
-                        return "exit", "总预算剩余达到退场预留"
-                    if balance_left <= required:
-                        return "exit", "游戏余额达到退场预留"
+                if self.pending is None and scene.lock_active is False and not scene.lock_on_shaman:
+                    return self.after_lock(scene, now, balance_rechecked)
+                if another and (self.lock_time_elapsed(now) or not scene.lock_on_shaman):
+                    return None, "场上还有萨满，留场复核本体和准星"
                 firing_seen = (self.pending is None or scene.lock_active is True
                                or self.pending.opening_coins is not None
                                and self.auto_balance < self.pending.opening_coins)
                 if firing_seen and not scene.lock_on_shaman:
-                    if self.rotate and (scene.shaman is True or scene.other_shaman is True):
-                        return None, "场上还有萨满，等待当前锁定结束后重新核对目标"
                     # Locking can hide an edge portrait before the first readable reticle.
                     opening_lock = (self.auto_started_at is not None
                                     and 0 <= now - self.auto_started_at <= RETICLE_SWITCH_WINDOW)
@@ -378,6 +510,7 @@ class Session:
                 return None, f"等待上一发扣费确认。预期余额 {expected:,}，当前 {current}。"
             return None, {
                 "lock": "等待游戏确认锁定已使用",
+                "retarget": "等待准星确认切换到萨满",
                 "exit": "等待确认已退回围猎大厅",
                 "enter_1": "等待确认已进入 1 倍场",
                 "enter_200": "等待确认已进入 200 倍场",
@@ -392,7 +525,7 @@ class Session:
                 self.target = 1
             elif scene.locks is not None and scene.locks >= self.stock_goal:
                 self.target = 200
-            if self.target == 200 and budget_left is not None and budget_left <= 0:
+            if budget_left is not None and budget_left <= 0:
                 return None, "本轮总预算已用完"
             if self.target == 200 and scene.room_200_locked:
                 return None, "锁定库存已达目标，等待 200 倍场解锁"
@@ -409,8 +542,6 @@ class Session:
                 self.target = 1
             reason = self.shaman_exit_reason()
             return "exit", reason
-        if self.room == 200 and self.lock_end_balance is not None:
-            return "exit", "已确认锁定效果结束，退出 200 倍场"
         if self.room == 200 and budget_left is not None and budget_left <= 0:
             return None, "本轮总预算已用完"
         if scene.locks is None:
@@ -448,8 +579,6 @@ class Session:
             if scene.lock_active is not False:
                 reason = "等待核对现有锁定状态"
                 return None, RecognitionWait(reason) if scene.lock_active is None else reason
-            if self.auto_started_at is not None:
-                return None, "等待首次开锁后的定时退场"
             if now < self.lock_until:
                 return None, "等待 30 秒锁定效果结束"
             if not scene.lock_target_readable or not scene.shaman_lock_ready:
@@ -486,7 +615,7 @@ class Session:
             return None
         if pending.sent_at is None or now - pending.sent_at < ACTION_TIMEOUT:
             return None
-        if pending.action in FARM_ACTIONS or pending.action == "shot":
+        if pending.action in FARM_ACTIONS or pending.action in {"shot", "retarget"}:
             return None
         if pending.action in CAROUSEL_ACTIONS and scene.multiplier != pending.opening_multiplier:
             return None
@@ -498,6 +627,13 @@ class Session:
         self.pending = Pending(action)
         if action == "lock":
             self.lock_end_balance = None
+            self.target_started_at = self.last_retarget_at = None
+            self.opening_portrait = scene.shaman_portrait
+            self.opening_body = scene.shaman_body
+            self.other_shaman_at = None
+            self.rotate = False
+            self.shaman_kill_by = self.shaman_score_jump_at = None
+            self.lock_until = 0
             self.pending.opening_locks = scene.locks
             self.auto_balance_step = 1 if scene.coins is not None else BALANCE_STEP
             self.auto_balance = self.balance_sample(scene)
@@ -506,9 +642,12 @@ class Session:
             self.pending.opening_coins = self.auto_balance
             self.shaman_locked_at = None
             self.shaman_reticle = self.reticle_candidate = None
-            if self.auto_started_at is None:
-                self.auto_started_at = time() if now is None else now
+            self.auto_started_at = time() if now is None else now
             self.auto_start_spent = self.spent
+        elif action == "retarget":
+            self.reticle_candidate = None
+            self.pending.body = scene.shaman_body
+            self.last_retarget_at = self.pending.sent_at = time() if now is None else now
         elif action in CAROUSEL_ACTIONS:
             self.pending.opening_multiplier = scene.multiplier
 
@@ -528,15 +667,23 @@ class Ledger:
         migrate = any(key in data for key in old_fields)
         for obsolete in old_fields:
             data.pop(obsolete, None)
-        for field, size in (("shaman_reticle", 2), ("reticle_candidate", 3)):
+        for field, size in (("shaman_reticle", 2), ("reticle_candidate", 3),
+                            ("opening_portrait", 2), ("opening_body", 2)):
             point = data.get(field)
             if point is not None:
                 if (not isinstance(point, list) or len(point) != size
+                        or field in {"opening_portrait", "opening_body"} and any(type(n) is not int for n in point)
                         or any(type(n) not in (int, float) or not math.isfinite(n) or n < 0 for n in point)):
                     raise ValueError("准星记录无效")
                 data[field] = tuple(point)
         if data["pending"] is not None:
             data["pending"].pop("opening_rage", None)
+            if data["pending"].get("action") == "retarget":
+                body = data["pending"].get("body")
+                if (not isinstance(body, list) or len(body) != 2 or any(type(n) is not int or n < 0 for n in body)
+                        or body[0] >= 432 or data.get("room") != 200):
+                    raise ValueError("切换萨满坐标无效")
+                data["pending"]["body"] = tuple(body)
             data["pending"] = Pending(**data["pending"])
         session = Session(**data)
         session.exit_seconds = parse_exit_seconds(session.exit_seconds)
@@ -556,7 +703,8 @@ class Ledger:
                 or any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
                        for value in (session.rage_until, session.lock_until, session.last_sweep_at,
                                      session.shaman_score_jump_at, session.shaman_locked_at,
-                                     session.auto_started_at) if value is not None)
+                                     session.auto_started_at, session.other_shaman_at, session.target_started_at,
+                                     session.last_retarget_at) if value is not None)
                 or (session.player_score is not None and
                     (type(session.player_score) is not int or session.player_score < 0))
                 or session.shaman_kill_by not in (None, "self", "other", "reticle")
@@ -564,7 +712,8 @@ class Ledger:
             raise ValueError("预算或房间记录无效")
         pending = session.pending
         if pending and (pending.action not in
-                        {"shot", "lock", "exit", "enter_1", "enter_200", "reward"} | CAROUSEL_ACTIONS | FARM_ACTIONS
+                        {"shot", "lock", "retarget", "exit", "enter_1", "enter_200", "reward"}
+                        | CAROUSEL_ACTIONS | FARM_ACTIONS
                         or pending.sent_at is not None and
                         (type(pending.sent_at) not in (int, float) or not math.isfinite(pending.sent_at)
                          or pending.sent_at < 0)

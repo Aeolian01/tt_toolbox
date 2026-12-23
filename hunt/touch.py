@@ -25,7 +25,7 @@ class HeldTouch:
             process = self.process
             return process is not None and not process.stdin.closed and process.poll() is None
 
-    def aim(self, point, cancelled, *, move_only=False):
+    def aim(self, point, cancelled, *, move_only=False, refresh_aim=None):
         device = self.device
         gate = device.gate
         if cancelled() or (gate and not gate.enabled) or move_only and not self.holding:
@@ -45,6 +45,12 @@ class HeldTouch:
         with self.lock, (gate.lock if gate else nullcontext()):
             if cancelled() or (gate and not gate.enabled):
                 return False
+            # The target can move or disappear during foreground checks or
+            # the initial upload. Never start a touch on an invalidated aim.
+            if refresh_aim is not None:
+                point = refresh_aim()
+                if point is None:
+                    return False
             process = self.process
             if process is not None and process.poll() is not None:
                 self._reap(process)

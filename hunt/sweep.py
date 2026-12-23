@@ -13,7 +13,8 @@ from .vision import Template
 
 
 FRAME_AGE = .35
-TARGET_GRACE = .18
+TARGET_GRACE = .10
+STEER_INTERVAL = .025
 NATIVE_CHECK_AGE = 1.8
 
 
@@ -57,7 +58,7 @@ class SweepMonitor:
     def observe(self, frame):
         shape = frame.image.shape[1::-1]
         if abs(shape[0] * self.size[1] - shape[1] * self.size[0]) > self.size[0]:
-            return self.invalidate()
+            return self.invalidate(frame.received_at)
         if shape != self.frame_size:
             sx, sy = shape[0] / self.size[0], shape[1] / self.size[1]
 
@@ -82,22 +83,25 @@ class SweepMonitor:
         detail = _video_detail(frame.image)
         blocked = any(template.match(detail) for template in self.video_blockers)
         if blocked or not all(template.match(detail) for template in self.video_anchors):
-            return self.invalidate()
+            return self.invalidate(frame.received_at)
 
         aim = self.floor.aim(frame.image, self.track, frame.received_at)
         if aim is not None:
             sx, sy = self.size[0] / shape[0], self.size[1] / shape[1]
             aim = round(aim[0][0] * sx), round(aim[0][1] * sy)
             self.last_target = frame.received_at, aim
-        elif self.last_target and frame.received_at - self.last_target[0] < TARGET_GRACE:
+        elif (self.touch.holding and self.last_target
+              and 0 <= frame.received_at - self.last_target[0] < TARGET_GRACE):
             aim = self.last_target[1]
         elif self.touch.holding:
             self.touch.release()
         self.latest = frame.received_at, aim
         return aim
 
-    def invalidate(self):
-        self.latest = self.last_target = None
+    def invalidate(self, received_at):
+        # A fresh negative must veto an older native aim, even after we release.
+        self.latest = received_at, None
+        self.last_target = None
         self.track = SweepTrack()
         if self.touch.holding:
             self.touch.release()
@@ -116,9 +120,17 @@ class SweepMonitor:
                         if self.touch.aim(aim, lambda: not self.enabled(perf_counter())
                                           or perf_counter() - frame.received_at > FRAME_AGE, move_only=True):
                             last_move, moved_at = aim, now
-                self.stop.wait(.075)
+                elif self.last_target is not None and (now >= self.deadline or now - self.last_target[0] > FRAME_AGE):
+                    # A stalled stream never gives observe() an empty frame.
+                    # Release once, then let a fresh native check take over.
+                    self.invalidate(now)
+                    last_move = None
+                self.stop.wait(STEER_INTERVAL)
         except (OSError, ValueError, subprocess.SubprocessError, cv2.error) as exc:
             self.error = str(exc)
+        finally:
+            if self.error or self.video.error:
+                self.invalidate(perf_counter())
 
     def close(self):
         self.stop.set()

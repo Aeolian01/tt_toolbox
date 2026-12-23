@@ -6,7 +6,7 @@ from pathlib import Path
 import queue
 import subprocess
 import threading
-from time import perf_counter
+from time import perf_counter, time
 
 import cv2
 
@@ -23,7 +23,7 @@ from .runtime import Controller
 from .session import CAROUSEL_ACTIONS, Ledger, TOTAL_BUDGET_BLOCK, Scene, Session
 from .sweep import NATIVE_CHECK_AGE, SweepMonitor
 from .touch import HeldTouch
-from .vision import Profile, Reading, SHAMAN_EDGES, login_interrupted
+from .vision import Profile, Reading, SHAMAN_EDGES, distant_reticle, login_interrupted
 
 
 FARM_BALANCE_INTERVAL = 3
@@ -109,12 +109,9 @@ class PortraitWatch:
         self.latest = None
         self.prepared = None
         self.exit_prepared = None
-        self.sighting = None
-        self.exit_sighting = None
-        self.absent_at = None
-        self.opening_portrait = None
-        self.only_opening_at = None
-        self.opening_reticle = None
+        self.tracking_lock = threading.Lock()
+        self.track_after = 0.
+        self.begin_tracking(None, 0)
         self.error = None
         self.used_frame = 0
         self.used_exit_frame = 0
@@ -140,10 +137,18 @@ class PortraitWatch:
                 image = self.device.screenshot(fast=True) if foreground else None
                 captured_at = perf_counter()
                 firing = self.firing
+                # If the stream stalls or cannot verify this HUD, keep looking
+                # for the edge portrait on the native screenshots themselves.
+                scanned = self.last_portrait_scan
+                video_seeking = not firing and scanned is not None and 0 <= captured_at - scanned < .8
                 reading = (self.profile.read(image, ocr, exit_only=firing, seek_portrait=not firing,
-                                             prepare_lock=not firing, prepare_exit=firing,
+                                             prepare_lock=video_seeking, prepare_exit=firing,
                                              read_lobby_coins=firing)
                            if foreground else Reading(Scene(), {}))
+                if (video_seeking and reading.screen_name == self.screen and reading.scene.lock_active is False
+                        and reading.scene.shaman is None):
+                    # No portrait on a checked stream is normal while waiting.
+                    reading = replace(reading, scene=replace(reading.scene, shaman=False))
                 reading = replace(reading, balance_captured_at=captured_at, image=image)
                 stable = reading.stable_with(previous)
                 previous = reading
@@ -203,7 +208,9 @@ class PortraitWatch:
             if self.active and frame and frame.number != last_frame:
                 last_frame = frame.number
                 if self.firing:
-                    self.observe_exit(frame)
+                    with self.tracking_lock:
+                        if (after := self.track_after) is not None and frame.received_at >= after:
+                            self.observe_exit(frame)
                     continue
                 self.absent_at = self.exit_sighting = None
                 prepared = self.prepared
@@ -215,7 +222,10 @@ class PortraitWatch:
                     image = cv2.resize(frame.image, self.size, interpolation=cv2.INTER_LINEAR)
                     point = next((p for template, regions in self.searches for region in regions
                                   if (p := template.position(image, region=region)) is not None), None)
+                    self.last_portrait_scan = frame.received_at
                     if point is not None and not any(template.match(image) for template in self.blockers):
+                        body = self.profile.opening_body(frame.image, self.screen, point)
+                        reading = replace(reading, scene=replace(reading.scene, shaman_body=body))
                         self.sighting = frame.received_at, frame.number, replace(reading, image=frame.image), point
                         self.ready.set()
             self.stop.wait(.025)
@@ -231,9 +241,20 @@ class PortraitWatch:
         if any(template.match(image) for template in self.blockers):
             return
         present, locked, point, portrait = self.profile.video_shaman(image, self.screen)
+        visible_marker = present
         scene = reading.scene
         other = None
         observed_at = frame.received_at
+        prior = self.exit_sighting
+        prior_point = prior[2].scene.reticle_point if prior else None
+        # With two Shamans the game can acquire the existing body, not the
+        # portrait that triggered the button. Establish identity before using
+        # a disappearing portrait as evidence of a reticle turn.
+        if (self.opening_body and point and prior_point and 0 < observed_at - prior[0] < .85
+                and 0 <= observed_at - self.opening_body[0] <= 2.5 and dist(point, prior_point) <= 50
+                and max(dist(p, self.opening_body[1]) for p in (point, prior_point)) <= 65):
+            locked = True
+            self.opening_portrait = self.opening_body = None
         if locked:
             related = point
             self.opening_reticle = observed_at, point
@@ -242,45 +263,121 @@ class PortraitWatch:
         if related is not None:
             present = locked = True
             point = related
+        opening = self.opening_portrait
+        origin = opening[2] if opening else None
+        # A body acquired in the arena has no edge portrait. If the reticle
+        # blinks, compare an incoming Shaman with the last known target, not
+        # with that new Shaman's own portrait. This cannot authorize a tap.
+        if origin is None and self.opening_reticle and 0 <= observed_at - self.opening_reticle[0] < 1.1:
+            origin = tuple(round(coord * self.size[0] / 432) for coord in self.opening_reticle[1])
+        if origin is None and related is None:
+            origin = distant_reticle(point, portrait, self.size[0])
         if present:
             shaman = True
             self.absent_at = None
-            if self.opening_portrait is not None:
-                started, last_seen, opening = self.opening_portrait
-                if related is not None or 0 <= observed_at - last_seen < 1.35:
-                    current = opening if related is None else tuple(round(coord * self.size[0] / 432) for coord in related)
-                    original, other = self.profile.video_other_shaman(image, self.screen, current,
-                                                                    tracked=related is not None)
-                    if original:
-                        self.opening_portrait = started, observed_at, opening
-                    if other is False:
-                        confirmed = (self.only_opening_at is not None
-                                     and 0 < observed_at - self.only_opening_at < .85)
-                        self.only_opening_at = observed_at
-                        if not confirmed:
-                            other = None
-                    else:
-                        self.only_opening_at = None
+            reference = origin or portrait
+            if related is not None:
+                reference = tuple(round(coord * self.size[0] / 432) for coord in related)
+            if reference is not None:
+                if visible_marker:
+                    original, other = self.profile.video_other_shaman(
+                        image, self.screen, reference, tracked=related is not None,
+                        opening_portrait=opening[2] if opening else None, video_portrait=portrait)
                 else:
-                    self.opening_portrait = self.only_opening_at = None
+                    # Tracking recovered the reticle after video_shaman() had
+                    # already ruled out every portrait and regular body marker.
+                    original, other = True, False
+                if original and opening and related is None:
+                    self.opening_portrait = opening[0], observed_at, opening[2]
+                if other and (origin or related):
+                    radius = round(self.size[0] * .12)
+                    x, y = origin or reference
+                    alternate = portrait
+                    if not alternate or max(abs(alternate[0] - x), abs(alternate[1] - y)) <= radius:
+                        alternate = self.profile.shaman_portrait(image, self.screen, exclude=(x, y, radius))
+                    if alternate:
+                        self.alternate_portrait = observed_at, alternate
+                        self.entry_hit_at = None
+                if other is False:
+                    confirmed = (self.only_opening_at is not None
+                                 and 0 < observed_at - self.only_opening_at < .85)
+                    self.only_opening_at = observed_at
+                    if not confirmed:
+                        other = None
+                else:
+                    self.only_opening_at = None
         else:
             clear = self.absent_at is not None and 0 < observed_at - self.absent_at < .85
             shaman = False if clear else None
             self.absent_at = observed_at
-            if (clear and self.opening_portrait is not None and observed_at - self.opening_portrait[1] >= 1.1
-                    and (self.opening_reticle is None or observed_at - self.opening_reticle[0] >= 1.1)):
-                self.opening_portrait = self.only_opening_at = None
-        prior = self.exit_sighting
-        prior_point = prior[2].scene.reticle_point if prior else None
+            self.only_opening_at = None
+        if self.alternate_portrait and (alternate := self.follow_alternate_reticle(image, point, observed_at)):
+            point = alternate
+            shaman = locked = other = True
+            self.absent_at = self.only_opening_at = None
+        elif other is None and self.alternate_portrait and self.entering_under_fire(frame):
+            # A clipped, flashing body at the last verified entry can delay
+            # leaving. Only the separate mask detector supplies a tap point.
+            other = True
         reticle_stable = (point is not None and prior_point is not None
                           and 0 < observed_at - prior[0] < .85 and dist(point, prior_point) <= 50)
+        away = False
+        if reticle_stable and shaman is False and self.opening_portrait:
+            started, seen, opening = self.opening_portrait
+            if started < seen and 0 < observed_at - seen < 1.1:
+                expected = tuple(round(coord * 432 / self.size[0]) for coord in opening)
+                away = min(dist(point, expected), dist(prior_point, expected)) >= 120
         scene = replace(scene, shaman=shaman, lock_on_shaman=locked, reticle_point=point,
-                        reticle_stable=reticle_stable,
+                        reticle_stable=reticle_stable, reticle_away_from_opening=away, shaman_portrait=portrait,
                         lock_active=True if locked or scene.lock_active is True else None, other_shaman=other)
-        self.exit_sighting = (frame.received_at, frame.number,
-                              replace(reading, scene=scene, exit_from_video=True, exit_image=frame.image,
-                                      image=frame.image))
+        result = replace(reading, scene=scene, exit_from_video=True, exit_image=frame.image, image=frame.image)
+        if reading.scene.lock_active is True and scene.reticle_mode:
+            # An inferred reticle alone cannot authorize a tap on the field.
+            result = self.profile.with_shaman_body(result, frame.image, opening_portrait=origin)
+        self.exit_sighting = frame.received_at, frame.number, result
         self.ready.set()
+
+    def entering_under_fire(self, frame):
+        seen, portrait = self.alternate_portrait
+        if not 0 < frame.received_at - seen < 3.2:
+            return False
+        x, y = (round(v * 432 / self.size[0]) for v in portrait)
+        image = frame.image
+        if x > 432 / 2:
+            image = image[:, ::-1]
+        top = y - 92 if y < image.shape[0] / 2 else y - 24
+        patch = image[max(0, top):top+100, :80]
+        if patch.shape[:2] != (100, 80):
+            return False
+        red = cv2.inRange(patch, (0, 0, 98), (64, 62, 255))
+        if cv2.countNonZero(red) < 1200 or cv2.countNonZero(red[:, :30]) < 510:
+            return False
+        previous, self.entry_hit_at = self.entry_hit_at, frame.received_at
+        return previous is not None and 0 < frame.received_at - previous < .45
+
+    def follow_alternate_reticle(self, image, point, observed_at):
+        """A new edge icon can cover a second Shaman before it enters the field."""
+        seen, portrait = self.alternate_portrait
+        previous = self.alternate_reticle
+        recent = previous is not None and 0 < observed_at - previous[0] < 1.1
+        if recent:
+            expected = previous[1]
+        elif 0 <= observed_at - seen <= 7:
+            # A hidden upper portrait can precede the visible reticle by 6 s.
+            # Search the same entry lane. The old icon alone cannot keep us here.
+            x, y = (round(coord * 432 / self.size[0]) for coord in portrait)
+            expected = (x, y - 60 if portrait[1] < self.size[1] / 2 else y + 20)
+        else:
+            return None
+        if point is None:
+            point = self.profile.reticles[self.screen].near_position(image, expected)
+        if point is None:
+            return None
+        if dist(point, expected) > (50 if recent else 67):
+            self.alternate_reticle = None
+            return None
+        self.alternate_reticle = observed_at, point
+        return point if recent else None
 
     def follow_opening_reticle(self, image, point, observed_at, *, portrait=None):
         previous = self.opening_reticle
@@ -297,10 +394,11 @@ class PortraitWatch:
             expected = tuple(round(coord * 432 / self.size[0]) for coord in position)
         if point is None or dist(point, expected) > 67:
             detector = self.profile.reticles[self.screen]
-            point = detector.near_position(image, expected)
+            same_portrait = (opening is not None and portrait is not None
+                             and dist(opening[2], portrait) <= self.size[0] * .09)
+            point = detector.near_position(image, expected, beside_portrait=recent and same_portrait)
             if point is None and opening is not None:
                 last_seen, position = opening[1:]
-                same_portrait = portrait is not None and dist(position, portrait) <= self.size[0] * .09
                 just_hidden = portrait is None and (recent or observed_at - last_seen < 1.1)
                 if same_portrait or just_hidden:
                     nearby = tuple(round(coord * detector.scale) for coord in (portrait if same_portrait else position))
@@ -319,10 +417,56 @@ class PortraitWatch:
             received, number, reading = sighting
             captured_at, current, _ = self.exit_prepared
             if (number > self.used_exit_frame and 0 <= now - received < .48
-                    and 0 <= now - captured_at < 1.8 and reading.controls == current.controls):
+                    and 0 <= now - captured_at < 1.8 and "exit" in reading.controls
+                    and ("retarget" not in reading.controls or current.scene.lock_active is True)
+                    and reading.controls["exit"] == current.controls.get("exit")):
                 self.used_exit_frame = number
                 return sighting
         return None
+
+    def confirm_exit(self):
+        """Require a later video frame with a verified HUD, or fall back to native input checks."""
+        started = perf_counter()
+        for _ in range(4):
+            if not self.active or not self.firing or self.error or self.video.error or self.stop.is_set():
+                return None
+            self.ready.wait(.07)
+            self.ready.clear()
+            if not self.exit_prepared or self.exit_prepared[1].scene.lock_active is False:
+                return None
+            sighting = self.consume_exit(perf_counter())
+            if sighting and sighting[0] >= started and sighting[2].scene.shaman is not None:
+                return sighting[2]
+        return None
+
+    def track_session(self, session, since):
+        # Stop accepting frames before waiting for the detector. Otherwise a
+        # busy stream can start another scan before we get the lock.
+        self.track_after = None
+        with self.tracking_lock:
+            # A queued frame captured before the tap cannot seed the new reticle.
+            self.track_after = since
+            if session.pending and session.pending.action == "retarget":
+                self.begin_tracking(None, 0)
+                self.opening_reticle = since, session.pending.body
+            else:
+                now = time()
+                self.begin_tracking(session.opening_portrait, now - session.auto_started_at,
+                                    body=session.opening_body)
+                if session.shaman_reticle and session.recent_shaman_reticle(now):
+                    self.opening_reticle = since, session.shaman_reticle
+
+    def begin_tracking(self, portrait, age, *, body=None):
+        # A lock may have been opened on a native screenshot or before a restart.
+        # Never carry reticles or stale video evidence into a new lock cycle.
+        started = perf_counter() - max(0., age)
+        self.opening_portrait = (started, started, portrait) if portrait is not None else None
+        self.opening_body = (started, body) if body is not None else None
+        self.opening_reticle = self.only_opening_at = self.absent_at = None
+        self.alternate_portrait = self.alternate_reticle = None
+        self.entry_hit_at = None
+        self.exit_sighting = self.sighting = None
+        self.last_portrait_scan = None
 
     def consume(self, now):
         sighting = self.sighting
@@ -371,7 +515,6 @@ class Worker:
         self.portrait_preview = None
         self.portrait_fallback_until = 0
         self.video_tracking_since = None
-        self.portrait_prechecked = False
         self.controller = None
         self.image = None
         self.size_mismatch = False
@@ -420,6 +563,14 @@ class Worker:
         if not self.profile.verified and (scene.multiplier == 200 and scene.screen == "arena"
                                           or action in {"enter_200", "select_higher"}):
             return "200 倍场尚未核验萨满和锁定目标"
+        if action == "sweep" and self.sweep_monitor:
+            latest = self.sweep_monitor.current(perf_counter())
+            if latest is not None:
+                if latest[1] is None:
+                    return "等待识别场内臭臭目标"
+                if self.touch.holding:
+                    # Video already moves this touch. No new ADB input or ledger reservation.
+                    return "1 倍场持续瞄准并按住射击"
         return None
 
     def send(self, device, points):
@@ -427,13 +578,24 @@ class Worker:
         action = self.controller.session.pending.action
         if action == "sweep":
             watch = self.sweep_monitor
-            if watch and (latest := watch.current(perf_counter())) is not None:
-                return latest[1] is not None and self.touch.aim(latest[1], cancelled)
             (x0, y0), (x1, y1) = points
-            return self.touch.aim(((x0 + x1) // 2, (y0 + y1) // 2), cancelled)
+            point = ((x0 + x1) // 2, (y0 + y1) // 2)
+            if not watch:
+                return self.touch.aim(point, cancelled)
+            prior = watch.current(perf_counter())
+
+            def refresh_aim():
+                latest = watch.current(perf_counter())
+                if latest is not None:
+                    return latest[1]
+                return point if prior is None else None
+
+            return self.touch.aim(point, cancelled, refresh_aim=refresh_aim)
         if action == "rage" and self.touch.holding:
             return self.touch.tap_secondary(points, cancelled)
         self.touch.release(wait=True)
+        if action in {"lock", "retarget"}:
+            self.video_tracking_since = None
         return device.tap(points, cancelled, device.foreground)
 
     def load(self):
@@ -474,7 +636,6 @@ class Worker:
 
     def next_reading(self, device):
         """Use the video for time-sensitive inputs while the native precheck runs."""
-        self.portrait_prechecked = False
         session = self.controller.session if self.controller else None
         previous = self.controller.previous if self.controller else None
         seeking = (self.allowed() and previous is not None and previous.scene.reticle_mode
@@ -484,7 +645,7 @@ class Worker:
                    and not session.rotate and session.auto_started_at is None)
         tracking = (self.allowed() and session is not None and session.room == 200 and not session.lobby_seen
                     and session.auto_firing and session.auto_started_at is not None
-                    and (session.pending is None or session.pending.action == "lock")
+                    and (session.pending is None or session.pending.action in {"lock", "retarget"})
                     and (self.portrait_watch is not None or previous is not None and previous.scene.reticle_mode))
         if not (seeking or tracking) or perf_counter() < self.portrait_fallback_until:
             self.video_tracking_since = None
@@ -502,9 +663,10 @@ class Worker:
             self.portrait_watch = PortraitWatch(device, self.profile, name, edges)
         watch = self.portrait_watch
         watch.active = True
-        watch.firing = tracking
         if tracking and self.video_tracking_since is None:
             self.video_tracking_since = perf_counter()
+            watch.track_session(session, self.video_tracking_since)
+        watch.firing = tracking
         watch.ready.wait(.15)
         watch.ready.clear()
         if watch.error or watch.video.error:
@@ -520,8 +682,9 @@ class Worker:
             return sighting[2], True
         if not tracking and (sighting := watch.consume(now)) is not None:
             _, _, reading = sighting
-            self.portrait_prechecked = True
-            return replace(reading, scene=replace(reading.scene, shaman=True, shaman_lock_ready=True)), True
+            scene = replace(reading.scene, shaman=True, shaman_lock_ready=True,
+                            shaman_portrait=watch.opening_portrait[2])
+            return replace(reading, scene=scene, lock_from_video=True), True
         latest = watch.latest
         if latest is not None and latest is not self.portrait_preview:
             self.portrait_preview = latest
@@ -540,7 +703,6 @@ class Worker:
         return None, True
 
     def reading(self, device, *, exit_only=False, recheck_balance=False):
-        self.portrait_prechecked = False
         foreground = device.foreground()
         if not foreground:
             if self.sweep_monitor:
@@ -553,7 +715,9 @@ class Worker:
         hunt_200 = (foreground and self.allowed() and previous is not None
                     and (previous.scene.screen, previous.scene.multiplier) == ("arena", 200)
                     and previous.scene.reticle_mode)
-        image = device.screenshot(fast=True) if hunt_200 else device.screenshot()
+        farming = (foreground and self.allowed() and previous is not None
+                   and (previous.scene.screen, previous.scene.multiplier) == ("arena", 1))
+        image = device.screenshot(fast=True) if hunt_200 or farming else device.screenshot()
         captured_at = perf_counter()
         self.image = image
         self.size_mismatch = self.profile is not None and image.shape[:2][::-1] != self.profile.size
@@ -575,11 +739,16 @@ class Worker:
         session = self.controller.session if self.controller else None
         cached = self.farm_balance
         read_farm_coins = cached is None or captured_at >= cached[1]
+        opening = session.opening_portrait if session else None
+        if (hunt_200 and session and opening is None and session.shaman_reticle is not None
+                and session.recent_shaman_reticle(time())):
+            opening = tuple(round(v * self.profile.size[0] / 432) for v in session.shaman_reticle)
         reading = self.profile.read(image, self.ocr, exit_only=exit_only, recheck_exit=recheck_exit,
                                     sweep_track=self.sweep_track, sweep_at=captured_at,
                                     read_farm_coins=read_farm_coins,
                                     read_lobby_coins=session is not None and session.auto_balance is not None,
-                                    recheck_balance=recheck_balance)
+                                    recheck_balance=recheck_balance,
+                                    opening_portrait=opening)
         scene = reading.scene
         if (scene.screen, scene.multiplier) == ("arena", 1):
             coins, abbreviated = scene.coins, scene.coins_abbreviated
@@ -629,6 +798,25 @@ class Worker:
         if self.touch.holding and (not steering or "sweep" not in reading.controls):
             self.touch.release()
         return reading, foreground
+
+    def refresh_exit(self, device):
+        previous = self.controller.previous
+        session = self.controller.session
+        if previous and session:
+            scene = previous.scene
+            balance = session.balance_sample(scene)
+            # After the effect ends, the last debit and remaining stock decide
+            # whether to leave or relock. The fast exit check skips both fields.
+            if (session.lock_end_balance is not None or scene.lock_active is False
+                    or session.auto_balance is not None and balance is not None and balance != session.auto_balance):
+                return self.reading(device)[0]
+        watch = self.portrait_watch
+        if previous and previous.exit_from_video and watch and self.allowed():
+            if verified := watch.confirm_exit():
+                return verified
+        if previous and previous.scene.shaman_body is not None:
+            return self.reading(device)[0]
+        return self.reading(device, exit_only=True)[0]
 
     def can_sweep(self, scene):
         session = self.controller.session if self.controller else None
@@ -823,9 +1011,8 @@ class Worker:
                             self.allowed,
                             self.action_block,
                             holding_aim=self.touch.holding,
-                            refresh_exit=lambda: self.reading(device, exit_only=True)[0],
+                            refresh_exit=lambda: self.refresh_exit(device),
                             refresh_balance=lambda: self.reading(device, recheck_balance=True)[0],
-                            portrait_prechecked=self.portrait_prechecked,
                         )
                     issue = None
                     confirming = False
@@ -847,6 +1034,8 @@ class Worker:
                     if self.allowed() and reading.scene.screen == "arena":
                         if reading.scene.reticle_mode:
                             delay = .05
+                        elif reading.scene.multiplier == 1 and self.sweep_monitor:
+                            delay = .08
                         elif reading.scene.multiplier == 1 or self.controller.session.auto_firing:
                             delay = .18
                     if not self.portrait_watch or not self.portrait_watch.active:

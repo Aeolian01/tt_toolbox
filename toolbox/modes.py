@@ -269,7 +269,7 @@ class ModeRuntime:
         counts = f"已确认累计 {status.spent:,}" if status.spend_incomplete else f"累计 {status.spent:,}"
         if status.resumable:
             counts += " / 无上限" if status.budget is None else f" / {status.budget:,}"
-            counts += f" · 首次开锁后最多 {status.exit_seconds} 秒退场"
+            counts += f" · 每个目标计时 {status.exit_seconds} 秒"
         if status.reserved:
             counts += f" · 待确认 {status.reserved:,}"
         multiplier = f"{scene.multiplier} 倍" if scene.multiplier else "倍率待识别"

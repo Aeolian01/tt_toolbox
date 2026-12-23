@@ -38,7 +38,7 @@ FIELDS = {
     "ruins": (("budget", "火把预算"), ("retreat_below", "无 S 宝物撤退胜率（%）"),
               ("s_retreat_below", "有 S 宝物撤退胜率（%）")),
     "hunt": (("budget", "200 倍总预算（金猎币）"), ("stock", "目标锁定库存"),
-             ("exit_seconds", "首次开锁后退场时间（秒）")),
+             ("exit_seconds", "每个目标计时（秒）")),
 }
 
 

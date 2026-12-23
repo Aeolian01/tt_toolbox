@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """One verified input at a time, with the reservation saved before ADB."""
 from dataclasses import replace
+from math import dist
 from time import time
 
 from toolbox.recognition import RecognitionWait
@@ -55,24 +56,29 @@ class Controller:
                     return
                 if sampled_at > previous_at:
                     previous_balance = previous_value
+        before_target = session.target_started_at
         unconfirmed = session.reconcile(scene, now, previous_balance=previous_balance)
+        if self.diagnostics and session.target_started_at is not None and session.target_started_at != before_target:
+            self.diagnostics.record("准星已确认切换萨满，重新计时", session, scene, 准星=scene.reticle_point)
         self.balance_review = (unconfirmed, sampled_at) if unconfirmed is not None else None
 
     def step(self, refresh, tap, allowed, action_block=None, *, holding_aim=False, refresh_exit=None,
-             portrait_prechecked=False, refresh_balance=None):
+             refresh_balance=None):
         stable = self.stable
         session = self.session
         if not allowed():
             return "已暂停，等待开始或继续"
         now = time()
         self.reconcile(stable, now)
-        if (self.balance_review is not None and stable.scene.screen == "arena"
-                and not session.lock_time_elapsed(now)):
+        sample = session.balance_sample(stable.scene)
+        conflicting = (stable.exit_from_video and session.auto_balance is not None and sample is not None
+                       and sample != session.auto_balance)
+        if (self.balance_review is not None or conflicting) and stable.scene.screen == "arena":
             # Recheck the HUD before an isolated bad balance can trigger an exit.
-            stable = self.update(refresh())
+            stable = self.update((refresh_balance or refresh)())
             now = time()
             self.reconcile(stable, now)
-            portrait_prechecked = False
+        portrait_prechecked = stable.lock_from_video
         action, reason = session.decision(stable.scene, now,
                                           rage_available={"rage", "sweep"} <= stable.controls.keys())
         self.ledger.save(session)
@@ -82,7 +88,7 @@ class Controller:
                and stable.scene.coins != self.checked_low_balance)
         if reason == BALANCE_WAIT or low:
             latest = (refresh_balance or refresh)()
-            if (latest.exit_from_video or stable.balance_captured_at is not None
+            if (latest.exit_from_video or latest.lock_from_video or stable.balance_captured_at is not None
                     and (latest.balance_captured_at is None or latest.balance_captured_at <= stable.balance_captured_at)):
                 return RecognitionWait(BALANCE_WAIT, frame=latest.image)
             stable = self.update(latest)
@@ -125,17 +131,36 @@ class Controller:
             return RecognitionWait(f"{reason}，等待复核当前按钮")
         auto_exit = (action == "exit" and (session.auto_firing or session.lock_end_balance is not None)
                      and stable.scene.screen == "arena" and stable.scene.multiplier == 200)
+        switching = action == "retarget"
+        # Budget protection may use the verified video button immediately. A
+        # target-based exit must check for a new Shaman even on the video path.
+        urgent_exit = (auto_exit and stable.exit_from_video and session.firing_block(stable.scene, now) is not None)
         if (exit_prechecked or action == "sweep" and holding_aim
-                or auto_exit and stable.exit_from_video
+                or urgent_exit
                 or action == "lock" and portrait_prechecked and stable.scene.shaman_lock_ready):
             latest = confirmed = stable
         else:
-            latest = refresh_exit() if auto_exit and refresh_exit is not None else refresh()
+            latest = refresh_exit() if (auto_exit or switching) and refresh_exit is not None else refresh()
             confirmed = self.update(latest)
             if action == "enter_200" and latest.scene.room_200_locked:
                 return "画面已变化，正在重新识别"
         same_scene = ((confirmed.scene.screen, confirmed.scene.multiplier) == ("arena", 200)
-                      if auto_exit else confirmed.scene == stable.scene)
+                      if auto_exit or switching else confirmed.scene == stable.scene)
+        if switching and same_scene:
+            # The second frame can contain both a moving body and another debit.
+            now = time()
+            self.reconcile(confirmed, now)
+            self.ledger.save(session)
+            next_action, reason = session.decision(confirmed.scene, now)
+            if next_action == "exit" and session.firing_block(confirmed.scene, now):
+                action, point = "exit", stable.controls.get("exit")
+            elif (latest is stable or next_action != "retarget"
+                  or dist(stable.scene.shaman_body, confirmed.scene.shaman_body) > 40):
+                return "切换前目标已变化，正在重新核对萨满"
+            else:
+                point = confirmed.controls.get(action)
+            if point is None:
+                return "切换前未确认目标或退场按钮，正在重新识别"
         if aimed:
             scene = latest.scene
             same_scene = ((confirmed.scene.screen, confirmed.scene.multiplier) == ("arena", 1)
@@ -151,7 +176,7 @@ class Controller:
             if latest.scene.screen == stable.scene.screen and action not in latest.controls:
                 return RecognitionWait(reason + "，未找到当前按钮", frame=latest.image)
             return reason
-        if auto_exit and not stable.exit_from_video:
+        if auto_exit and not (urgent_exit or exit_prechecked):
             confirmed_at = time()
             self.reconcile(confirmed, confirmed_at)
             self.ledger.save(session)
@@ -164,25 +189,20 @@ class Controller:
                 reason = confirmed_reason
         if not allowed():
             return "已暂停，等待开始或继续"
-        previous_lock = (session.auto_balance, session.auto_balance_step, session.lock_end_balance,
-                         session.shaman_locked_at, session.auto_started_at, session.auto_start_spent,
-                         session.shaman_reticle, session.reticle_candidate, session.spend_incomplete)
-        previous_exit_reason = session.room_exit_reason
+        before = replace(session)
         room_exit = action == "exit" and (confirmed.scene.screen, confirmed.scene.multiplier) == ("arena", 200)
 
         def undo_reservation():
-            session.pending = original
-            session.room_exit_reason = previous_exit_reason
-            (session.auto_balance, session.auto_balance_step, session.lock_end_balance,
-             session.shaman_locked_at, session.auto_started_at, session.auto_start_spent,
-             session.shaman_reticle, session.reticle_candidate, session.spend_incomplete) = previous_lock
+            # reserve() replaces Pending and resets the per-lock tracking state.
+            # Preserve the same session object and all debits confirmed above.
+            vars(session).update(vars(before))
 
         session.reserve(action, confirmed.scene, time())
         if room_exit and session.room_exit_reason is None:
             session.room_exit_reason = reason
         if action == "rage":
             session.pending.sent_at = time()
-        elif action != "lock":
+        elif action not in {"lock", "retarget"}:
             session.pending.sent_at = now
         try:
             self.ledger.save(session)
@@ -202,6 +222,9 @@ class Controller:
                     self.diagnostics.record_exit(session, confirmed)
                 elif action == "lock":
                     self.diagnostics.record("开锁指令已发送", session, confirmed.scene, 原因=reason)
+                elif action == "retarget":
+                    self.diagnostics.record("已点击萨满本体，等待准星确认", session, confirmed.scene,
+                                            本体=confirmed.scene.shaman_body, 原准星=confirmed.scene.reticle_point)
                 elif action == "rage":
                     self.diagnostics.record("狂暴尝试点击已发送", session, confirmed.scene)
             if action == "rage":

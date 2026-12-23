@@ -10,8 +10,10 @@ import numpy as np
 from hunt.coins import _digit_templates, calibrated_balance, read_balance, read_lobby_balance
 from hunt.density import SweepFloor, SweepTrack
 from hunt.score import ScoreBadge, parse_player_score
+from hunt.session import Scene
 from hunt.sweep import SweepMonitor
-from hunt.vision import GrayEdgeKill, Profile, Reticle, ScaledTemplate, Template, read_number
+from hunt.vision import (GrayEdgeKill, Profile, Reading, Reticle, ScaledTemplate, ShamanBody, Template,
+                         lock_countdown_visible, read_number)
 from toolbox.video import VideoFrame
 
 
@@ -69,6 +71,81 @@ class SweepDensity(unittest.TestCase):
         another, _ = floor.aim(frame(152), track, 100.3)
         self.assertEqual(another[0], 157)
 
+    def test_sweep_keeps_touching_groups_and_drops_score_outlines_and_stale_aims(self):
+        reference = np.full((800, 360, 4), 185, np.uint8)
+        reference[:, :, 3] = 0
+        reference[250:536, 26:334, 3] = 255
+        floor = SweepFloor(reference)
+        self.assertAlmostEqual(floor.origin[1], 676 / 1.2, places=3)
+        track = SweepTrack()
+        scores = reference[:, :, :3].copy()
+        for x in (222, 244, 266):
+            cv2.rectangle(scores, (x, 350), (x+17, 374), (5, 4, 10), -1)
+            cv2.rectangle(scores, (x+2, 352), (x+15, 372), (12, 183, 252), -1)
+        field = scores.copy()
+        field[374:457, 65:160] = (20, 81, 65)
+        field[374:417, 95:130] = 185
+        (x, y), _ = floor.aim(field, track, 1.)
+        self.assertLess(field[y, x].max(), 145)
+        self.assertLess(x, 160)
+        self.assertIsNone(floor.aim(scores, track, 1.08))
+        self.assertIsNone(track.aim)
+        self.assertIsNone(track.centers)
+
+    def test_sweep_leads_a_consistent_far_target_more_than_a_near_one(self):
+        reference = np.full((800, 360, 4), 185, np.uint8)
+        reference[:, :, 3] = 0
+        reference[250:536, 26:334, 3] = 255
+        floor = SweepFloor(reference)
+        track = SweepTrack()
+        for i in range(3):
+            points = np.float32([[95+4*i, 496], [240+4*i, 290]])
+            predicted = floor.predict(points, track, i / 10)
+        near, far = (predicted - points)[:, 0]
+        self.assertGreater(near, 0)
+        self.assertGreater(far, near)
+        np.testing.assert_array_equal(floor.predict(points, track, 1.), points)
+
+    def test_sweep_follows_texture_when_the_densest_point_jumps_in_a_crowd(self):
+        reference = np.full((800, 360, 4), 185, np.uint8)
+        reference[:, :, 3] = 0
+        reference[250:536, 26:334, 3] = 255
+        floor = SweepFloor(reference)
+        track = SweepTrack()
+        gray = np.random.default_rng(44).integers(0, 240, (800, 360), dtype=np.uint8)
+        for i, x in enumerate((205, 203, 201)):
+            center = np.float32([[x, 350]])
+            predicted = floor.predict(center, track, 100 + i * .1, np.roll(gray, i * 4, axis=1))
+        self.assertGreater(predicted[0, 0], center[0, 0] + 10)
+        np.testing.assert_array_equal(floor.predict(center, track, 101, gray), center)
+        self.assertIsNone(track.velocity)
+
+    def test_forward_lane_beats_a_lone_side_target_but_side_alone_is_still_valid(self):
+        reference = np.full((800, 360, 4), 185, np.uint8)
+        reference[:, :, 3] = 0
+        reference[250:536, 26:334, 3] = 255
+        floor = SweepFloor(reference)
+        field = reference[:, :, :3].copy()
+        field[496:521, 40:65] = (30, 70, 55)
+        (x, _), _ = floor.aim(field)
+        self.assertIn(x, range(40, 65))
+        field[356:381, 170:195] = (30, 70, 55)
+        (x, _), _ = floor.aim(field)
+        self.assertIn(x, range(170, 195))
+
+    def test_blue_sprite_survives_score_filter_and_beats_a_falling_red_sprite(self):
+        reference = np.full((160, 220, 4), 185, np.uint8)
+        reference[:, :, 3] = 0
+        reference[20:130, 15:205, 3] = 255
+        floor = SweepFloor(reference)
+        image = reference[:, :, :3].copy()
+        image[48:74, 45:71] = (0, 5, 114)
+        image[42:65, 150:170] = (72, 40, 16)
+        image[42:65:3, 150:170] = (216, 158, 58)
+        (x, y), _ = floor.aim(image)
+        self.assertIn(x, range(150, 170))
+        self.assertIn(y, range(42, 65))
+
     def test_video_aim_keeps_a_brief_gap_and_moves_only_an_existing_touch(self):
         rng = np.random.default_rng(2)
         frame = rng.integers(0, 256, (160, 220, 3), dtype=np.uint8)
@@ -105,6 +182,23 @@ class SweepDensity(unittest.TestCase):
         touch.aim.assert_called_once()
         self.assertIsNone(monitor.current(100.32))
 
+    def test_stalled_video_releases_the_last_aim_without_another_frame(self):
+        monitor = SweepMonitor.__new__(SweepMonitor)
+        monitor.deadline = 102.
+        monitor.allowed = lambda: True
+        monitor.touch = Mock(holding=True)
+        monitor.latest = monitor.last_target = (100., (87, 45))
+        monitor.stop = Mock()
+        monitor.stop.is_set.side_effect = [False, False, True]
+        monitor.error = None
+        monitor.video = Mock(latest=VideoFrame(None, 100., 1), error=None)
+        with patch("hunt.sweep.perf_counter", return_value=100.4):
+            monitor.run()
+        monitor.touch.release.assert_called_once_with()
+        monitor.touch.aim.assert_not_called()
+        self.assertIsNone(monitor.last_target)
+        self.assertEqual(monitor.latest, (100.4, None))
+
     def test_video_badge_tolerates_resampling_but_releases_if_multiplier_changes(self):
         def badge(text):
             image = np.full((58, 194, 3), 48, dtype=np.uint8)
@@ -137,8 +231,10 @@ class SweepDensity(unittest.TestCase):
 
         self.assertEqual(monitor.observe(frame("1x", 100., 1)), (150, 112))
         touch.release.assert_not_called()
+        monitor.deadline = 102.
         self.assertIsNone(monitor.observe(frame("200x", 100.1, 2)))
-        self.assertIsNone(monitor.latest)
+        self.assertEqual(monitor.current(100.2), (100.1, None))
+        self.assertIsNone(monitor.current(100.5))
         touch.release.assert_called_once_with()
         floor.aim.assert_called_once()
 
@@ -509,6 +605,68 @@ class Vision(unittest.TestCase):
                 result = profile.read(self.image, FakeOcr(labels), exit_only=True, recheck_exit=True)
                 self.assertEqual(result.scene.screen, expected)
 
+    def test_countdown_during_hourglass_flip_needs_four_digits_and_a_colon(self):
+        image = np.zeros((102, 137, 3), np.uint8)
+        template = Template((0, 0, 137, 102), None, .94)
+        for x in (34, 53, 80, 97):
+            image[36:58, x:x+16] = 235
+            image[40:54, x+5:x+11] = 0
+        self.assertFalse(lock_countdown_visible(image, template))
+        image[43:47, 72:77] = 240
+        self.assertFalse(lock_countdown_visible(image, template))
+        image[54:58, 72:77] = 240
+        self.assertTrue(lock_countdown_visible(image, template))
+        image[36:58, 97:] = 0
+        self.assertFalse(lock_countdown_visible(image, template))
+
+    def test_retarget_accepts_a_mirrored_red_mask_but_never_a_portrait_platform_or_active_target(self):
+        pixels = np.full((94, 94, 3), (15, 185, 245), np.uint8)
+        cv2.ellipse(pixels, (30, 45), (16, 35), 10, 0, 360, (5, 5, 20), -1)
+        cv2.circle(pixels, (72, 23), 14, (5, 5, 20), -1)
+        cv2.rectangle(pixels, (55, 66), (93, 83), (3, 3, 45), -1)
+        mask = cv2.flip(cv2.resize(pixels, (47, 47), interpolation=cv2.INTER_AREA), 1)
+        mask[:, :, :2] = 0
+        icon = np.random.default_rng(87).integers(0, 256, (38, 38, 3), dtype=np.uint8)
+        ready = Template((730, 1560, 80, 80), icon, .93)
+        body = ShamanBody(Template((0, 440, 864, 1040), pixels, .85), 864, ready)
+        profile = Profile.__new__(Profile)
+        profile.shaman_bodies = {"arena": body}
+        frame = np.zeros((960, 432, 3), np.uint8)
+        frame[280:327, 342:389] = mask
+        scene = Scene("arena", 200, reticle_mode=True, reticle_point=(140, 300), lock_active=True)
+        reading = Reading(scene, {"exit": (432, 1860)}, "arena")
+        live = profile.with_shaman_body(reading, frame)
+        self.assertEqual(live.scene.shaman_body, (365, 303))
+        self.assertEqual(live.controls["retarget"], (730, 606))
+        self.assertTrue(live.scene.other_shaman)
+        hidden = Reading(Scene("arena", 200, reticle_mode=True, lock_active=True), reading.controls, "arena")
+        waiting = profile.with_shaman_body(hidden, frame, opening_portrait=(44, 560))
+        self.assertTrue(waiting.scene.other_shaman)
+        self.assertNotIn("retarget", waiting.controls)
+        same = profile.with_shaman_body(hidden, frame, opening_portrait=(810, 560))
+        self.assertIsNone(same.scene.other_shaman)
+        self.assertIsNone(body.position(frame, (337, 292), None))
+        self.assertIsNone(body.position(frame, (140, 300), (736, 610)))
+        frame[785:804, 372:391] = cv2.resize(icon, (19, 19), interpolation=cv2.INTER_AREA)
+        self.assertIsNone(body.position(frame, (140, 300), None))
+        self.assertEqual(profile.opening_body(frame, "arena", (44, 590)), (365, 303))
+        self.assertIsNone(profile.opening_body(frame, "arena", (802, 583)))
+        frame[:] = 0
+        frame[457:504, 12:59] = mask
+        self.assertIsNone(body.position(frame, (140, 300), None))
+        frame[280:327, 342:389] = (0, 0, 215)
+        self.assertIsNone(body.position(frame, (140, 300), None))
+
+        # A clean mask can show less gold than a mask in the hit animation.
+        frame[:] = 0
+        mask[:, :, :2] = (145, 155)
+        frame[280:327, 342:389] = mask
+        self.assertIsNone(body.position(frame, (140, 300), None))
+        y, x = np.where(mask[2:-2, 2:-2, 2] >= 195)
+        frame[282 + y[:380], 344 + x[:380], :2] = (15, 185)
+        self.assertEqual(body.position(frame, (140, 300), None), (365, 303))
+        self.assertIsNone(body.position(frame, (140, 300), (730, 606)))
+
     def test_reticle_recovers_nearly_half_clipped_at_the_left_edge(self):
         detector = Reticle.__new__(Reticle)
         detector.scale = 1
@@ -521,7 +679,7 @@ class Vision(unittest.TestCase):
         frame[619:687, :36] = pattern[:, 32:, None]
         self.assertEqual(detector.near_position(frame, (23, 676)), (2, 653))
 
-    def test_reticle_recovers_lower_tab_below_right_portrait(self):
+    def test_reticle_recovers_lower_tab_at_all_four_edges(self):
         pattern = np.zeros((68, 68, 3), dtype=np.uint8)
         cv2.circle(pattern, (34, 34), 24, (255, 255, 255), 5)
         cv2.line(pattern, (34, 3), (34, 23), (255, 255, 255), 6)
@@ -535,6 +693,33 @@ class Vision(unittest.TestCase):
         self.assertEqual(detector.covered_position(frame, (400, 672)), (414, 698))
         frame[212:232, 380:] = pattern[48:, :52]
         self.assertEqual(detector.covered_position(frame, (400, 286), after_portrait=True), (414, 198))
+        left = cv2.flip(frame, 1)
+        self.assertEqual(detector.covered_position(left, (32, 672)), (18, 698))
+        self.assertEqual(detector.covered_position(left, (32, 286), after_portrait=True), (18, 198))
+        self.assertIsNone(detector.covered_position(left, (400, 286)))
+
+    def test_lower_portrait_can_hide_the_reticle_as_it_moves_into_the_arena(self):
+        pattern = np.zeros((68, 68, 3), dtype=np.uint8)
+        white = (255, 255, 255)
+        cv2.circle(pattern, (34, 34), 24, white, 5)
+        for start, end in (((34, 3), (34, 23)), ((34, 48), (34, 64)),
+                           ((46, 34), (64, 34)), ((3, 34), (22, 34))):
+            cv2.line(pattern, start, end, white, 6)
+        detector = Reticle(Template((0, 0, 432, 960), pattern, .85), 432)
+        arc = np.zeros((960, 432, 3), dtype=np.uint8)
+        arc[714:734, 12:80] = pattern[48:]
+        self.assertEqual(detector.covered_position(arc, (17, 673)), (47, 700))
+        self.assertEqual(detector.covered_position(cv2.flip(arc, 1), (415, 673)), (385, 700))
+        self.assertIsNone(detector.covered_position(arc, (17, 673), after_portrait=True))
+        # As the target rises, only the inward-facing side tab remains.
+        side = np.zeros_like(arc)
+        side[636:704, 49:77] = pattern[:, 40:]
+        cv2.circle(side, (17, 673), 31, white, 3)
+        for image, x, center in ((side, 40, 43), (cv2.flip(side, 1), 392, 388)):
+            with self.subTest(x=x):
+                self.assertIsNone(detector.near_position(image, (x, 674)))
+                self.assertIsNone(detector.near_position(image, (x, 712), beside_portrait=True))
+                self.assertEqual(detector.near_position(image, (x, 674), beside_portrait=True), (center, 670))
 
     def test_shaman_portrait_matches_clipped_lower_edges_but_not_the_inside(self):
         colors = np.random.default_rng(3).integers(0, 256, (25, 25, 3), dtype=np.uint8)
@@ -553,6 +738,38 @@ class Vision(unittest.TestCase):
         right = cv2.resize(pattern[:, :36], None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)
         frame[242:342, -72:] = right
         self.assertEqual(detector.position(frame), (378, 292))
+
+    def test_shaman_search_keeps_offset_mirrored_and_excluded_targets(self):
+        colors = np.random.default_rng(5).integers(0, 256, (12, 12, 3), dtype=np.uint8)
+        pixels = cv2.resize(colors, (120, 120), interpolation=cv2.INTER_LINEAR)
+        detector = ScaledTemplate(Template((0, 0, 800, 600), pixels, .85), mirror=True)
+        frame = np.zeros((600, 800, 3), dtype=np.uint8)
+        frame[38:158, 46:166] = pixels
+        frame[466:586, 658:778] = cv2.flip(pixels, 1)
+        self.assertEqual(detector.position(frame), (106, 98))
+        self.assertEqual(detector.position(frame, exclude=(106, 98, 75)), (718, 526))
+        # A very similar grayscale shape still needs to pass the color match.
+        frame[:] = cv2.cvtColor(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
+        self.assertIsNone(detector.position(frame))
+
+    def test_lock_hourglass_survives_a_changing_cooldown_background(self):
+        template = np.full((60, 48, 3), (45, 13, 36), np.uint8)
+        hourglass = np.array([[6, 6], [41, 6], [27, 30], [41, 54], [6, 54], [20, 30]])
+        cv2.fillPoly(template, [hourglass], (130, 120, 123))
+        (self.profile_path.parent / "active.png").write_bytes(cv2.imencode(".png", template)[1].tobytes())
+        self.profile_data["templates"]["active"]["region"] = [40, 90, 78, 87]
+        profile = self.profile()
+        icon = self.image[101:161, 51:99]
+        icon[:] = template
+        icon[:, 24:] = (145, 27, 115)
+        cv2.fillPoly(icon, [hourglass], (108, 95, 98))
+        self.assertIsNone(profile.templates["active"].match(self.image))
+        self.assertTrue(profile.read(self.image, FakeOcr(self.texts)).scene.lock_active)
+        icon[:] = (145, 27, 115)
+        self.assertIsNone(profile.read(self.image, FakeOcr(self.texts)).scene.lock_active)
+        # Flat gray, like a dimmed dialog, cannot confirm a countdown.
+        icon[:] = 115
+        self.assertIsNone(profile.read(self.image, FakeOcr(self.texts)).scene.lock_active)
 
     def test_raw_crops_accept_one_valid_field_and_keep_target_template_separate(self):
         profile = self.profile()
@@ -604,6 +821,60 @@ class Vision(unittest.TestCase):
                 self.assertIsNone(sight.shaman)
                 self.assertFalse(sight.shaman_lock_ready)
                 del signals[signal]
+
+    def test_distant_portrait_after_switch_keeps_native_exit_recheck_in_the_room(self):
+        signals = self.profile_data["screens"]["arena_200"]["signals"]
+        signals["shaman_edge"] = signals.pop("shaman")
+        self.profile_data["templates"]["shaman"]["region"] = [0, 123, 24, 12]
+        self.erase("shaman")
+        self.erase("lock_on_shaman")
+        profile = self.profile()
+        self.image[123:135, 4:16] = profile.templates["shaman"].pixels
+        reticle = profile.reticles["arena_200"] = Mock()
+        for point, other in (((300, 430), True), ((32, 357), False), (None, False)):
+            with self.subTest(point=point):
+                reticle.position.return_value = point
+                reading = profile.read(self.image, FakeOcr(self.texts))
+                self.assertTrue(reading.scene.shaman_portrait)
+                self.assertIs(reading.scene.other_shaman, other)
+                self.assertNotIn("retarget", reading.controls)
+
+    def test_native_relock_distinguishes_two_portraits_on_the_same_edge_from_a_body(self):
+        signals = self.profile_data["screens"]["arena_200"]["signals"]
+        signals["shaman_edge"] = signals.pop("shaman")
+        self.profile_data["templates"]["shaman"]["region"] = [0, 123, 24, 96]
+        self.erase("active")
+        self.erase("lock_on_shaman")
+        profile = self.profile()
+        self.image[163:175, 3:15] = profile.templates["inactive"].pixels
+        portrait = profile.templates["shaman"].pixels
+        self.image[123:135, :25] = 0
+        self.image[123:135, 4:16] = portrait
+
+        def read():
+            return profile.read(self.image, FakeOcr(self.texts), opening_portrait=(10, 129)).scene
+
+        self.assertIs(read().other_shaman, False)
+        self.assertEqual(profile.video_other_shaman(self.image, "arena_200", (10, 105), tracked=True,
+                                                    opening_portrait=(10, 129)), (True, False))
+        self.assertEqual(profile.video_other_shaman(self.image, "arena_200", (10, 105), tracked=True,
+                                                    opening_portrait=(10, 129), video_portrait=(10, 129)),
+                         (True, False))
+        self.image[203:215, 4:16] = portrait
+        second = read()
+        self.assertTrue(second.other_shaman)
+        for seen in ((10, 129), (10, 209)):
+            self.assertEqual(profile.video_other_shaman(self.image, "arena_200", (10, 129),
+                                                        video_portrait=seen), (True, True))
+        self.assertEqual(second.shaman_portrait, (10, 209))
+        self.assertTrue(second.shaman_lock_ready)
+        self.image[203:215, 4:16] = 0
+        body = profile.scaled_signals["arena_200"]["shaman_body"] = Mock()
+        body.position.return_value = (80, 181)
+        waiting = read()
+        self.assertTrue(waiting.other_shaman)
+        self.assertFalse(waiting.shaman_lock_ready)
+        self.assertIsNone(waiting.shaman_portrait)
 
     def test_seeking_an_edge_portrait_skips_the_body_scan_only_with_lock_inactive(self):
         profile = self.profile()
