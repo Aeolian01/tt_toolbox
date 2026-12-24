@@ -41,6 +41,7 @@ class Status:
     reserved: int = 0
     budget: int | None = None
     exit_seconds: float = DEFAULT_HUNT_EXIT_SECONDS
+    starting: bool = False
 
 
 class ScoreMonitor:
@@ -746,7 +747,8 @@ class Worker:
         reading = self.profile.read(image, self.ocr, exit_only=exit_only, recheck_exit=recheck_exit,
                                     sweep_track=self.sweep_track, sweep_at=captured_at,
                                     read_farm_coins=read_farm_coins,
-                                    read_lobby_coins=session is not None and session.auto_balance is not None,
+                                    read_lobby_coins=self.request is None or (
+                                        session is not None and session.auto_balance is not None),
                                     recheck_balance=recheck_balance,
                                     opening_portrait=opening)
         scene = reading.scene
@@ -863,7 +865,7 @@ class Worker:
             watch, self.sweep_monitor = self.sweep_monitor, None
             watch.close()
 
-    def publish(self, reason, scene=Scene()):
+    def publish(self, reason, scene=Scene(), *, starting=False):
         session = self.controller.session if self.controller else None
         if self.diagnostics and session:
             self.diagnostics.wait(session, scene, reason)
@@ -878,6 +880,7 @@ class Worker:
             session.pending.reserved if session and session.pending else 0,
             session.budget if session else None,
             session.exit_seconds if session else DEFAULT_HUNT_EXIT_SECONDS,
+            starting=starting,
         )
 
     def run(self):
@@ -1029,7 +1032,9 @@ class Worker:
                               and perf_counter() >= self.navigator.opening_until):
                             issue = "围猎页面待识别"
                     hint = self.watch.observe(issue, perf_counter(), evidence.image, confirming=confirming)
-                    self.publish(hint or reason, stable.scene)
+                    # F8 can already navigate and will start as soon as the lobby
+                    # is recognized. The window must not claim input is paused.
+                    self.publish(hint or reason, stable.scene, starting=start_request is not None and can_navigate())
                     delay = .35
                     if self.allowed() and reading.scene.screen == "arena":
                         if reading.scene.reticle_mode:

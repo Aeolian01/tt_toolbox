@@ -19,7 +19,9 @@ LOW_BALANCE_BLOCK = "金猎币余额不足以开启自动开火"
 BALANCE_WAIT = "金猎币余额待确认，正在重新截图"
 LOBBY_SETTLEMENT = "等待大厅结算"
 ACTION_TIMEOUT = 10
-LOBBY_MULTIPLIERS = (1, 2, 5, 10, 20, 50, 100, 200)
+# Existing calibrations only need the route between the two playable rooms.
+LOBBY_ROUTE = (1, 2, 5, 10, 20, 50, 100, 200)
+LOBBY_MULTIPLIERS = (*LOBBY_ROUTE, 500)
 CAROUSEL_ACTIONS = frozenset(("select_lower", "select_higher"))
 FARM_ACTIONS = frozenset(("sweep", "rage"))
 SHOT_200 = 200

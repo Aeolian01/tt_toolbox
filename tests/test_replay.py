@@ -356,7 +356,7 @@ class Replay(unittest.TestCase):
                 self.assertEqual(worker.can_sweep(reading.scene), expected != 0)
         self.assertEqual(worker.touch.release.call_count, 3)
 
-    def test_lobby_balance_is_requested_while_debit_is_outstanding(self):
+    def test_lobby_balance_is_requested_for_preview_and_settlement_but_not_travel(self):
         self.in_200()
         worker = Worker(Mock(), self.path.parent)
         worker.controller = self.controller
@@ -365,6 +365,10 @@ class Replay(unittest.TestCase):
         worker.ocr = Mock()
         worker.device.screenshot.return_value.shape = (3, 2, 3)
         worker.profile.read.return_value = Reading(LOBBY, {}, "lobby")
+        worker.reading(worker.device)
+        self.assertTrue(worker.profile.read.call_args.kwargs["read_lobby_coins"])
+        worker.begin(20000, 5, False)
+        worker.active = worker.request
         worker.reading(worker.device)
         self.assertFalse(worker.profile.read.call_args.kwargs["read_lobby_coins"])
         self.session.auto_balance = 90000
@@ -488,6 +492,29 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.clicks, [(51, 51), (51, 51)])
         self.feed(Scene("lobby", 200))
         self.assertEqual(self.clicks[-1], (50, 50))
+
+    def test_500_lobby_only_steps_left_and_waits_for_confirmed_200_after_restart(self):
+        self.in_200(spent=1200)
+        highest = Scene("lobby", 500)
+        self.feed(highest, fresh=Scene("lobby", 200))
+        self.assertEqual(self.clicks, [])
+        self.feed(highest)
+        self.reload()
+        self.assertEqual(self.session.pending.opening_multiplier, 500)
+        self.feed(highest)
+        self.assertEqual(self.clicks, [(41, 41)])
+        self.feed(Scene("lobby", 200))
+        self.assertEqual(self.clicks, [(41, 41), (50, 50)])
+        self.assertEqual(self.session.spent, 1200)
+
+    def test_500_lobby_cannot_enter_when_farming_or_when_left_arrow_is_missing(self):
+        highest = Scene("lobby", 500)
+        self.feed(highest, buttons={"enter_1": (40, 40), "enter_200": (50, 50)})
+        self.assertEqual(self.clicks, [])
+        self.feed(highest)
+        self.feed(Scene("lobby", 200))
+        self.assertEqual(self.clicks, [(41, 41), (41, 41)])
+        self.assertEqual(self.session.target, 1)
 
     def test_limited_budget_changes_rooms_without_opening_until_balance_recovers(self):
         self.in_200()
@@ -1983,7 +2010,9 @@ class Replay(unittest.TestCase):
         with patch.object(worker.stop, "wait", side_effect=wait):
             worker.run()
         self.assertFalse(statuses[2].running)
+        self.assertTrue(statuses[2].starting)
         self.assertTrue(statuses[3].running)
+        self.assertFalse(statuses[3].starting)
         device.tap.assert_not_called()
         self.assertEqual(Ledger(self.path).load().pending, pending)
         self.assertEqual(statuses[3].spent, 1000)

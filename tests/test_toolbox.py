@@ -15,7 +15,7 @@ import numpy as np
 from fisher.android import Scene
 from fisher.android_runtime import AndroidRuntime, FishingProgress, android_config
 from fisher.vision import Observation
-from hunt.session import Ledger, Pending, Session
+from hunt.session import Ledger, Pending, Scene as HuntScene, Session
 from hunt.worker import Status as HuntStatus
 from toolbox.android import AdbDevice, BUNDLED_ADB, find_adb, InputGate, PACKAGE, saved_adb_path
 from toolbox.local import DEFAULTS, load_settings, read_json, write_json
@@ -180,6 +180,19 @@ class HomeNavigationTests(unittest.TestCase):
         self.assertEqual(ruins.find(self.render(ruins, "camp", "generic")), ("wait", None))
 
 class Switching(unittest.TestCase):
+    def test_hunt_pending_start_is_visible_until_paused_and_500_lobby_explains_navigation(self):
+        mode = ModeRuntime.__new__(ModeRuntime)
+        mode.mode = "hunt"
+        mode.runtime = Mock(status=HuntStatus("等待确认", starting=True), request=object())
+        mode.runtime.allowed.return_value = False
+        self.assertTrue(mode.status().running)
+        self.assertEqual(mode.status().phase, "正在确认围猎画面")
+        mode.runtime.request = None
+        self.assertFalse(mode.status().running)
+        mode.runtime.status = HuntStatus("仅观察", HuntScene("lobby", 500, coins_abbreviated="97.62万"))
+        self.assertEqual(mode.status().phase, "围猎大厅")
+        self.assertEqual(mode.status().detail, "500 倍 · 金猎币 97.62万 · 只切换倍率，不进场")
+
     def test_hunt_shows_applied_total_and_exit_time(self):
         mode = ModeRuntime.__new__(ModeRuntime)
         mode.mode = "hunt"

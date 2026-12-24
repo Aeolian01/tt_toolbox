@@ -14,7 +14,7 @@ import numpy as np
 from toolbox.ocr import read_texts, text_options
 from .coins import (BALANCE_STEP, balance_crops, calibrated_balance, coin_label_gray, enlarged_balance_crops,
                     integer_digit_count, read_balance, read_lobby_balance, read_wan_digits, wan_shape)
-from .session import CAROUSEL_ACTIONS, LOBBY_MULTIPLIERS, RETARGET_DISTANCE, SHOT_200, Scene
+from .session import CAROUSEL_ACTIONS, LOBBY_MULTIPLIERS, LOBBY_ROUTE, RETARGET_DISTANCE, SHOT_200, Scene
 from .density import SweepFloor
 from .score import ScoreBadge, read_player_score
 
@@ -665,6 +665,7 @@ class Profile:
                 raise ValueError(f"模板尺寸、对比度或阈值无效 {name}")
             self.templates[name] = Template(region, pixels, threshold)
         self.screens = data["screens"]
+        self._add_r3_lobby_500()
         self.verified = data.get("verified") is True
         self.verified_1x = data.get("verified_1x") is True
         self.sweep_targets = set()
@@ -717,6 +718,31 @@ class Profile:
         if self.verified_1x and not any("sweep" in spec for spec in self.screens.values()):
             raise ValueError("1 倍场缺少已核验的扫射区域")
 
+    def _add_r3_lobby_500(self):
+        """Extend installed r3 profiles in memory, without replacing user calibration."""
+        lobby = self.screens.get("lobby-200", {})
+        badge = self.templates.get("lobby_badge_200")
+        if (self.size != (1080, 2400) or lobby.get("screen") != "lobby" or lobby.get("multiplier") != 200
+                or lobby.get("anchors") != ["lobby_title", "lobby_badge_200"]
+                or badge is None or badge.region != (608, 1567, 252, 106)
+                or "select_lower" not in lobby.get("controls", {})
+                or "lobby-500" in self.screens or "lobby_badge_500" in self.templates
+                or any(s.get("multiplier") == 500 for s in self.screens.values())):
+            return
+        # The two badges share the rainbow background and the last two zeros.
+        # Match just the three digits, excluding the animated recommendation icon.
+        asset = Path(__file__).resolve().parents[1] / "assets/hunt/lobby-500.png"
+        digits = cv2.imdecode(np.frombuffer(asset.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        if digits is None or digits.shape[:2] != (39, 78):
+            raise ValueError("500 倍大厅数字模板无效")
+        self.templates["lobby_badge_500"] = Template(badge.region, digits, .955)
+        self.screens["lobby-500"] = {
+            "screen": "lobby", "multiplier": 500, "anchors": ["lobby_title", "lobby_badge_500"],
+            "blocked_by": lobby.get("blocked_by", []),
+            "controls": {"select_lower": lobby["controls"]["select_lower"]},
+            "fields": {key: field for key, field in lobby.get("fields", {}).items() if key == "coins"},
+        }
+
     def rect(self, rect):
         x, y, w, h = rect
         if (any(type(n) is not int for n in rect) or min(x, y) < 0 or min(w, h) < 1
@@ -752,6 +778,8 @@ class Profile:
             raise ValueError(f"灰色截断飘分须有萨满头像、受击和飘分模板 {name}")
         if kind == "lobby" and spec.get("multiplier") not in (None, *LOBBY_MULTIPLIERS):
             raise ValueError(f"围猎大厅倍率无效 {name}")
+        if kind == "lobby" and spec.get("multiplier") == 500 and controls.keys() - {"select_lower"}:
+            raise ValueError(f"500 倍大厅只允许向左切换倍率 {name}")
         allowed = {"arena": {"shot", "lock", "exit", "rage"}, "lobby": {"enter_1", "enter_200"} | CAROUSEL_ACTIONS,
                    "reward": {"reward"}}
         is_1x = kind == "arena" and spec["multiplier"] == 1
@@ -830,7 +858,7 @@ class Profile:
                 found.add("lobby")
             if kind == "lobby":
                 multiplier = spec.get("multiplier")
-                if (multiplier in LOBBY_MULTIPLIERS
+                if (multiplier in LOBBY_ROUTE
                         and directions.get(multiplier, CAROUSEL_ACTIONS) <= controls.keys()
                         and (multiplier != 200 or "enter_200" in controls or "room_200_locked" in signals)):
                     carousel.add(multiplier)
@@ -849,7 +877,7 @@ class Profile:
                   and {"lock_active", "lock_inactive"} <= signals.keys() and kill_signals
                   and len(set(signals.values())) == len(signals)):
                 found.add("arena200")
-        if carousel == set(LOBBY_MULTIPLIERS):
+        if carousel == set(LOBBY_ROUTE):
             found.add("lobby")
         if found != required:
             raise ValueError("校准缺少两种倍率、围猎大厅或萨满/锁定/离场的控件模板")

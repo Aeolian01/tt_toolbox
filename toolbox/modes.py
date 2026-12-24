@@ -276,9 +276,14 @@ class ModeRuntime:
         multiplier = f"{scene.multiplier} 倍" if scene.multiplier else "倍率待识别"
         stock = "—" if scene.locks is None else str(scene.locks)
         coins = (scene.coins_abbreviated or "—") if scene.coins is None else f"{scene.coins:,}"
-        return Status(HUNT_LABELS.get(scene.screen, "围猎画面待识别"), status.reason, counts,
-                      status.image, runtime.allowed(),
-                      f"{multiplier} · 锁定库存 {stock} · 金猎币 {coins}")
+        starting = status.starting and runtime.request is not None
+        phase = "正在确认围猎画面" if starting else HUNT_LABELS.get(scene.screen, "围猎画面待识别")
+        detail = f"{multiplier} · 锁定库存 {stock} · 金猎币 {coins}"
+        if scene.screen == "lobby":
+            detail = f"{multiplier} · 金猎币 {coins}"
+            if scene.multiplier == 500:
+                detail += " · 只切换倍率，不进场"
+        return Status(phase, status.reason, counts, status.image, starting or runtime.allowed(), detail)
 
 
 class Coordinator:

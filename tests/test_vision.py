@@ -366,6 +366,51 @@ class Vision(unittest.TestCase):
         self.profile_path.write_text(json.dumps(self.profile_data), encoding="utf-8")
         return Profile(self.profile_path)
 
+    def test_r3_recognizes_500_digits_without_inheriting_the_200_start_button(self):
+        self.profile_data["size"] = [1080, 2400]
+        templates = self.profile_data["templates"]
+        templates["lobby_title"] = templates.pop("hud")
+        templates["lobby_badge_200"] = dict(templates.pop("multiplier"), region=[608, 1567, 252, 106])
+        self.profile_data["screens"] = {"lobby-200": {
+            "screen": "lobby", "multiplier": 200, "anchors": ["lobby_title", "lobby_badge_200"],
+            "blocked_by": ["inactive"], "controls": {"enter_200": "shot", "select_lower": "stock"},
+            "fields": {"coins": {"anchor": "coin", "region": [135, 62, 151, 46], "display_step": 100}},
+        }}
+        profile = self.profile()
+        self.assertNotIn("lobby-500", json.loads(self.profile_path.read_text(encoding="utf-8"))["screens"])
+        frame = np.zeros((2400, 1080, 3), np.uint8)
+        frame[:220, :120] = self.image
+        frame[1599:1638, 656:734] = profile.templates["lobby_badge_500"].pixels
+
+        def read():
+            return profile.read(frame, None, read_lobby_coins=False)
+
+        self.assertEqual(read().screen_name, "lobby-500")
+        self.assertEqual(read().controls, {"select_lower": (9, 69)})
+        self.assertEqual(profile.screens["lobby-500"]["fields"], profile.screens["lobby-200"]["fields"])
+        frame[163:175, 3:15] = profile.templates["inactive"].pixels
+        self.assertEqual(read().scene.screen, "unknown")
+        frame[163:175, 3:15] = 0
+        frame[1570:1582, 620:632] = profile.templates["lobby_badge_200"].pixels
+        self.assertEqual(read().scene.screen, "unknown")
+        frame[1599:1638, 656:734] = 0
+        self.assertEqual(read().screen_name, "lobby-200")
+        self.assertIn("enter_200", read().controls)
+
+    def test_custom_500_calibration_is_navigation_only_and_cannot_be_an_arena(self):
+        self.profile_data["screens"] = {"highest": {
+            "screen": "lobby", "multiplier": 500, "anchors": ["hud", "multiplier"],
+            "controls": {"select_lower": "stock"},
+        }}
+        self.assertEqual(self.profile().read(self.image, None).scene.multiplier, 500)
+        spec = self.profile_data["screens"]["highest"]
+        spec["controls"]["enter_200"] = "shot"
+        with self.assertRaisesRegex(ValueError, "500 倍大厅"):
+            self.profile()
+        spec.update(screen="arena", controls={})
+        with self.assertRaisesRegex(ValueError, "倍率"):
+            self.profile()
+
     def test_balance_crop_moves_with_its_verified_coin_icon(self):
         coins = self.profile_data["screens"]["arena_200"]["fields"]["coins"]
         coins["anchor_reference"] = [4, 48]
