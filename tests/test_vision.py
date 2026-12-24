@@ -10,7 +10,7 @@ import numpy as np
 from hunt.coins import _digit_templates, calibrated_balance, read_balance, read_lobby_balance
 from hunt.density import SweepFloor, SweepTrack
 from hunt.score import ScoreBadge, parse_player_score
-from hunt.session import Scene
+from hunt.session import LOBBY_ROUTE, Scene
 from hunt.sweep import SweepMonitor
 from hunt.vision import (GrayEdgeKill, Profile, Reading, Reticle, ScaledTemplate, ShamanBody, Template,
                          lock_countdown_visible, read_number)
@@ -366,7 +366,7 @@ class Vision(unittest.TestCase):
         self.profile_path.write_text(json.dumps(self.profile_data), encoding="utf-8")
         return Profile(self.profile_path)
 
-    def test_r3_recognizes_500_digits_without_inheriting_the_200_start_button(self):
+    def configure_r3_lobby(self):
         self.profile_data["size"] = [1080, 2400]
         templates = self.profile_data["templates"]
         templates["lobby_title"] = templates.pop("hud")
@@ -376,6 +376,9 @@ class Vision(unittest.TestCase):
             "blocked_by": ["inactive"], "controls": {"enter_200": "shot", "select_lower": "stock"},
             "fields": {"coins": {"anchor": "coin", "region": [135, 62, 151, 46], "display_step": 100}},
         }}
+
+    def test_incomplete_r3_recognizes_500_digits_without_inheriting_the_200_start_button(self):
+        self.configure_r3_lobby()
         profile = self.profile()
         self.assertNotIn("lobby-500", json.loads(self.profile_path.read_text(encoding="utf-8"))["screens"])
         frame = np.zeros((2400, 1080, 3), np.uint8)
@@ -397,7 +400,56 @@ class Vision(unittest.TestCase):
         self.assertEqual(read().screen_name, "lobby-200")
         self.assertIn("enter_200", read().controls)
 
-    def test_custom_500_calibration_is_navigation_only_and_cannot_be_an_arena(self):
+    def test_r3_adds_the_500_arena_badge_and_keeps_200_stock_and_margins_separate(self):
+        self.configure_r3_lobby()
+        templates = self.profile_data["templates"]
+        templates["lobby_higher"] = templates["cost"]
+        templates["arena_badge_200"] = dict(templates["lobby_badge_200"], region=[516, 0, 238, 99])
+        templates["arena_coin"], templates["arena_exit"] = templates["coin"], templates["shot"]
+        target = np.zeros((100, 100, 3), np.uint8)
+        cv2.circle(target, (50, 50), 32, (255, 255, 255), 9)
+        self.profile_path.with_name("target.png").write_bytes(cv2.imencode(".png", target)[1].tobytes())
+        templates["target"] = {"file": "target.png", "region": [400, 300, 200, 200]}
+        screens = self.profile_data["screens"]
+        screens["arena-200"] = {
+            "screen": "arena", "multiplier": 200, "anchors": ["arena_badge_200", "arena_coin", "arena_exit"],
+            "controls": {"exit": "arena_exit", "lock": "stock"}, "target_reticle": "target",
+            "fields": {"coins": {"anchor": "arena_coin", "region": [30, 0, 25, 12]},
+                       "locks": {"anchor": "arena_badge_200", "region": [30, 20, 25, 12]}},
+            "signals": {"shaman_body": "target", "shaman_edge": "shaman", "lock_on_shaman": "lock_on_shaman",
+                        "lock_active": "active", "lock_inactive": "inactive"},
+            "player_score_region": [30, 40, 25, 12],
+            "auto_spend_rate": 600, "auto_stop_margin": 500, "auto_total_margin": 2600,
+        }
+        profile = self.profile()
+        self.assertNotIn("arena-500", json.loads(self.profile_path.read_text(encoding="utf-8"))["screens"])
+        self.assertEqual(profile.screens["arena-200"], screens["arena-200"])
+        self.assertNotIn("player_score_region", profile.screens["arena-500"])
+        self.assertIn("select_higher", profile.screens["lobby-200"]["controls"])
+        self.assertEqual(profile.screens["lobby-500"]["controls"], {"enter_500": "shot", "select_lower": "stock"})
+        frame = np.zeros((2400, 1080, 3), np.uint8)
+        frame[:220, :120] = self.image
+        frame[31:77, 582:742] = profile.templates["arena_badge_500"].pixels
+        ocr = FakeOcr(["90,000", "90000", "7", "7"])
+        reading = profile.read(frame, ocr, prepare_exit=True)
+        self.assertEqual((reading.screen_name, reading.scene.locks, reading.scene.coins), ("arena-500", 7, 90000))
+        self.assertEqual((reading.scene.auto_spend_rate, reading.scene.auto_total_margin), (1500, 6500))
+        frame[5:17, 520:532] = profile.templates["arena_badge_200"].pixels
+        self.assertEqual(profile.read(frame, None).scene.screen, "unknown")
+        # A 500x lock needs a complete carousel and usable Shaman body templates.
+        for level in LOBBY_ROUTE[:-1]:
+            profile.screens[f"lobby-{level}"] = {
+                "screen": "lobby", "multiplier": level,
+                "controls": {"select_lower": "stock", "select_higher": "lobby_higher", "enter_1": "shot"},
+            }
+        profile.screens["arena-1"] = {"screen": "arena", "multiplier": 1, "sweep": {}}
+        profile.validate_for_input()
+        self.assertTrue(profile.verified_500)
+        profile.shaman_bodies["arena-500"].patterns.clear()
+        profile.validate_for_input()
+        self.assertFalse(profile.verified_500)
+
+    def test_custom_500_lobby_needs_its_own_entry_and_a_verified_arena(self):
         self.profile_data["screens"] = {"highest": {
             "screen": "lobby", "multiplier": 500, "anchors": ["hud", "multiplier"],
             "controls": {"select_lower": "stock"},
@@ -407,8 +459,28 @@ class Vision(unittest.TestCase):
         spec["controls"]["enter_200"] = "shot"
         with self.assertRaisesRegex(ValueError, "500 倍大厅"):
             self.profile()
-        spec.update(screen="arena", controls={})
-        with self.assertRaisesRegex(ValueError, "倍率"):
+        spec["controls"] = {"enter_500": "shot", "select_lower": "stock"}
+        profile = self.profile()
+        self.assertIn("enter_500", profile.read(self.image, None).controls)
+        self.assertFalse(profile.verified_500)
+        spec["multiplier"] = 200
+        with self.assertRaisesRegex(ValueError, "500 倍大厅"):
+            self.profile()
+
+    def test_arena_multiplier_ocr_distinguishes_500_from_200_and_checks_margins(self):
+        spec = self.profile_data["screens"].pop("arena_200")
+        self.profile_data["screens"]["arena_500"] = spec
+        spec.update(multiplier=500, auto_stop_margin=1500, auto_total_margin=6500, auto_spend_rate=1500)
+        spec["fields"]["multiplier"]["expected"] = spec["fields"]["cost"]["expected"] = 500
+        ocr = Mock()
+        ocr.read.return_value = self.texts[:4] + ["500"] * 4
+        scene = self.profile().read(self.image, ocr).scene
+        self.assertTrue(scene.hunt_arena)
+        self.assertEqual((scene.multiplier, scene.cost, scene.auto_total_margin), (500, 500, 6500))
+        ocr.read.return_value[-1] = "200"
+        self.assertEqual(self.profile().read(self.image, ocr).scene.screen, "unknown")
+        spec["auto_stop_margin"] = 200
+        with self.assertRaisesRegex(ValueError, "500 倍自动开火"):
             self.profile()
 
     def test_balance_crop_moves_with_its_verified_coin_icon(self):

@@ -180,7 +180,7 @@ class HomeNavigationTests(unittest.TestCase):
         self.assertEqual(ruins.find(self.render(ruins, "camp", "generic")), ("wait", None))
 
 class Switching(unittest.TestCase):
-    def test_hunt_pending_start_is_visible_until_paused_and_500_lobby_explains_navigation(self):
+    def test_hunt_pending_start_is_visible_and_running_shows_selected_room(self):
         mode = ModeRuntime.__new__(ModeRuntime)
         mode.mode = "hunt"
         mode.runtime = Mock(status=HuntStatus("等待确认", starting=True), request=object())
@@ -191,7 +191,9 @@ class Switching(unittest.TestCase):
         self.assertFalse(mode.status().running)
         mode.runtime.status = HuntStatus("仅观察", HuntScene("lobby", 500, coins_abbreviated="97.62万"))
         self.assertEqual(mode.status().phase, "围猎大厅")
-        self.assertEqual(mode.status().detail, "500 倍 · 金猎币 97.62万 · 只切换倍率，不进场")
+        self.assertEqual(mode.status().detail, "500 倍 · 金猎币 97.62万")
+        mode.runtime.allowed.return_value = True
+        self.assertEqual(mode.status().detail, "500 倍 · 金猎币 97.62万 · 目标 200 倍")
 
     def test_hunt_shows_applied_total_and_exit_time(self):
         mode = ModeRuntime.__new__(ModeRuntime)
@@ -201,17 +203,17 @@ class Switching(unittest.TestCase):
                                                   budget=budget, resumable=True, exit_seconds=12.5))
             self.assertEqual(mode.status().counts, f"累计 51,000 / {expected} · 每个目标计时 12.5 秒")
 
-    def test_hunt_start_and_new_round_pass_the_edited_timeout(self):
+    def test_hunt_start_and_new_round_pass_the_edited_timeout_and_multiplier(self):
         mode = ModeRuntime.__new__(ModeRuntime)
         mode.mode, mode.observe = "hunt", False
         mode.gate = Mock()
         mode.runtime = Mock(resetting=False, status=HuntStatus("已暂停"))
-        values = dict(budget=None, stock=5, exit_seconds=12.5)
+        values = dict(budget=None, stock=5, exit_seconds=12.5, multiplier=500)
         mode.runtime.allowed.return_value = False
         mode.start(values)
-        mode.runtime.begin.assert_called_once_with(None, 5, False, 12.5)
+        mode.runtime.begin.assert_called_once_with(None, 5, False, 12.5, 500)
         mode.new_round(values)
-        mode.runtime.reset_round.assert_called_once_with(None, 5, 12.5)
+        mode.runtime.reset_round.assert_called_once_with(None, 5, 12.5, 500)
 
     def setUp(self):
         self.controller = Coordinator(Path("data"), FakeMode)
@@ -299,8 +301,10 @@ class Switching(unittest.TestCase):
         with TemporaryDirectory() as data:
             for mode in ("fish", "ruins", "rally", "hunt", "mainline"):
                 with self.subTest(mode=mode):
-                    worker = ModeRuntime(mode, self.device, False, DEFAULTS.get(mode, {}), SavedRuns(),
-                                         Path(data), after_restart=True)
+                    values = DEFAULTS.get(mode, {})
+                    if mode == "hunt":
+                        values = {**values, "multiplier": 500}
+                    worker = ModeRuntime(mode, self.device, False, values, SavedRuns(), Path(data), after_restart=True)
                     runtime = worker.runtime
                     if mode == "fish":
                         runtime._commands(10)
@@ -313,7 +317,9 @@ class Switching(unittest.TestCase):
                     elif mode == "mainline":
                         self.assertTrue(runtime.live(runtime.epoch))
                     else:
-                        self.assertIs(runtime.command.get_nowait()[0], runtime.request)
+                        self.assertIs(runtime.command.get_nowait(), runtime.request)
+                        self.assertEqual(runtime.request.multiplier, 500)
+                        self.assertTrue(runtime.request.activate)
                     game = runtime.game
                     game.device = Mock(launcher_package="home")
                     game.device.game_running.return_value = False
@@ -706,6 +712,27 @@ class Migration(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "撤退胜率"):
                 app.values()
 
+    def test_hunt_room_choice_saves_only_the_multiplier_and_rolls_back_on_error(self):
+        with TemporaryDirectory() as folder:
+            app = App.__new__(App)
+            app.data, app.settings_ready = Path(folder), True
+            app.settings, _ = load_settings(app.data, app.data)
+            app.tabs, app.note = Mock(), Mock()
+            app.tab_modes = {app.tabs.select.return_value: "hunt"}
+            choice = Mock()
+            app.inputs = {"hunt": {"multiplier": choice, "budget": Mock()}}
+            choice.get.return_value = "500"
+            app.update_hunt_multiplier()
+            saved, _ = load_settings(app.data, app.data)
+            self.assertEqual(saved["hunt"], {**DEFAULTS["hunt"], "multiplier": 500})
+            app.inputs["hunt"]["budget"].get.assert_not_called()
+            choice.get.return_value = "200"
+            with patch("toolbox_app.write_json", side_effect=OSError("保存失败")):
+                app.update_hunt_multiplier()
+            choice.set.assert_called_once_with("500")
+            app.note.set.assert_called_once_with("保存失败")
+            self.assertEqual(app.settings["hunt"], saved["hunt"])
+
     def test_hunt_unlimited_setting_round_trips_and_only_skips_total_input(self):
         with TemporaryDirectory() as folder:
             data = Path(folder)
@@ -714,8 +741,10 @@ class Migration(unittest.TestCase):
             app.settings, _ = load_settings(data, data)
             app.tabs = Mock()
             app.tab_modes = {app.tabs.select.return_value: "hunt"}
-            fields = {key: Mock() for key in ("budget", "stock", "exit_seconds", "unlimited")}
+            fields = {key: Mock() for key in ("budget", "stock", "exit_seconds", "unlimited", "multiplier")}
             app.inputs = {"hunt": fields}
+            self.assertEqual(app.settings["hunt"]["multiplier"], 200)
+            fields["multiplier"].get.return_value = "500"
             fields["exit_seconds"].get.return_value = "6.5"
             fields["budget"].get.return_value = "25000"
             fields["stock"].get.return_value = "5"
@@ -726,7 +755,12 @@ class Migration(unittest.TestCase):
             fields["budget"].get.return_value = ""
             app.save()
             saved, _ = load_settings(data, data)
-            self.assertEqual(saved["hunt"], {"budget": None, "stock": 5, "exit_seconds": 6.5})
+            self.assertEqual(saved["hunt"], {"budget": None, "stock": 5, "exit_seconds": 6.5, "multiplier": 500})
+            for invalid in ("0", "1", "300", "500.5", "2000"):
+                fields["multiplier"].get.return_value = invalid
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    app.values()
+            fields["multiplier"].get.return_value = "500"
             for invalid in ("0", "-1", "nan", "inf", "", "几秒"):
                 fields["exit_seconds"].get.return_value = invalid
                 with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "退场时间"):
@@ -768,7 +802,7 @@ class Migration(unittest.TestCase):
             self.assertEqual(settings["fish"]["max_casts"], 44)
             self.assertNotIn("token", settings["fish"])
             self.assertEqual(settings["ruins"], {"budget": None, "retreat_below": 35, "s_retreat_below": 60})
-            self.assertEqual(settings["hunt"], {"budget": 1200, "stock": 6, "exit_seconds": 8})
+            self.assertEqual(settings["hunt"], {"budget": 1200, "stock": 6, "exit_seconds": 8, "multiplier": 200})
             self.assertEqual(Ledger(target / "hunt/session.json").load(), ledger)
             self.assertEqual((target / "hunt/templates/button.png").read_bytes(), b"local template")
             self.assertEqual((target / "hunt/templates/floor.png").read_bytes(), b"local floor template")

@@ -8,6 +8,7 @@ from time import time
 
 from toolbox.local import DEFAULT_HUNT_EXIT_SECONDS, parse_exit_seconds, write_json
 from toolbox.recognition import RecognitionWait
+from . import DEFAULT_HUNT_MULTIPLIER, HUNT_MULTIPLIERS
 from .coins import BALANCE_STEP
 
 
@@ -19,12 +20,13 @@ LOW_BALANCE_BLOCK = "金猎币余额不足以开启自动开火"
 BALANCE_WAIT = "金猎币余额待确认，正在重新截图"
 LOBBY_SETTLEMENT = "等待大厅结算"
 ACTION_TIMEOUT = 10
-# Existing calibrations only need the route between the two playable rooms.
+# Existing 200x calibrations still work without a 500x room.
 LOBBY_ROUTE = (1, 2, 5, 10, 20, 50, 100, 200)
 LOBBY_MULTIPLIERS = (*LOBBY_ROUTE, 500)
+ARENA_MULTIPLIERS = (1, *HUNT_MULTIPLIERS)
+ENTRY_ACTIONS = {f"enter_{m}": m for m in ARENA_MULTIPLIERS}
 CAROUSEL_ACTIONS = frozenset(("select_lower", "select_higher"))
 FARM_ACTIONS = frozenset(("sweep", "rage"))
-SHOT_200 = 200
 SHAMAN_SCORE = 300000
 SCORE_POPUP_WINDOW = 2.5
 RETICLE_SWITCH_WINDOW = 3.2
@@ -70,6 +72,14 @@ class Scene:
     reticle_away_from_opening: bool = False
     # Body and reticle share the 432-pixel-wide video coordinate system.
     shaman_body: tuple[int, int] | None = field(default=None, compare=False)
+    room_500_locked: bool = False
+
+    @property
+    def hunt_arena(self):
+        return self.screen == "arena" and self.multiplier in HUNT_MULTIPLIERS
+
+    def room_locked(self, multiplier):
+        return (multiplier == 200 and self.room_200_locked or multiplier == 500 and self.room_500_locked)
 
 
 @dataclass
@@ -118,6 +128,21 @@ class Session:
     other_shaman_at: float | None = None
     target_started_at: float | None = None
     last_retarget_at: float | None = None
+    hunt_multiplier: int = DEFAULT_HUNT_MULTIPLIER
+
+    def in_hunt_room(self, scene):
+        return scene.hunt_arena and self.room == scene.multiplier
+
+    def select_multiplier(self, multiplier):
+        """Change the destination only. Outstanding debits still belong to self.room."""
+        if multiplier == self.hunt_multiplier:
+            return
+        self.hunt_multiplier = multiplier
+        if self.target == 1:
+            return
+        self.target = multiplier
+        if self.pending and (self.pending.action in CAROUSEL_ACTIONS or self.pending.action in ENTRY_ACTIONS):
+            self.pending = None
 
     @property
     def remaining_budget(self):
@@ -126,7 +151,7 @@ class Session:
     @property
     def auto_firing(self):
         started = self.auto_balance is not None or self.auto_started_at is not None
-        return started and self.room == 200 and not self.lobby_seen and self.lock_end_balance is None
+        return started and self.room in HUNT_MULTIPLIERS and not self.lobby_seen and self.lock_end_balance is None
 
     def lock_time_elapsed(self, now):
         # Switching the target never restarts the estimate of unbilled shots.
@@ -149,7 +174,7 @@ class Session:
             self.pending = None
             return
         point = scene.reticle_point
-        if (now <= pending.sent_at or (scene.screen, scene.multiplier) != ("arena", 200)
+        if (now <= pending.sent_at or not self.in_hunt_room(scene)
                 or scene.lock_active is not True or not scene.reticle_mode or point is None
                 or math.dist(point, pending.body) > 55):
             return
@@ -168,7 +193,7 @@ class Session:
 
     def final_debit_confirmed(self, scene):
         return (self.lock_end_balance is not None and self.auto_balance < self.lock_end_balance
-                and (scene.screen, scene.multiplier) == ("arena", 200) and scene.lock_active is False
+                and self.in_hunt_room(scene) and scene.lock_active is False
                 and self.balance_sample(scene) == self.auto_balance)
 
     def recent_shaman_reticle(self, now):
@@ -231,7 +256,8 @@ class Session:
             return
         if self.auto_firing and scene.lock_active is True and scene.lock_on_shaman:
             self.shaman_locked_at = now
-        score_jump = (self.shaman_seen and self.player_score is not None and scene.player_score is not None
+        score_jump = (self.room == 200 and self.shaman_seen
+                      and self.player_score is not None and scene.player_score is not None
                       and abs(scene.player_score - self.player_score - SHAMAN_SCORE) < 100)
         if score_jump:
             self.shaman_score_jump_at = now
@@ -249,9 +275,9 @@ class Session:
 
     def shaman_exit_reason(self):
         if self.shaman_kill_by == "reticle":
-            return "准星已切换目标，场内无其他萨满，退出 200 倍场"
+            return f"准星已切换目标，场内无其他萨满，退出 {self.room} 倍场"
         actor = {"self": "己方", "other": "其他玩家"}.get(self.shaman_kill_by, "")
-        return f"已确认{actor}击杀萨满且场内无其他萨满，退出 200 倍场"
+        return f"已确认{actor}击杀萨满且场内无其他萨满，退出 {self.room} 倍场"
 
     def balance_sample(self, scene):
         if self.auto_balance_step != BALANCE_STEP:
@@ -259,9 +285,9 @@ class Session:
         if scene.coins is None or self.auto_balance is None:
             return scene.coins_quantized
         # A 万 display is within 99 coins of the exact balance. Of its two
-        # neighboring hundreds, only one can differ by whole 200-coin shots.
+        # neighboring hundreds, only one can differ by whole shots at the room rate.
         lower = scene.coins // BALANCE_STEP * BALANCE_STEP
-        if lower != scene.coins and (self.auto_balance - lower) % SHOT_200:
+        if lower != scene.coins and (self.auto_balance - lower) % self.room:
             return lower + BALANCE_STEP
         return lower
 
@@ -277,8 +303,8 @@ class Session:
         if observed is None:
             return RecognitionWait(f"{LOBBY_SETTLEMENT} · 等待可核对的大厅余额")
         debit = self.auto_balance - observed
-        if debit < 0 or debit % SHOT_200:
-            problem = "余额上升" if debit < 0 else f"差额 {debit:,} 不是每发 {SHOT_200} 的整数倍"
+        if debit < 0 or debit % self.room:
+            problem = "余额上升" if debit < 0 else f"差额 {debit:,} 不是每发 {self.room} 的整数倍"
             return RecognitionWait(f"{LOBBY_SETTLEMENT} · 上次记录 {self.auto_balance:,}，大厅 {observed:,}，{problem}")
         return RecognitionWait(f"{LOBBY_SETTLEMENT} · 正在复核末笔扣费")
 
@@ -286,11 +312,11 @@ class Session:
         observed = self.balance_sample(scene)
         if self.auto_balance is None or observed is None:
             return
-        if scene.screen != "lobby" and not (scene.screen in {"arena", "reward"} and scene.multiplier == 200):
+        if scene.screen != "lobby" and not (scene.screen in {"arena", "reward"} and scene.multiplier == self.room):
             return
-        # The calibrated 100-coin bucket advances by exactly two units per 200-coin shot.
+        # Lobby selection can change before the last debit arrives. Use the arena we left.
         debit = self.auto_balance - observed
-        if debit >= 0 and debit % SHOT_200 == 0:
+        if debit >= 0 and debit % self.room == 0:
             # A large debit in one sample needs a second capture.
             if debit >= LARGE_DEBIT and observed != previous_balance:
                 return observed
@@ -303,7 +329,7 @@ class Session:
         """Reconcile game evidence and return any balance needing a new capture."""
         now = time() if now is None else now
         if (self.auto_firing and self.auto_balance is None and self.budget is None
-                and (scene.screen, scene.multiplier) == ("arena", 200)):
+                and self.in_hunt_room(scene)):
             # A first readable balance after opening covers only subsequent shots.
             self.auto_balance_step = 1 if scene.coins is not None else BALANCE_STEP
             self.auto_balance = scene.coins if scene.coins is not None else scene.coins_quantized
@@ -315,12 +341,12 @@ class Session:
             self.auto_balance = self.lock_end_balance = None
             unconfirmed_balance = None
         if (not self.lobby_seen and scene.screen in {"arena", "reward"}
-                and self.room == scene.multiplier == 200):
+                and self.room in HUNT_MULTIPLIERS and self.room == scene.multiplier):
             # The carousel has no stock counter. Keep the last confirmed count's
             # destination even if the fast exit check skips OCR.
             if (scene.screen == "arena" and scene.locks is not None
                     and (self.auto_started_at is not None or self.auto_balance is not None)):
-                self.target = 1 if scene.locks == 0 else 200
+                self.target = 1 if scene.locks == 0 else self.hunt_multiplier
             self.observe_shaman(scene, now)
         pending = self.pending
         if pending:
@@ -358,14 +384,15 @@ class Session:
                 self.pending = None
             elif action == "exit":
                 in_lobby = scene.screen == "lobby" and self.auto_balance is None
-                retry_200 = (scene.screen == "arena" and self.room == scene.multiplier == 200
-                             and pending.sent_at is not None and now - pending.sent_at >= ACTION_TIMEOUT)
-                if in_lobby or retry_200:
+                retry_exit = (self.in_hunt_room(scene) and pending.sent_at is not None
+                              and now - pending.sent_at >= ACTION_TIMEOUT)
+                if in_lobby or retry_exit:
                     self.pending = None
-            elif action in {"enter_1", "enter_200"} and scene.screen == "arena":
-                expected = 1 if action == "enter_1" else 200
-                if scene.multiplier == expected:
-                    self.pending = None
+            elif ((action in ENTRY_ACTIONS or action in CAROUSEL_ACTIONS)
+                  and scene.screen == "arena" and scene.multiplier in ARENA_MULTIPLIERS):
+                # Once inside, use the confirmed room. A delayed entry can land
+                # in the old room after the user changed the destination.
+                self.pending = None
             elif (action in CAROUSEL_ACTIONS and scene.screen == "lobby"
                   and scene.multiplier in LOBBY_MULTIPLIERS
                   and scene.multiplier != pending.opening_multiplier):
@@ -377,8 +404,8 @@ class Session:
         if self.pending:
             return unconfirmed_balance
         if self.auto_balance is not None:
-            # The inactive icon may arrive before the final 200-coin debit.
-            if (scene.screen, scene.multiplier) == ("arena", 200):
+            # The inactive icon may arrive before the final debit.
+            if self.in_hunt_room(scene):
                 if scene.lock_active is True:
                     self.lock_end_balance = None
                 elif (self.lock_end_balance is None and scene.lock_active is False and not scene.lock_on_shaman
@@ -392,7 +419,7 @@ class Session:
             self.target_started_at = self.last_retarget_at = None
             self.opening_portrait = self.opening_body = self.other_shaman_at = None
             self.lobby_seen = True
-        elif scene.screen == "arena" and scene.multiplier in {1, 200}:
+        elif scene.screen == "arena" and scene.multiplier in ARENA_MULTIPLIERS:
             if self.lobby_seen or self.room is None:
                 self.room = scene.multiplier
                 self.shaman_seen = False
@@ -408,7 +435,7 @@ class Session:
                 self.opening_portrait = self.opening_body = self.other_shaman_at = None
                 self.room_exit_reason = None
                 self.lobby_seen = False
-                if self.room == 200:
+                if self.room in HUNT_MULTIPLIERS:
                     self.observe_shaman(scene, now)
 
     def firing_block(self, scene, now):
@@ -419,7 +446,7 @@ class Session:
         outstanding = self.outstanding_timed_spend(scene, now)
         if ((balance is None and outstanding is None and self.budget is not None)
                 or (balance is not None and balance != self.auto_balance)):
-            return "扣费无法确认，退出 200 倍场"
+            return f"扣费无法确认，退出 {self.room} 倍场"
         margin = scene.auto_total_margin or scene.auto_stop_margin
         if margin is None:
             return "缺少自动开火的退场预留，保护退场"
@@ -433,7 +460,7 @@ class Session:
     def after_lock(self, scene, now, balance_rechecked):
         """The button became available again. Keep the last debit baseline until the next reservation."""
         if not self.another_shaman(scene, now):
-            return "exit", "已确认锁定效果结束，退出 200 倍场"
+            return "exit", f"已确认锁定效果结束，退出 {self.room} 倍场"
         if scene.lock_active is not False or scene.lock_on_shaman:
             return None, "等待确认上次锁定已结束"
         if scene.locks == 0:
@@ -466,11 +493,13 @@ class Session:
         budget_left = self.remaining_budget
         if self.auto_balance is not None and scene.screen == "lobby":
             return None, self.lobby_debit_wait(scene)
-        if (self.lock_end_balance is not None and not self.pending
-                and (scene.screen, scene.multiplier, self.room) == ("arena", 200, 200)):
+        if (scene.hunt_arena and scene.multiplier != self.hunt_multiplier
+                and (self.pending is None or self.pending.action in {"lock", "retarget"})):
+            return "exit", f"已选 {self.hunt_multiplier} 倍，先退出 {scene.multiplier} 倍场"
+        if self.lock_end_balance is not None and not self.pending and self.in_hunt_room(scene):
             return self.after_lock(scene, now, balance_rechecked)
         if self.auto_firing:
-            if (scene.screen == "arena" and scene.multiplier == self.room == 200
+            if (self.in_hunt_room(scene)
                     and (self.pending is None or self.pending.action in {"lock", "retarget"})):
                 if block := self.firing_block(scene, now):
                     return "exit", block
@@ -480,7 +509,7 @@ class Session:
                     return "retarget", "点击萨满本体切换锁定"
                 if self.lock_time_elapsed(now) and not another:
                     event = "本次开锁" if self.target_started_at is None else "切换目标后"
-                    return "exit", f"{event}已满 {self.exit_seconds} 秒，退出 200 倍场"
+                    return "exit", f"{event}已满 {self.exit_seconds} 秒，退出 {self.room} 倍场"
                 if self.rotate and no_shaman:
                     return "exit", self.shaman_exit_reason()
                 if self.pending is None and scene.lock_active is False and not scene.lock_on_shaman:
@@ -501,11 +530,13 @@ class Session:
                         return None, "正在复核场上是否还有萨满和锁定目标"
                     if scene.reticle_mode:
                         return "exit", "连续读到准星但未确认锁中萨满，保护退场"
-                    return "exit", "锁定目标无法确认为萨满，退出 200 倍场"
+                    return "exit", f"锁定目标无法确认为萨满，退出 {self.room} 倍场"
                 if self.auto_balance is None:
                     return None, "余额未读清，按设定时间退场"
                 return None, "正在核对锁定自动开火的扣费"
         if self.pending:
+            if self.pending.action in ENTRY_ACTIONS:
+                return None, f"等待确认已进入 {ENTRY_ACTIONS[self.pending.action]} 倍场"
             if self.pending.action == "shot":
                 expected = self.pending.opening_coins - self.pending.reserved
                 current = "待读取" if scene.coins is None else f"{scene.coins:,}"
@@ -514,8 +545,6 @@ class Session:
                 "lock": "等待游戏确认锁定已使用",
                 "retarget": "等待准星确认切换到萨满",
                 "exit": "等待确认已退回围猎大厅",
-                "enter_1": "等待确认已进入 1 倍场",
-                "enter_200": "等待确认已进入 200 倍场",
                 "reward": "等待关闭奖励页",
                 "select_lower": "等待确认倍率向左切换",
                 "select_higher": "等待确认倍率向右切换",
@@ -526,31 +555,33 @@ class Session:
             if scene.locks == 0:
                 self.target = 1
             elif scene.locks is not None and scene.locks >= self.stock_goal:
-                self.target = 200
+                self.target = self.hunt_multiplier
             if budget_left is not None and budget_left <= 0:
                 return None, "本轮总预算已用完"
-            if self.target == 200 and scene.room_200_locked:
-                return None, "锁定库存已达目标，等待 200 倍场解锁"
+            if scene.room_locked(self.target):
+                return None, f"锁定库存已达目标，等待 {self.target} 倍场解锁"
             if scene.multiplier in LOBBY_MULTIPLIERS and scene.multiplier != self.target:
                 action = "select_lower" if scene.multiplier > self.target else "select_higher"
                 return action, f"切换围猎大厅到 {self.target} 倍"
+            if self.target == 500 and scene.multiplier != 500:
+                return None, RecognitionWait("等待确认 500 倍大厅")
             return f"enter_{self.target}", f"进入 {self.target} 倍场"
-        if scene.screen != "arena" or scene.multiplier not in {1, 200}:
+        if scene.screen != "arena" or scene.multiplier not in ARENA_MULTIPLIERS:
             return None, RecognitionWait("等待确认围猎页面和倍率")
         if self.room != scene.multiplier:
             return None, RecognitionWait("房间倍率变了，请先回围猎大厅核对房间")
-        if self.room == 200 and no_shaman and self.rotate:
+        if scene.hunt_arena and no_shaman and self.rotate:
             if scene.locks == 0 and scene.lock_active is False:
                 self.target = 1
             reason = self.shaman_exit_reason()
             return "exit", reason
-        if self.room == 200 and budget_left is not None and budget_left <= 0:
+        if scene.hunt_arena and budget_left is not None and budget_left <= 0:
             return None, "本轮总预算已用完"
         if scene.locks is None:
             return None, RecognitionWait("等待读取锁定库存")
         if self.room == 1:
             if scene.locks >= self.stock_goal:
-                self.target = 200
+                self.target = self.hunt_multiplier
                 return "exit", "锁定库存已达目标，退出 1 倍场"
             self.target = 1
             if scene.coins == 0:
@@ -564,7 +595,7 @@ class Session:
             if (self.target == 1 and scene.lock_active is False
                     and scene.locks < self.stock_goal):
                 return "exit", "先回 1 倍场攒到目标锁定库存"
-            self.target = 200
+            self.target = self.hunt_multiplier
             if scene.locks == 0 and scene.lock_active is False:
                 self.target = 1
                 return "exit", "锁定已耗尽且效果结束，回 1 倍场补充"
@@ -611,7 +642,7 @@ class Session:
         if pending is None:
             return None
         if pending.action == "lock":
-            if (self.auto_firing and scene.screen == "arena" and scene.multiplier == 200
+            if (self.auto_firing and self.in_hunt_room(scene)
                     and (pending.sent_at is None or now - pending.sent_at >= ACTION_TIMEOUT)):
                 return "exit"
             return None
@@ -683,7 +714,7 @@ class Ledger:
             if data["pending"].get("action") == "retarget":
                 body = data["pending"].get("body")
                 if (not isinstance(body, list) or len(body) != 2 or any(type(n) is not int or n < 0 for n in body)
-                        or body[0] >= 432 or data.get("room") != 200):
+                        or body[0] >= 432 or data.get("room") not in HUNT_MULTIPLIERS):
                     raise ValueError("切换萨满坐标无效")
                 data["pending"]["body"] = tuple(body)
             data["pending"] = Pending(**data["pending"])
@@ -693,14 +724,16 @@ class Ledger:
                 or session.budget is not None and (type(session.budget) is not int or session.budget < 0)
                 or any(type(value) is not int or value < 0 for value in
                        (session.stock_goal, session.spent, session.auto_start_spent))
-                or session.room not in {None, 1, 200} or session.target not in {1, 200}
+                or type(session.hunt_multiplier) is not int or session.hunt_multiplier not in HUNT_MULTIPLIERS
+                or session.room is not None and (type(session.room) is not int or session.room not in ARENA_MULTIPLIERS)
+                or type(session.target) is not int or session.target not in (1, session.hunt_multiplier)
                 or type(session.spend_incomplete) is not bool
                 or session.auto_balance is not None and
-                (type(session.auto_balance) is not int or session.auto_balance < 0 or session.room != 200)
+                (type(session.auto_balance) is not int or session.auto_balance < 0 or session.room not in HUNT_MULTIPLIERS)
                 or session.lock_end_balance is not None and
                 (type(session.lock_end_balance) is not int or session.auto_balance is None
                  or session.lock_end_balance < session.auto_balance
-                 or (session.lock_end_balance - session.auto_balance) % SHOT_200 != 0)
+                 or (session.lock_end_balance - session.auto_balance) % session.room != 0)
                 or type(session.auto_balance_step) is not int or session.auto_balance_step not in {1, BALANCE_STEP}
                 or any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
                        for value in (session.rage_until, session.lock_until, session.last_sweep_at,
@@ -714,7 +747,7 @@ class Ledger:
             raise ValueError("预算或房间记录无效")
         pending = session.pending
         if pending and (pending.action not in
-                        {"shot", "lock", "retarget", "exit", "enter_1", "enter_200", "reward"}
+                        {"shot", "lock", "retarget", "exit", "reward", *ENTRY_ACTIONS}
                         | CAROUSEL_ACTIONS | FARM_ACTIONS
                         or pending.sent_at is not None and
                         (type(pending.sent_at) not in (int, float) or not math.isfinite(pending.sent_at)

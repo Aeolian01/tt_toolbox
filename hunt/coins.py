@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Read integer and two-decimal 万 balances used for 200-coin debits."""
+"""Read integer and two-decimal 万 balances for the selected hunt room."""
 from functools import cache
 from pathlib import Path
 import re

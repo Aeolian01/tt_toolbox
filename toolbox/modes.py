@@ -157,7 +157,7 @@ class ModeRuntime:
         elif self.mode == "mvp":
             runtime.begin(values["uids"])
         else:
-            runtime.begin(values["budget"], values["stock"], False, values["exit_seconds"])
+            runtime.begin(values["budget"], values["stock"], False, values["exit_seconds"], values["multiplier"])
         return ""
 
     def pause(self):
@@ -208,7 +208,7 @@ class ModeRuntime:
             self.runtime.command("new", values["budget"])
         elif self.mode == "hunt":
             self.gate.set(False)
-            self.runtime.reset_round(values["budget"], values["stock"], values["exit_seconds"])
+            self.runtime.reset_round(values["budget"], values["stock"], values["exit_seconds"], values["multiplier"])
         return ""
 
     def status(self):
@@ -281,9 +281,10 @@ class ModeRuntime:
         detail = f"{multiplier} · 锁定库存 {stock} · 金猎币 {coins}"
         if scene.screen == "lobby":
             detail = f"{multiplier} · 金猎币 {coins}"
-            if scene.multiplier == 500:
-                detail += " · 只切换倍率，不进场"
-        return Status(phase, status.reason, counts, status.image, starting or runtime.allowed(), detail)
+        running = starting or runtime.allowed()
+        if running and not starting:
+            detail += f" · 目标 {status.hunt_multiplier} 倍"
+        return Status(phase, status.reason, counts, status.image, running, detail)
 
 
 class Coordinator:

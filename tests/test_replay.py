@@ -24,6 +24,10 @@ ROOM_1 = Scene("arena", 1, 90000, 4, 1)
 ROOM_200 = Scene("arena", 200, 90000, 4, 200, shaman=True,
                  lock_active=True, lock_on_shaman=True, lock_target_readable=True, auto_stop_margin=400)
 READY_200 = replace(ROOM_200, lock_active=False, lock_on_shaman=False, shaman_lock_ready=True)
+READY_500 = replace(READY_200, multiplier=500, cost=500, auto_spend_rate=1500,
+                    auto_stop_margin=1500, auto_total_margin=6500, reticle_mode=True)
+ROOM_500 = replace(READY_500, locks=3, lock_active=True, lock_on_shaman=True,
+                   shaman_lock_ready=False, reticle_point=(130, 310), reticle_stable=True)
 LOBBY = Scene("lobby", locks=5)
 SWEEP = ((15, 60), (85, 60))
 
@@ -49,7 +53,7 @@ class Replay(unittest.TestCase):
             controls = {"shot": (10, 10), "lock": (20, 20), "exit": (30, 30),
                         "sweep": SWEEP, "rage": (25, 25)}
         elif scene.screen == "lobby":
-            controls = {"enter_1": (40, 40), "enter_200": (50, 50),
+            controls = {"enter_1": (40, 40), "enter_200": (50, 50), "enter_500": (60, 60),
                         "select_lower": (41, 41), "select_higher": (51, 51)}
         elif scene.screen == "reward":
             controls = {"reward": (60, 60)}
@@ -493,7 +497,7 @@ class Replay(unittest.TestCase):
         self.feed(Scene("lobby", 200))
         self.assertEqual(self.clicks[-1], (50, 50))
 
-    def test_500_lobby_only_steps_left_and_waits_for_confirmed_200_after_restart(self):
+    def test_200_selection_steps_left_from_500_and_waits_for_confirmed_200_after_restart(self):
         self.in_200(spent=1200)
         highest = Scene("lobby", 500)
         self.feed(highest, fresh=Scene("lobby", 200))
@@ -515,6 +519,161 @@ class Replay(unittest.TestCase):
         self.feed(Scene("lobby", 200))
         self.assertEqual(self.clicks, [(41, 41), (41, 41)])
         self.assertEqual(self.session.target, 1)
+
+    def test_500_selection_farms_at_one_passes_200_and_returns_to_farm_after_lock(self):
+        self.session.select_multiplier(500)
+        self.feed(ROOM_1)
+        self.feed(replace(ROOM_1, locks=5))
+        self.reload()
+        self.assertEqual(self.session.hunt_multiplier, 500)
+        self.feed(Scene("lobby", 200))
+        self.feed(Scene("lobby", 500, room_500_locked=True))
+        self.feed(Scene("lobby", 500), fresh=Scene("lobby", 500, room_500_locked=True))
+        self.assertEqual(self.clicks, [SWEEP, (30, 30), (51, 51)])
+        self.feed(Scene("lobby", 500))
+        self.reload()
+        self.assertEqual(self.session.pending.action, "enter_500")
+        self.feed(READY_500)
+        self.assertEqual(self.clicks[-2:], [(60, 60), (20, 20)])
+        self.reload()
+        self.feed(replace(ROOM_500, coins=89500, locks=0))
+        self.assertEqual((self.session.target, self.session.spent), (1, 500))
+        self.feed(replace(ROOM_500, coins=88500, locks=0, lock_on_shaman=False, lock_active=False))
+        self.feed(Scene("lobby", 500, coins=88000))
+        self.assertEqual(self.clicks[-2:], [(30, 30), (41, 41)])
+        self.assertEqual((self.session.spent, self.session.hunt_multiplier), (2000, 500))
+
+    def test_500_debits_follow_the_active_room_across_selection_changes(self):
+        self.controller.session = Session("local-pixel", room=500, target=500, hunt_multiplier=500, spent=200)
+        self.feed(READY_500)
+        self.feed(replace(ROOM_500, coins=89500))
+        self.assertEqual(self.session.spent, 700)
+        self.session.select_multiplier(200)
+        self.feed(replace(ROOM_500, coins=89000, other_shaman=True))
+        self.assertEqual(self.clicks, [(20, 20), (30, 30)])
+        self.reload()
+        self.assertEqual((self.session.room, self.session.target), (500, 200))
+        self.assertIn("每发 500", self.feed(Scene("lobby", 200, coins=88800)))
+        self.assertEqual(self.session.spent, 1200)
+        self.feed(Scene("lobby", 200, coins=88500))
+        self.assertEqual((self.session.spent, self.clicks[-1]), (1700, (50, 50)))
+        self.feed(READY_200)
+        self.feed(replace(ROOM_200, locks=3, coins=89800))
+        self.assertEqual(self.session.spent, 1900)
+
+    def test_500_uses_the_higher_reserve_and_rate_even_when_another_target_is_present(self):
+        self.controller.session = Session("local-pixel", room=500, target=500, hunt_multiplier=500, budget=6500)
+        self.assertEqual(self.feed(READY_500), TOTAL_BUDGET_BLOCK)
+        self.session.budget = 20000
+        self.feed(replace(READY_500, coins=6400))
+        self.assertEqual(self.clicks, [])
+        with patch("hunt.runtime.time", return_value=100):
+            self.feed(READY_500)
+        active = replace(ROOM_500, other_shaman=True, coins=None)
+        self.assertIsNone(self.session.decision(active, 108.99)[0])
+        self.assertEqual(self.session.decision(active, 109), ("exit", "总预算剩余达到退场预留"))
+        self.assertEqual(self.session.decision(replace(active, other_shaman=False), 108),
+                         ("exit", "本次开锁已满 8 秒，退出 500 倍场"))
+
+    def test_500_does_not_lock_or_confirm_a_charge_in_a_different_room(self):
+        self.controller.session = Session("local-pixel", room=500, target=500, hunt_multiplier=500)
+        self.feed(READY_500, fresh=READY_200)
+        self.assertEqual(self.clicks, [])
+        self.feed(READY_500)
+        self.session.reconcile(replace(ROOM_200, coins=88000))
+        self.assertEqual((self.session.spent, self.session.auto_balance), (0, 90000))
+        self.assertEqual(self.session.pending.action, "lock")
+
+    def test_500_live_debit_trace_includes_last_shots_on_the_way_out(self):
+        self.controller.session = Session("local-pixel", room=500, target=500, hunt_multiplier=500)
+        ready = replace(READY_500, coins=None, coins_quantized=916200, locks=7)
+        with patch("hunt.runtime.time", return_value=100):
+            self.feed(ready)
+        active = replace(ROOM_500, coins=None, locks=6)
+        for when, balance in ((101.5, 915200), (102.4, 914200), (103, 913200)):
+            self.session.reconcile(replace(active, coins_quantized=balance), when)
+            self.assertEqual(self.session.spent, 916200 - balance)
+        self.assertIsNone(self.session.pending)
+        self.session.reserve("exit", active, 104.4)
+        self.controller.ledger.save(self.session)
+        self.reload()
+        self.session.reconcile(Scene("lobby", 500, coins_quantized=909700), 108.3)
+        self.assertEqual(self.session.spent, 6500)
+        self.assertIsNone(self.session.auto_balance)
+        self.assertIsNone(self.session.pending)
+
+    def test_500_switch_restarts_timer_only_on_second_reticle_confirmation(self):
+        self.controller.session = Session("local-pixel", budget=50000, room=500, target=500, hunt_multiplier=500,
+                                          auto_started_at=100, auto_balance=78000, spent=12000)
+        other = replace(ROOM_500, other_shaman=True, shaman_body=(340, 330), coins=78000)
+        self.assertEqual(self.session.decision(other, 108)[0], "retarget")
+        self.session.reserve("retarget", other, 108)
+        self.controller.ledger.save(self.session)
+        self.reload()
+        near = replace(ROOM_500, reticle_point=(338, 331), other_shaman=False, coins=77500)
+        self.session.reconcile(near, 108.2)
+        self.assertIsNone(self.session.target_started_at)
+        self.session.reconcile(replace(near, reticle_point=(339, 328)), 108.5)
+        self.assertEqual((self.session.target_started_at, self.session.auto_started_at), (108.5, 100))
+        self.assertEqual(self.session.outstanding_timed_spend(near, 109), 1000)
+        self.assertIsNone(self.session.decision(near, 116.49)[0])
+        self.assertEqual(self.session.decision(near, 116.5), ("exit", "切换目标后已满 8 秒，退出 500 倍场"))
+
+    def test_500_resume_settles_legacy_200_debit_before_navigating(self):
+        self.in_200(spent=1200, pending=Pending("exit"), auto_balance=90200, auto_balance_step=100)
+        self.controller.ledger.save(self.session)
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        del data["hunt_multiplier"]
+        self.path.write_text(json.dumps(data), encoding="utf-8")
+        self.reload()
+        self.assertEqual(self.session.hunt_multiplier, 200)
+        worker = Worker(Mock(), self.path.parent)
+        worker.profile = Mock(verified=True, verified_500=True)
+        worker.controller = self.controller
+        worker.begin(20000, 5, False, multiplier=500)
+        self.assertIsNone(worker.begin_request(worker.command.get_nowait(), "local-pixel"))
+        self.reload()
+        self.assertEqual((self.session.room, self.session.target, self.session.pending.action), (200, 500, "exit"))
+        self.assertIn("每发 200", self.feed(Scene("lobby", 200, coins_quantized=89700)))
+        self.assertEqual(self.clicks, [])
+        self.feed(Scene("lobby", 200, coins_quantized=89600))
+        self.assertEqual((self.session.spent, self.clicks), (1800, [(51, 51)]))
+        self.feed(Scene("lobby", 500))
+        self.feed(READY_500)
+        self.assertEqual((self.session.room, self.clicks[-1]), (500, (20, 20)))
+
+    def test_500_fails_closed_without_full_calibration_before_navigation(self):
+        device = Mock(serial="emulator-5554")
+        device.instance_name.return_value = "Pixel"
+        worker = Worker(device, self.path.parent)
+        worker.load = Mock(return_value=None)
+        worker.profile = Mock(verified=True, verified_500=False)
+        worker.reading = Mock(return_value=(Reading(Scene(), {}), True))
+        worker.navigator.step = Mock()
+        worker.image = np.zeros((5, 5, 3), np.uint8)
+        worker.begin(20000, 5, False, multiplier=500)
+        with patch.object(worker.stop, "wait", side_effect=lambda _: worker.stop.set()):
+            worker.run()
+        self.assertIn("不支持 500 倍", worker.status.reason)
+        self.assertFalse(worker.status.running)
+        self.assertFalse(self.path.exists())
+        worker.navigator.step.assert_not_called()
+        device.tap.assert_not_called()
+        for action, scene in (("enter_500", Scene("lobby", 500)), ("select_higher", Scene("lobby", 200)),
+                              ("lock", READY_500)):
+            self.assertIn("不支持 500 倍", worker.action_block(action, scene))
+        self.assertIsNone(worker.action_block("select_lower", Scene("lobby", 500)))
+        self.assertIsNone(worker.action_block("enter_200", Scene("lobby", 200)))
+
+    def test_500_wrong_entry_exits_instead_of_waiting_or_firing(self):
+        self.session.select_multiplier(500)
+        self.feed(Scene("lobby", 500, locks=5))
+        self.assertEqual(self.session.pending.action, "enter_500")
+        self.feed(READY_200)
+        self.assertEqual(self.clicks, [(60, 60), (30, 30)])
+        self.assertEqual(self.session.spent, 0)
+        self.feed(Scene("lobby", 200))
+        self.assertEqual(self.clicks[-1], (51, 51))
 
     def test_limited_budget_changes_rooms_without_opening_until_balance_recovers(self):
         self.in_200()
@@ -2066,7 +2225,7 @@ class Replay(unittest.TestCase):
         self.assertEqual((saved.spent, saved.pending), (10000, None))
         device.tap.assert_not_called()
 
-    def test_new_round_clears_all_records_before_recognition_and_remains_paused(self):
+    def test_new_round_clears_records_before_recognition_and_keeps_500_selection_paused(self):
         initial = Session("emulator-5554/Pixel", budget=40000, spent=23000,
                           room=200, target=200,
                           pending=Pending("exit", sent_at=100), auto_balance=90000)
@@ -2078,12 +2237,14 @@ class Replay(unittest.TestCase):
         worker.load = Mock(return_value=None)
         worker.profile = Mock(verified=True)
 
+        expected = Session(initial.device, None, 10, exit_seconds=12, hunt_multiplier=500)
+
         def read(device):
-            self.assertEqual(Ledger(self.path).load(), Session(initial.device, None, 10, exit_seconds=12))
+            self.assertEqual(Ledger(self.path).load(), expected)
             return Reading(Scene(), {}), True
 
         worker.reading = read
-        worker.reset_round(None, 10, 12)
+        worker.reset_round(None, 10, 12, 500)
         reset_request = worker.request
         worker.begin(40000, 10, False)
         self.assertIs(worker.request, reset_request)
@@ -2095,7 +2256,8 @@ class Replay(unittest.TestCase):
         with patch.object(worker.stop, "wait", side_effect=wait):
             worker.run()
         session = Ledger(self.path).load()
-        self.assertEqual(session, Session(initial.device, None, 10, exit_seconds=12))
+        self.assertEqual(session, expected)
+        self.assertEqual(worker.status.hunt_multiplier, 500)
         self.assertFalse(worker.status.running)
         self.assertIn("已清零", worker.status.reason)
         device.tap.assert_not_called()

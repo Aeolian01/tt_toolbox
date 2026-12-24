@@ -5,7 +5,8 @@ from math import dist
 from time import time
 
 from toolbox.recognition import RecognitionWait
-from .session import ACTION_TIMEOUT, BALANCE_WAIT, LOW_BALANCE_BLOCK, RAGE_INTERVAL
+from . import HUNT_MULTIPLIERS
+from .session import ACTION_TIMEOUT, BALANCE_WAIT, ENTRY_ACTIONS, LOW_BALANCE_BLOCK, RAGE_INTERVAL
 
 
 class Controller:
@@ -31,7 +32,8 @@ class Controller:
         scene = stable.scene
         sampled_at = stable.balance_captured_at
         if (sampled_at is not None
-                and (scene.screen == "lobby" or scene.multiplier == 200 and scene.screen in {"arena", "reward"})
+                and (scene.screen == "lobby" or scene.hunt_arena
+                     or scene.screen == "reward" and scene.multiplier in HUNT_MULTIPLIERS)
                 and (scene.coins is not None or scene.coins_quantized is not None)):
             if self.latest_balance_at is not None and sampled_at < self.latest_balance_at:
                 # The video can confirm the current target using an older screenshot's balance.
@@ -92,7 +94,7 @@ class Controller:
                     and (latest.balance_captured_at is None or latest.balance_captured_at <= stable.balance_captured_at)):
                 return RecognitionWait(BALANCE_WAIT, frame=latest.image)
             stable = self.update(latest)
-            if (stable.scene.screen, stable.scene.multiplier) != ("arena", 200):
+            if not session.in_hunt_room(stable.scene):
                 return "画面已变化，正在重新识别"
             now = time()
             self.reconcile(stable, now)
@@ -130,7 +132,7 @@ class Controller:
         if point is None:
             return RecognitionWait(f"{reason}，等待复核当前按钮")
         auto_exit = (action == "exit" and (session.auto_firing or session.lock_end_balance is not None)
-                     and stable.scene.screen == "arena" and stable.scene.multiplier == 200)
+                     and stable.scene.hunt_arena)
         switching = action == "retarget"
         # Budget protection may use the verified video button immediately. A
         # target-based exit must check for a new Shaman even on the video path.
@@ -142,9 +144,9 @@ class Controller:
         else:
             latest = refresh_exit() if (auto_exit or switching) and refresh_exit is not None else refresh()
             confirmed = self.update(latest)
-            if action == "enter_200" and latest.scene.room_200_locked:
+            if action in ENTRY_ACTIONS and latest.scene.room_locked(ENTRY_ACTIONS[action]):
                 return "画面已变化，正在重新识别"
-        same_scene = ((confirmed.scene.screen, confirmed.scene.multiplier) == ("arena", 200)
+        same_scene = (confirmed.scene.hunt_arena and confirmed.scene.multiplier == stable.scene.multiplier
                       if auto_exit or switching else confirmed.scene == stable.scene)
         if switching and same_scene:
             # The second frame can contain both a moving body and another debit.
@@ -190,7 +192,7 @@ class Controller:
         if not allowed():
             return "已暂停，等待开始或继续"
         before = replace(session)
-        room_exit = action == "exit" and (confirmed.scene.screen, confirmed.scene.multiplier) == ("arena", 200)
+        room_exit = action == "exit" and confirmed.scene.hunt_arena
 
         def undo_reservation():
             # reserve() replaces Pending and resets the per-lock tracking state.

@@ -12,6 +12,7 @@ from tempfile import NamedTemporaryFile
 
 import cv2
 
+from hunt import DEFAULT_HUNT_MULTIPLIER, HUNT_MULTIPLIERS
 from .android import supported_serial
 from .mainline_catalog import (BACKUP_POOL, DEFAULT_BACKUP_CORE, migrate_backup, normalize_backup_priority,
                                validate_backup_candidates, validate_backup_core, validate_backup_rows)
@@ -35,7 +36,8 @@ DEFAULTS = {
     "mainline": {"backup_candidates": list(BACKUP_POOL), "backup_rows": {}, "backup_core": list(DEFAULT_BACKUP_CORE),
                  "backup_priority": [], "save_clear_screenshots": False, "clear_screenshot_folder": ""},
     "mvp": {"uids": []},
-    "hunt": {"budget": 20000, "stock": 5, "exit_seconds": DEFAULT_HUNT_EXIT_SECONDS},
+    "hunt": {"multiplier": DEFAULT_HUNT_MULTIPLIER, "budget": 20000, "stock": 5,
+             "exit_seconds": DEFAULT_HUNT_EXIT_SECONDS},
 }
 
 
@@ -196,6 +198,10 @@ def setting_values(group, source):
             try:
                 number = int(value)
             except ValueError:
+                continue
+            if key == "multiplier":
+                if number in HUNT_MULTIPLIERS:
+                    result[key] = number
                 continue
             low, high = ranges[key]
             if low <= number <= high:

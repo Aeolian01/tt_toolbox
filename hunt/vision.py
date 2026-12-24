@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Match calibrated controls and OCR crops in original framebuffer coordinates."""
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 import json
 from itertools import chain
@@ -12,17 +13,19 @@ import cv2
 import numpy as np
 
 from toolbox.ocr import read_texts, text_options
+from . import HUNT_MULTIPLIERS
 from .coins import (BALANCE_STEP, balance_crops, calibrated_balance, coin_label_gray, enlarged_balance_crops,
                     integer_digit_count, read_balance, read_lobby_balance, read_wan_digits, wan_shape)
-from .session import CAROUSEL_ACTIONS, LOBBY_MULTIPLIERS, LOBBY_ROUTE, RETARGET_DISTANCE, SHOT_200, Scene
+from .session import (ARENA_MULTIPLIERS, CAROUSEL_ACTIONS, ENTRY_ACTIONS, LOBBY_MULTIPLIERS, LOBBY_ROUTE,
+                      RETARGET_DISTANCE, Scene)
 from .density import SweepFloor
 from .score import ScoreBadge, read_player_score
 
 
 FIELDS = {"coins", "locks", "cost", "multiplier"}
-ACTIONS = {"enter_1", "enter_200", "exit", "lock", "shot", "reward", "rage"} | CAROUSEL_ACTIONS
+ACTIONS = {*ENTRY_ACTIONS, "exit", "lock", "shot", "reward", "rage"} | CAROUSEL_ACTIONS
 SCORE_SIGNALS = {"shaman_score_self", "shaman_score_other", "shaman_score_edge"}
-SIGNALS = {"room_200_locked", "shaman", "shaman_edge", "shaman_killed", "shaman_left",
+SIGNALS = {"room_200_locked", "room_500_locked", "shaman", "shaman_edge", "shaman_killed", "shaman_left",
            "lock_active", "lock_inactive", "lock_on_shaman", "shaman_lock_ready"}
 SHAMAN_EDGES = {"shaman_edge", "shaman_edge_left"}
 SHAMAN_IMAGES = {"shaman", "shaman_body", "shaman_hit", "shaman_locked"} | SHAMAN_EDGES
@@ -149,11 +152,12 @@ class Reading:
                 or previous.scene.multiplier != scene.multiplier):
             return Reading(Scene(), {})
         changes = {}
-        visible_portrait = (scene.reticle_mode and scene.screen == "arena" and scene.multiplier == 200
+        visible_portrait = (scene.reticle_mode and scene.hunt_arena
                             and scene.shaman_lock_ready and scene.shaman is True)
         for label, value in vars(scene).items():
-            # Auto-fire can change the 200x balance between two valid screenshots.
-            if label in {"coins", "coins_quantized"} and scene.multiplier == 200 and scene.screen in {"arena", "reward"}:
+            # Auto-fire can change the balance between two valid screenshots.
+            if (label in {"coins", "coins_quantized"} and scene.multiplier in HUNT_MULTIPLIERS
+                    and scene.screen in {"arena", "reward"}):
                 continue
             if label in {"player_score", "shaman_score_edge", "shaman_kill_by",
                          "reticle_point", "reticle_stable", "shaman_portrait", "shaman_body"}:
@@ -665,8 +669,9 @@ class Profile:
                 raise ValueError(f"模板尺寸、对比度或阈值无效 {name}")
             self.templates[name] = Template(region, pixels, threshold)
         self.screens = data["screens"]
-        self._add_r3_lobby_500()
+        self._add_r3_500()
         self.verified = data.get("verified") is True
+        self.verified_500 = False
         self.verified_1x = data.get("verified_1x") is True
         self.sweep_targets = set()
         self.sweep_floors = {}
@@ -718,7 +723,7 @@ class Profile:
         if self.verified_1x and not any("sweep" in spec for spec in self.screens.values()):
             raise ValueError("1 倍场缺少已核验的扫射区域")
 
-    def _add_r3_lobby_500(self):
+    def _add_r3_500(self):
         """Extend installed r3 profiles in memory, without replacing user calibration."""
         lobby = self.screens.get("lobby-200", {})
         badge = self.templates.get("lobby_badge_200")
@@ -742,6 +747,34 @@ class Profile:
             "controls": {"select_lower": lobby["controls"]["select_lower"]},
             "fields": {key: field for key, field in lobby.get("fields", {}).items() if key == "coins"},
         }
+        arena = self.screens.get("arena-200", {})
+        arena_badge = self.templates.get("arena_badge_200")
+        if (arena.get("screen") != "arena" or arena.get("multiplier") != 200
+                or arena.get("anchors") != ["arena_badge_200", "arena_coin", "arena_exit"]
+                or arena_badge is None or arena_badge.region != (516, 0, 238, 99)
+                or arena.get("fields", {}).get("locks", {}).get("anchor") != "arena_badge_200"
+                or {"cost", "multiplier"} & arena["fields"].keys() or "target_reticle" not in arena
+                or not {"lock_on_shaman", "shaman_locked"} & arena.get("signals", {}).keys()
+                or "arena-500" in self.screens or "arena_badge_500" in self.templates
+                or "lobby_higher" not in self.templates or "enter_200" not in lobby["controls"]):
+            return
+        pixels = cv2.imdecode(np.frombuffer(asset.with_name("arena-500.png").read_bytes(), np.uint8),
+                              cv2.IMREAD_COLOR)
+        if pixels is None or pixels.shape[:2] != (46, 160):
+            raise ValueError("500 倍场内倍率模板无效")
+        self.templates["arena_badge_500"] = Template(arena_badge.region, pixels, .955)
+        # The arena HUD shares the buttons, wallet and reticle, but neither the
+        # stock anchor nor the 200x score artwork is valid in the 500x room.
+        high = deepcopy(arena)
+        high["anchors"][0] = high["fields"]["locks"]["anchor"] = "arena_badge_500"
+        high.update(multiplier=500, auto_spend_rate=1500, auto_stop_margin=1500, auto_total_margin=6500)
+        high.pop("gray_edge_kill", None)
+        high.pop("player_score_region", None)
+        for signal in SCORE_SIGNALS:
+            high["signals"].pop(signal, None)
+        self.screens["arena-500"] = high
+        lobby["controls"].setdefault("select_higher", "lobby_higher")
+        self.screens["lobby-500"]["controls"]["enter_500"] = lobby["controls"]["enter_200"]
 
     def rect(self, rect):
         x, y, w, h = rect
@@ -761,10 +794,12 @@ class Profile:
                 or len(set(anchors)) < 2 or fields.keys() - FIELDS
                 or controls.keys() - ACTIONS or signals.keys() - SIGNALS):
             raise ValueError(f"画面或控件配置无效 {name}")
-        if kind == "arena" and spec.get("multiplier") not in {1, 200}:
+        multiplier = spec.get("multiplier")
+        hunt_arena = kind == "arena" and multiplier in HUNT_MULTIPLIERS
+        if kind == "arena" and (type(multiplier) is not int or multiplier not in ARENA_MULTIPLIERS):
             raise ValueError(f"缺少倍率模板对应的倍率 {name}")
-        if (SHAMAN_IMAGES - {"shaman"}) & signals.keys() and (kind != "arena" or spec.get("multiplier") != 200):
-            raise ValueError(f"萨满画面模板须用于 200 倍场 {name}")
+        if (SHAMAN_IMAGES - {"shaman"}) & signals.keys() and not hunt_arena:
+            raise ValueError(f"萨满画面模板须用于 200 或 500 倍场 {name}")
         if SCORE_SIGNALS & signals.keys() or "player_score_region" in spec:
             if kind != "arena" or spec.get("multiplier") != 200:
                 raise ValueError(f"萨满飘分须用于 200 倍场 {name}")
@@ -776,28 +811,31 @@ class Profile:
         if gray_edge is not None and (kind != "arena" or spec.get("multiplier") != 200
                                       or set(gray_edge) != {"avatar", "hit", "popup"}):
             raise ValueError(f"灰色截断飘分须有萨满头像、受击和飘分模板 {name}")
-        if kind == "lobby" and spec.get("multiplier") not in (None, *LOBBY_MULTIPLIERS):
+        if (kind == "lobby" and multiplier is not None
+                and (type(multiplier) is not int or multiplier not in LOBBY_MULTIPLIERS)):
             raise ValueError(f"围猎大厅倍率无效 {name}")
-        if kind == "lobby" and spec.get("multiplier") == 500 and controls.keys() - {"select_lower"}:
-            raise ValueError(f"500 倍大厅只允许向左切换倍率 {name}")
-        allowed = {"arena": {"shot", "lock", "exit", "rage"}, "lobby": {"enter_1", "enter_200"} | CAROUSEL_ACTIONS,
+        if kind == "lobby" and multiplier == 500 and controls.keys() - {"select_lower", "enter_500"}:
+            raise ValueError(f"500 倍大厅只允许向左切换或进入 500 倍场 {name}")
+        if "enter_500" in controls and multiplier != 500:
+            raise ValueError(f"进入 500 倍场须有独立的 500 倍大厅 {name}")
+        allowed = {"arena": {"shot", "lock", "exit", "rage"}, "lobby": ENTRY_ACTIONS.keys() | CAROUSEL_ACTIONS,
                    "reward": {"reward"}}
         is_1x = kind == "arena" and spec["multiplier"] == 1
         if controls.keys() - allowed[kind] or ("rage" in controls and not is_1x):
             raise ValueError(f"画面包含无关控件 {name}")
         if "auto_stop_margin" in spec:
             margin = spec["auto_stop_margin"]
-            if kind != "arena" or spec["multiplier"] != 200 or type(margin) is not int or margin < SHOT_200:
-                raise ValueError(f"200 倍自动开火退场余量无效 {name}")
+            if not hunt_arena or type(margin) is not int or margin < multiplier:
+                raise ValueError(f"{multiplier} 倍自动开火退场余量无效 {name}")
         if "auto_total_margin" in spec:
             margin = spec["auto_total_margin"]
-            if "auto_stop_margin" not in spec or type(margin) is not int or margin < SHOT_200:
-                raise ValueError(f"200 倍总预算退场余量无效 {name}")
+            if "auto_stop_margin" not in spec or type(margin) is not int or margin < multiplier:
+                raise ValueError(f"{multiplier} 倍总预算退场余量无效 {name}")
         if "auto_spend_rate" in spec:
             rate = spec["auto_spend_rate"]
-            if (kind != "arena" or spec.get("multiplier") != 200 or type(rate) is not int
+            if (not hunt_arena or type(rate) is not int
                     or rate <= 0 or "auto_stop_margin" not in spec):
-                raise ValueError(f"200 倍场定时退场须校准消耗速度和退场余量 {name}")
+                raise ValueError(f"{multiplier} 倍场定时退场须校准消耗速度和退场余量 {name}")
         for name_field, field in fields.items():
             self.rect(field["region"])
             if "anchor_reference" in field:
@@ -806,17 +844,17 @@ class Profile:
                         or any(type(v) is not int or not 0 <= v < limit for v, limit in zip(reference, self.size))):
                     raise ValueError(f"余额裁图的参考图标位置无效 {name}")
             if "display_step" in field and (name_field != "coins" or field["display_step"] != BALANCE_STEP
-                                             or (kind != "lobby" and spec.get("multiplier") != 200)):
-                raise ValueError(f"只校准了围猎大厅和 200 倍场的百位余额显示 {name}")
+                                             or (kind != "lobby" and multiplier not in HUNT_MULTIPLIERS)):
+                raise ValueError(f"只校准了围猎大厅和 200、500 倍场的百位余额显示 {name}")
             if field["region"][2] > 1000 or field["region"][3] > 1000:
                 raise ValueError(f"OCR 区域过大 {name}")
         if "multiplier" in fields and fields["multiplier"].get("expected") != spec.get("multiplier"):
             raise ValueError(f"倍率 OCR 的预期数值与画面倍率不符 {name}")
         used = set(anchors) | set(blocked) | set(controls.values()) | set(signals.values())
         if "target_reticle" in spec:
-            if (kind != "arena" or spec.get("multiplier") != 200
+            if (not hunt_arena
                     or not {"lock_on_shaman", "shaman_locked"} & signals.keys()):
-                raise ValueError(f"准星判定须校准 200 倍场锁中萨满的画面 {name}")
+                raise ValueError(f"准星判定须校准 200 或 500 倍场锁中萨满的画面 {name}")
             used.add(spec["target_reticle"])
         if gray_edge:
             used.update(gray_edge.values())
@@ -848,7 +886,7 @@ class Profile:
             1: {"enter_1", "select_higher"},
             200: {"select_lower"},
         }
-        for spec in self.screens.values():
+        for name, spec in self.screens.items():
             kind = spec["screen"]
             controls = spec.get("controls", {})
             signals = spec.get("signals", {})
@@ -858,6 +896,10 @@ class Profile:
                 found.add("lobby")
             if kind == "lobby":
                 multiplier = spec.get("multiplier")
+                if multiplier == 200 and "select_higher" in controls:
+                    found.add("to500")
+                if multiplier == 500 and {"select_lower", "enter_500"} <= controls.keys():
+                    found.add("lobby500")
                 if (multiplier in LOBBY_ROUTE
                         and directions.get(multiplier, CAROUSEL_ACTIONS) <= controls.keys()
                         and (multiplier != 200 or "enter_200" in controls or "room_200_locked" in signals)):
@@ -876,11 +918,16 @@ class Profile:
                   and {"shaman", "shaman_body"} & signals.keys()
                   and {"lock_active", "lock_inactive"} <= signals.keys() and kill_signals
                   and len(set(signals.values())) == len(signals)):
-                found.add("arena200")
+                if spec["multiplier"] == 200:
+                    found.add("arena200")
+                elif (name in self.shaman_bodies and self.shaman_bodies[name].patterns and SHAMAN_EDGES & signals.keys()
+                      and "auto_spend_rate" in spec and "auto_total_margin" in spec):
+                    found.add("arena500")
         if carousel == set(LOBBY_ROUTE):
             found.add("lobby")
-        if found != required:
+        if not required <= found:
             raise ValueError("校准缺少两种倍率、围猎大厅或萨满/锁定/离场的控件模板")
+        self.verified_500 = carousel == set(LOBBY_ROUTE) and {"to500", "lobby500", "arena500"} <= found
 
     def video_shaman(self, image, name):
         """Read Shaman presence and the moving reticle after the arena HUD is verified."""
@@ -1010,7 +1057,8 @@ class Profile:
         if len(screens) != 1:
             return Reading(Scene(), {})
         name, spec = screens[0]
-        if exit_only and not prepare_exit and (spec["screen"], spec.get("multiplier")) != ("arena", 200):
+        high_room = spec["screen"] == "arena" and spec.get("multiplier") in HUNT_MULTIPLIERS
+        if exit_only and not prepare_exit and not high_room:
             return Reading(Scene(), {})
         reticle = self.reticles.get(name)
         reticle_point = None
@@ -1029,7 +1077,7 @@ class Profile:
                     controls["sweep"] = trajectory
         signals = {signal for signal, anchor in spec.get("signals", {}).items()
                    if signal not in SCALED_SIGNALS and match(anchor) is not None}
-        if spec.get("multiplier") == 200 and not {"lock_active", "lock_inactive"} & signals:
+        if high_room and not {"lock_active", "lock_inactive"} & signals:
             active = spec.get("signals", {}).get("lock_active")
             inactive = spec.get("signals", {}).get("lock_inactive")
             if active and (lock_hourglass_visible(image, self.templates[active])
@@ -1072,12 +1120,13 @@ class Profile:
                 # A second body alone is not a new, lockable edge portrait.
                 portrait = self.shaman_portrait(image, name, exclude=(*opening_portrait, round(self.size[0] * .12)))
         if not shaman and (prepare_exit or portrait_only or (
-                spec["screen"] == "arena" and spec.get("multiplier") == 200
+                high_room
                 and not {"shaman", "shaman_body"} & spec.get("signals", {}).keys())):
             shaman = None
         scene = Scene(
             screen=spec["screen"], multiplier=spec.get("multiplier"),
-            room_200_locked="room_200_locked" in signals, shaman=shaman,
+            room_200_locked="room_200_locked" in signals, room_500_locked="room_500_locked" in signals,
+            shaman=shaman,
             shaman_outcome="kill" if own_score or other_score or (killed and not left)
                            else "left" if left and not killed else None,
             lock_active=active if active != inactive else None,
@@ -1099,7 +1148,6 @@ class Profile:
         balance_crop = None
         balance_texts = ()
         balance_region = None
-        high_room = (scene.screen, scene.multiplier) == ("arena", 200)
         for field, config in spec.get("fields", {}).items():
             if field == "coins" and (scene.screen == "lobby" and not read_lobby_coins
                                      or (scene.screen, scene.multiplier) == ("arena", 1) and not read_farm_coins):
@@ -1187,7 +1235,7 @@ class Profile:
                 else:
                     readings = (read_field(text, field) for text in chain.from_iterable(groups))
                 if field == "multiplier":
-                    supported = (1, 200) if scene.screen == "arena" else LOBBY_MULTIPLIERS
+                    supported = ARENA_MULTIPLIERS if scene.screen == "arena" else LOBBY_MULTIPLIERS
                     if set(readings).intersection(supported) != {expected}:
                         return Reading(Scene(), {})
                     values[field] = expected

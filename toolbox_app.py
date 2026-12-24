@@ -16,6 +16,7 @@ import webbrowser
 import cv2
 from PIL import Image, ImageTk
 
+from hunt import HUNT_MULTIPLIERS
 from toolbox.android import saved_adb_path
 from toolbox.backup_dialog import t2_icon
 from toolbox.connections import ConnectionMonitor
@@ -37,7 +38,7 @@ FIELDS = {
              ("min_cast_luck", "抛竿最低幸运等级（1～99）")),
     "ruins": (("budget", "火把预算"), ("retreat_below", "无 S 宝物撤退胜率（%）"),
               ("s_retreat_below", "有 S 宝物撤退胜率（%）")),
-    "hunt": (("budget", "200 倍总预算（金猎币）"), ("stock", "目标锁定库存"),
+    "hunt": (("multiplier", "围猎倍率"), ("budget", "本轮总预算（金猎币）"), ("stock", "目标锁定库存"),
              ("exit_seconds", "每个目标计时（秒）")),
 }
 
@@ -282,6 +283,16 @@ class App:
             value = DEFAULTS[mode][key] if values[key] is None else values[key]
             inputs[key] = variable = tk.StringVar(value=str(value))
             ttk.Label(tab, text=label).grid(row=row, column=0, sticky="w", pady=3)
+            if key == "multiplier":
+                choices = ttk.Frame(tab)
+                choices.grid(row=row, column=1, columnspan=2, sticky="w", padx=10)
+                self.hunt_choices = []
+                for multiplier in HUNT_MULTIPLIERS:
+                    button = ttk.Radiobutton(choices, text=f"{multiplier} 倍场", value=str(multiplier),
+                                             variable=variable, command=self.update_hunt_multiplier)
+                    button.pack(side="left", padx=(0, 16))
+                    self.hunt_choices.append(button)
+                continue
             entry = ttk.Entry(tab, textvariable=variable, width=12)
             entry.grid(row=row, column=1, padx=10)
             if key in ("bait_below", "min_cast_luck"):
@@ -298,7 +309,11 @@ class App:
                 ttk.Checkbutton(tab, text="总预算无上限", variable=unlimited, command=toggle_budget).grid(
                     row=row, column=2, sticky="w")
                 toggle_budget()
-        if mode == "fish":
+        if mode == "hunt":
+            ttk.Label(tab, text="1 倍场攒够锁定后进入所选场次。200 倍场每发 200 币，500 倍场每发 500 币。"
+                                "按 F9 暂停后可切换倍率，累计消耗不清零。",
+                      wraplength=440, justify="left").grid(row=len(options), column=0, columnspan=3, sticky="w", pady=5)
+        elif mode == "fish":
             inputs["continuous"] = variable = tk.BooleanVar(value=values["continuous"])
             ttk.Checkbutton(tab, text="持续钓鱼", variable=variable).grid(
                 row=len(options), column=0, columnspan=2, sticky="w", pady=3)
@@ -346,11 +361,11 @@ class App:
             raise ValueError("设置超出范围，请核对预算、次数和延迟。")
         return values
 
-    def save(self):
+    def save(self, values=None):
         if not self.settings_ready:
             raise OSError("本机设置需要修复。保存原记录后重开工具箱。")
         if self.mode in self.inputs:
-            self.settings[self.mode] = self.values()
+            self.settings[self.mode] = self.values() if values is None else values
         write_json(self.data / "settings.json", self.settings)
 
     def update_rally_wave(self):
@@ -363,6 +378,19 @@ class App:
         except OSError as exc:
             self.settings["rally"]["wave"] = previous
             self.inputs["rally"]["wave"].set(previous)
+            self.note.set(str(exc))
+
+    def update_hunt_multiplier(self):
+        previous = self.settings["hunt"]
+        try:
+            # Choosing a room should not commit an unfinished budget or timer edit.
+            multiplier = int(self.inputs["hunt"]["multiplier"].get())
+            if multiplier not in HUNT_MULTIPLIERS:
+                raise ValueError("围猎倍率只能选择 200 倍或 500 倍。")
+            self.save({**previous, "multiplier": multiplier})
+        except (ValueError, OSError) as exc:
+            self.settings["hunt"] = previous
+            self.inputs["hunt"]["multiplier"].set(str(previous["multiplier"]))
             self.note.set(str(exc))
 
     @property
@@ -624,7 +652,7 @@ class App:
             return
         try:
             values = self.values()
-            self.save()
+            self.save(values)
             self.note.set(self.coordinator.start(values))
             if self.coordinator.current:
                 self.monitor.reopen_gate.set(self.coordinator.current.gate.enabled)
@@ -650,7 +678,7 @@ class App:
             return
         try:
             values = self.values()
-            self.save()
+            self.save(values)
             self.note.set(current.new_round(values))
             self.monitor.reopen_gate.set(False)
         except (ValueError, OSError) as exc:
@@ -744,8 +772,11 @@ class App:
         self.reason.set(status.reason)
         current = self.coordinator.current
         ready = current is not None and not current.gate.disconnected and current.thread.is_alive()
-        if ready and self.mode == "hunt" and current.runtime.resetting:
-            ready = False
+        if self.mode == "hunt":
+            resetting = current is not None and current.mode == "hunt" and current.runtime.resetting
+            ready = ready and not resetting
+            for button in self.hunt_choices:
+                button.state(["disabled"] if status.running or resetting else ["!disabled"])
         if ready and self.mode in {"mainline", "mvp"} and not status.running:
             self.monitor.reopen_gate.set(False)
         self.start_button.configure(state="normal" if ready and not status.running else "disabled")

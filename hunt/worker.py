@@ -17,16 +17,28 @@ from toolbox.navigation import HomeNavigator
 from toolbox.ocr import WindowsOcr
 from toolbox.recognition import RecognitionWait, RecognitionWatch
 from toolbox.video import VideoStream
+from . import DEFAULT_HUNT_MULTIPLIER, HUNT_MULTIPLIERS
 from .density import SweepTrack
 from .diagnostics import HuntLog
 from .runtime import Controller
-from .session import CAROUSEL_ACTIONS, Ledger, TOTAL_BUDGET_BLOCK, Scene, Session
+from .session import CAROUSEL_ACTIONS, ENTRY_ACTIONS, Ledger, TOTAL_BUDGET_BLOCK, Scene, Session
 from .sweep import NATIVE_CHECK_AGE, SweepMonitor
 from .touch import HeldTouch
 from .vision import Profile, Reading, SHAMAN_EDGES, distant_reticle, login_interrupted
 
 
 FARM_BALANCE_INTERVAL = 3
+UNSUPPORTED_500 = "当前校准不支持 500 倍场，请切换至 200 倍或更新校准"
+
+
+@dataclass(frozen=True)
+class RunRequest:
+    budget: int | None
+    stock: int
+    new: bool
+    exit_seconds: float
+    multiplier: int
+    activate: bool
 
 
 @dataclass(frozen=True)
@@ -42,6 +54,7 @@ class Status:
     budget: int | None = None
     exit_seconds: float = DEFAULT_HUNT_EXIT_SECONDS
     starting: bool = False
+    hunt_multiplier: int = DEFAULT_HUNT_MULTIPLIER
 
 
 class ScoreMonitor:
@@ -522,20 +535,20 @@ class Worker:
         self.status = Status("正在连接模拟器")
         self.thread = threading.Thread(target=self.run, name="hunt-worker", daemon=True)
 
-    def begin(self, budget, stock, new, exit_seconds=DEFAULT_HUNT_EXIT_SECONDS):
+    def begin(self, budget, stock, new, exit_seconds=DEFAULT_HUNT_EXIT_SECONDS, multiplier=DEFAULT_HUNT_MULTIPLIER):
         if not self.resetting:
-            self.request_run(budget, stock, new, exit_seconds, activate=True)
+            self.request_run(budget, stock, new, exit_seconds, multiplier, activate=True)
 
-    def reset_round(self, budget, stock, exit_seconds=DEFAULT_HUNT_EXIT_SECONDS):
+    def reset_round(self, budget, stock, exit_seconds=DEFAULT_HUNT_EXIT_SECONDS, multiplier=DEFAULT_HUNT_MULTIPLIER):
         if not self.resetting:
             self.resetting = True
-            self.request_run(budget, stock, True, exit_seconds, activate=False)
+            self.request_run(budget, stock, True, exit_seconds, multiplier, activate=False)
 
-    def request_run(self, budget, stock, new, exit_seconds, *, activate):
-        token = object()
-        self.request = token
+    def request_run(self, budget, stock, new, exit_seconds, multiplier, *, activate):
+        request = RunRequest(budget, stock, new, exit_seconds, multiplier, activate)
+        self.request = request
         self.touch.release()
-        self.command.put((token, budget, stock, new, exit_seconds, activate))
+        self.command.put(request)
 
     def pause(self):
         self.request = None
@@ -549,7 +562,7 @@ class Worker:
         session = self.controller.session
         if session is None:
             return
-        if session.pending and session.pending.action in {"sweep", "enter_1", "enter_200"} | CAROUSEL_ACTIONS:
+        if session.pending and session.pending.action in {"sweep", *ENTRY_ACTIONS} | CAROUSEL_ACTIONS:
             session.pending = None
         self.controller.ledger.save(session)
         if self.diagnostics:
@@ -561,9 +574,11 @@ class Worker:
                 and (self.profile.verified or self.profile.verified_1x) and not self.stop.is_set())
 
     def action_block(self, action, scene):
-        if not self.profile.verified and (scene.multiplier == 200 and scene.screen == "arena"
-                                          or action in {"enter_200", "select_higher"}):
-            return "200 倍场尚未核验萨满和锁定目标"
+        if not self.profile.verified and (scene.hunt_arena or action in {"enter_200", "enter_500", "select_higher"}):
+            return "200 倍和 500 倍场尚未核验萨满和锁定目标"
+        if (action == "enter_500" or scene.hunt_arena and scene.multiplier == 500 and action != "exit"
+                or action == "select_higher" and scene.multiplier == 200) and not self.profile.verified_500:
+            return UNSUPPORTED_500
         if action == "sweep" and self.sweep_monitor:
             latest = self.sweep_monitor.current(perf_counter())
             if latest is not None:
@@ -610,10 +625,24 @@ class Worker:
             return "仅观察 · 等待核验当前国服围猎画面和控件"
         return None
 
-    def begin_session(self, token, budget, stock, new, device_key, *, exit_seconds=DEFAULT_HUNT_EXIT_SECONDS, activate=True):
+    def multiplier_error(self, multiplier, activate):
+        if type(multiplier) is not int or multiplier not in HUNT_MULTIPLIERS:
+            return "围猎倍率只能选择 200 倍或 500 倍"
+        if activate and multiplier == 500 and not (self.profile and self.profile.verified_500):
+            return UNSUPPORTED_500
+
+    def begin_request(self, request, device_key):
+        return self.begin_session(request, request.budget, request.stock, request.new, device_key,
+                                  exit_seconds=request.exit_seconds, multiplier=request.multiplier,
+                                  activate=request.activate)
+
+    def begin_session(self, token, budget, stock, new, device_key, *, exit_seconds=DEFAULT_HUNT_EXIT_SECONDS,
+                      multiplier=DEFAULT_HUNT_MULTIPLIER, activate=True):
         previous = self.controller.session
+        if error := self.multiplier_error(multiplier, activate):
+            return error
         if new or previous is None:
-            updated = Session(device_key, budget, stock, exit_seconds=exit_seconds)
+            updated = Session(device_key, budget, stock, exit_seconds=exit_seconds, hunt_multiplier=multiplier)
         else:
             if previous.device != device_key:
                 return "此记录属于另一台模拟器，请连接原模拟器继续"
@@ -623,6 +652,7 @@ class Worker:
             if budget is not None and budget < previous.spent + reserved:
                 return "总预算不能低于已扣费和已预留金额"
             updated = replace(previous, budget=budget, stock_goal=stock, exit_seconds=exit_seconds)
+            updated.select_multiplier(multiplier)
         self.controller.ledger.save(updated)
         self.controller.session = updated
         self.active = token if activate else None
@@ -639,12 +669,12 @@ class Worker:
         """Use the video for time-sensitive inputs while the native precheck runs."""
         session = self.controller.session if self.controller else None
         previous = self.controller.previous if self.controller else None
-        seeking = (self.allowed() and previous is not None and previous.scene.reticle_mode
-                   and (previous.scene.screen, previous.scene.multiplier) == ("arena", 200)
-                   and session is not None and session.room == 200 and not session.lobby_seen
+        in_room = (session is not None and session.room == session.hunt_multiplier and not session.lobby_seen)
+        seeking = (self.allowed() and in_room and previous is not None and previous.scene.reticle_mode
+                   and session.in_hunt_room(previous.scene)
                    and session.pending is None and session.auto_balance is None
                    and not session.rotate and session.auto_started_at is None)
-        tracking = (self.allowed() and session is not None and session.room == 200 and not session.lobby_seen
+        tracking = (self.allowed() and in_room
                     and session.auto_firing and session.auto_started_at is not None
                     and (session.pending is None or session.pending.action in {"lock", "retarget"})
                     and (self.portrait_watch is not None or previous is not None and previous.scene.reticle_mode))
@@ -691,7 +721,8 @@ class Worker:
             self.portrait_preview = latest
             reading, foreground, self.image = latest
             self.size_mismatch = self.image is not None and self.image.shape[1::-1] != self.profile.size
-            if not foreground or reading.scene.screen in {"lobby", "reward"} or self.size_mismatch:
+            if (not foreground or reading.scene.screen in {"lobby", "reward"} or self.size_mismatch
+                    or reading.scene.screen == "arena" and reading.screen_name != watch.screen):
                 self.close_portraits()
                 return reading, foreground
             if not tracking:
@@ -713,12 +744,11 @@ class Worker:
             self.close_scores()
             self.close_portraits()
         previous = self.controller.previous if self.controller else None
-        hunt_200 = (foreground and self.allowed() and previous is not None
-                    and (previous.scene.screen, previous.scene.multiplier) == ("arena", 200)
-                    and previous.scene.reticle_mode)
+        hunting = (foreground and self.allowed() and previous is not None
+                   and previous.scene.hunt_arena and previous.scene.reticle_mode)
         farming = (foreground and self.allowed() and previous is not None
                    and (previous.scene.screen, previous.scene.multiplier) == ("arena", 1))
-        image = device.screenshot(fast=True) if hunt_200 or farming else device.screenshot()
+        image = device.screenshot(fast=True) if hunting or farming else device.screenshot()
         captured_at = perf_counter()
         self.image = image
         self.size_mismatch = self.profile is not None and image.shape[:2][::-1] != self.profile.size
@@ -736,12 +766,12 @@ class Worker:
             return Reading(Scene(), {}, image=image), foreground
         if self.ocr is None:
             self.ocr = WindowsOcr(retry_empty=self.watch.probe)
-        recheck_exit = exit_only and hunt_200 and previous.scene.auto_spend_rate is not None
+        recheck_exit = exit_only and hunting and previous.scene.auto_spend_rate is not None
         session = self.controller.session if self.controller else None
         cached = self.farm_balance
         read_farm_coins = cached is None or captured_at >= cached[1]
         opening = session.opening_portrait if session else None
-        if (hunt_200 and session and opening is None and session.shaman_reticle is not None
+        if (hunting and session and opening is None and session.shaman_reticle is not None
                 and session.recent_shaman_reticle(time())):
             opening = tuple(round(v * self.profile.size[0] / 432) for v in session.shaman_reticle)
         reading = self.profile.read(image, self.ocr, exit_only=exit_only, recheck_exit=recheck_exit,
@@ -765,12 +795,12 @@ class Worker:
                 self.farm_balance = None
         elif scene.screen != "unknown":
             self.farm_balance = None
-        exit_image = (image if "exit" in reading.controls
-                      and (reading.scene.screen, reading.scene.multiplier) == ("arena", 200) else None)
+        exit_image = image if "exit" in reading.controls and scene.hunt_arena else None
         reading = replace(reading, balance_captured_at=captured_at, exit_image=exit_image, image=image)
-        if self.portrait_watch and (not self.allowed() or scene.screen in {"lobby", "reward"}):
+        if self.portrait_watch and (not self.allowed() or scene.screen in {"lobby", "reward"}
+                                    or scene.screen == "arena" and self.portrait_watch.screen != reading.screen_name):
             self.close_portraits()
-        if self.allowed() and not scene.reticle_mode and (scene.screen, scene.multiplier) == ("arena", 200):
+        if self.allowed() and not scene.reticle_mode and scene.hunt_arena:
             if self.score_monitor is None:
                 detectors = self.profile.scaled_signals.get(reading.screen_name, {})
                 badges = {actor: detectors[f"shaman_score_{actor}"] for actor in ("self", "other")
@@ -844,7 +874,7 @@ class Worker:
         if not self.can_sweep(scene):
             if watch and not self.continuing_sweep(stable):
                 watch.deadline = 0.
-                if not self.allowed() or scene.screen in {"lobby", "reward"} or scene.multiplier == 200:
+                if not self.allowed() or scene.screen in {"lobby", "reward"} or scene.hunt_arena:
                     self.close_sweep_video()
             return
         if watch and watch.screen != name:
@@ -881,6 +911,7 @@ class Worker:
             session.budget if session else None,
             session.exit_seconds if session else DEFAULT_HUNT_EXIT_SECONDS,
             starting=starting,
+            hunt_multiplier=session.hunt_multiplier if session else DEFAULT_HUNT_MULTIPLIER,
         )
 
     def run(self):
@@ -905,24 +936,26 @@ class Worker:
                 try:
                     while not self.command.empty():
                         request = self.command.get_nowait()
-                        if request[0] is self.request:
+                        if request is self.request:
                             self.watch.reset()
-                            if request[3] or not hold:
-                                start_request = request
-                                start_error = None
+                            if request.new or not hold:
+                                # Reject unsupported rooms before starting any game navigation.
+                                start_error = self.multiplier_error(request.multiplier, request.activate)
+                                start_request = None if start_error else request
+                                if start_error:
+                                    self.resetting = False
                                 self.controller.disconnected()
-                    if start_request and start_request[3]:
-                        token, budget, stock, new, exit_seconds, activate = start_request
-                        if token is self.request:
+                    if start_request and start_request.new:
+                        if start_request is self.request:
                             if device_key is None:
                                 instance = self.device.instance or self.device.instance_name()
                                 device_key = f"{self.device.serial}/{instance}"
-                            self.begin_session(token, budget, stock, new, device_key,
-                                               exit_seconds=exit_seconds, activate=activate)
-                            ledger_hold = None
-                            hold = profile_hold
+                            start_error = self.begin_request(start_request, device_key)
                             self.resetting = False
-                            if not activate:
+                            if not start_error:
+                                ledger_hold = None
+                                hold = profile_hold
+                            if not start_error and not start_request.activate:
                                 start_error = "本轮记录已清零。按 F8 开始。"
                                 self.publish(start_error)
                         start_request = None
@@ -942,8 +975,8 @@ class Worker:
                     def can_navigate():
                         return (not (hold or start_error or self.stop.is_set())
                                 and (session is None or session.device == device_key)
-                                and (self.allowed() or start_request is not None and start_request[-1]
-                                     and start_request[0] is self.request))
+                                and (self.allowed() or start_request is not None and start_request.activate
+                                     and start_request is self.request))
 
                     focus = PACKAGE if foreground else device.focused_app() if can_navigate() else None
                     now = perf_counter()
@@ -965,13 +998,11 @@ class Worker:
                         self.controller.reconcile(stable)
                         self.controller.ledger.save(session)
                     if start_request is not None:
-                        token, budget, stock, new, exit_seconds, activate = start_request
-                        if token is not self.request:
+                        if start_request is not self.request:
                             start_request = None
                         elif stable.scene.screen != "unknown":
+                            start_error = self.begin_request(start_request, device_key)
                             start_request = None
-                            start_error = self.begin_session(token, budget, stock, new, device_key,
-                                                             exit_seconds=exit_seconds, activate=activate)
                     session = self.controller.session
                     if foreground and not hold and not start_error and session and session.device == device_key:
                         self.update_sweep_video(device, stable)
@@ -981,7 +1012,7 @@ class Worker:
                         reason = "已识别围猎奖励页，等待手动关闭"
                     elif hold:
                         reason = hold
-                        if (stable.scene.multiplier == 200 and stable.scene.coins_abbreviated
+                        if (stable.scene.multiplier in HUNT_MULTIPLIERS and stable.scene.coins_abbreviated
                                 and stable.scene.coins_quantized is None):
                             reason += " · 金猎币采用缩写，无法确认自动开火扣费"
                     elif start_error:
