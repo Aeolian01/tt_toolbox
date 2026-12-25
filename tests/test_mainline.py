@@ -17,7 +17,7 @@ from toolbox.diagnostics import LocalLog
 from toolbox.mainline import (CHAPTER_SETTLE_SECONDS, REPORT_SETTLE_SECONDS, TRANSITION_SECONDS, UNLOCK_SECONDS,
                               BoardInput, Cancelled, Runtime, Session)
 from toolbox.mainline_formation import (RECOGNITION_ATTEMPTS, Card, Editor, FormationError, LEFT, Portraits, RIGHT,
-                                       RosterCache, RosterChanged, board_patch, card_patch)
+                                       RosterCache, RosterChanged, board_patch, card_patch, rack_card_spans)
 from toolbox.mainline_guides import Guide, Unit
 from toolbox.mainline_vision import BOARD_POINTS, Detector, Scene, SIZE, StageReading
 
@@ -1434,6 +1434,19 @@ class FormationTests(unittest.TestCase):
                     frame[746:825, 147:] = 255
                 card = portraits.cards(frame, {"bubbit": "droppit"}).get("droppit")
                 self.assertEqual(card.point if card else None, (114, 784) if neighbors else None)
+
+    def test_last_full_card_at_right_stop_is_included_before_the_fade(self):
+        # 50-20: the last card (Wobbler) spans x=337..399. The second row adds an internal line.
+        for right in (398, 399, 400):
+            with self.subTest(right=right):
+                gray = np.full((960, 432), 255, np.uint8)
+                gray[674:816, [265, 327, 337, right]] = 0
+                gray[753:816, 365] = 0
+                expected = [(265, 327)]
+                if right <= 399:
+                    expected.append((337, right))
+                self.assertEqual(rack_card_spans(gray, 667), expected)
+                self.assertEqual(rack_card_spans(gray, 746), expected)
 
     def test_faded_edge_card_is_read_on_the_overlapping_page(self):
         frame = read_image(ASSETS / "mainline-formation.jpg")

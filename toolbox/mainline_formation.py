@@ -229,14 +229,15 @@ def rack_card_spans(gray, y):
     edges = np.diff(np.r_[False, strip, False].astype(int))
     starts = np.flatnonzero(edges == 1) + 8
     ends = np.flatnonzero(edges == -1) + 8
-    borders = [left for left, right in zip(starts, ends, strict=True) if right - left <= 4]
+    # At the right scroll stop the last full card's right border starts at x=399.
+    borders = [start for start, end in zip(starts, ends, strict=True) if start <= 399 and end - start <= 4]
     spans = [(left, right) for left, right in zip(borders, borders[1:])
-             if 61 <= right - left <= 64 and right < 398]
+             if 61 <= right - left <= 64]
     if spans:
         # A dark line inside the artwork can split a full card. Check for a neighbouring card.
         neighbors = tuple(spans)
         for left, right in combinations(borders, 2):
-            if (61 <= right - left <= 64 and right < 398 and (left, right) not in neighbors
+            if (61 <= right - left <= 64 and (left, right) not in neighbors
                     and any(8 <= left - end <= 11 or 8 <= start - right <= 11 for start, end in neighbors)):
                 spans.append((left, right))
     return spans
