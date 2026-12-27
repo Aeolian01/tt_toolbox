@@ -92,7 +92,14 @@ class Session:
         return self.group_progress is not None and self.group_progress[1] - self.group_progress[0] <= 5
 
     def finish_result(self, state, now, log):
-        if self.pending is not None:
+        if (self.result_back_at is not None and self.pending is not None
+                and self.pending.kind == "inspect" and state in {"map", "chat", "chat_channels"}):
+            # We deliberately closed the squad. Recheck the invitation without a failed-open cooldown.
+            self.pending = None
+            self.target = None
+            self.target_detail_key = None
+            self.list_origin = None
+        elif self.pending is not None:
             self.sent_at += now - self.result_since
         if self.result_sent_at is not None:
             log("结算弹窗", 状态="已关闭，恢复监听", 页面=state)

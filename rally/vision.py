@@ -273,6 +273,8 @@ class Detector:
                    for x_scale, y_scale in RESULT_SCALES]
             for name in RESULT_ANCHORS
         }
+        # The squad bonus badge can cover “我的” on the left of “我的排名”.
+        self.rank_suffixes = [t[:, t.shape[1] // 2:] for t in self.result_templates["result-rank"]]
         participate = cv2.imdecode(np.frombuffer((ASSETS / "list-participate.png").read_bytes(),
                                                  np.uint8), cv2.IMREAD_COLOR)
         participate_text = button_text_shape(participate) if participate is not None else None
@@ -294,13 +296,14 @@ class Detector:
             return rewards
         if failure := self.rally_failure(frame, gray):
             return failure
-        result = self.battle_result(frame, gray)
+        anchors = self.detail_anchors(gray)
+        result = self._battle_result(frame, gray, anchors)
         if result is not None:
             return result
         close = self.list_anchor(gray, "list-close")
         if close and (title := self.list_anchor(gray, "list-title")):
             return self.rally_list(frame, gray, title[1] + 16, close, pending_list_key)
-        if anchors := self.detail_anchors(gray):
+        if anchors:
             return self.detail(frame, gray, *anchors)
         if layout := chat_layout(gray, self.templates["chat-emoji"]):
             if self.is_faction_chat(frame, gray, layout):
@@ -483,22 +486,33 @@ class Detector:
         return box
 
     def battle_result(self, frame, gray):
+        return self._battle_result(frame, gray, self.detail_anchors(gray))
+
+    def _battle_result(self, frame, gray, anchors):
         title = self.locate(gray, RESULT_ANCHORS["result-title"],
                             self.result_templates["result-title"], .83)
         rank = self.locate(gray, RESULT_ANCHORS["result-rank"],
                            self.result_templates["result-rank"], .83)
+        partial_rank = rank is None and anchors is not None
+        if partial_rank:
+            rank = self.locate(gray, RESULT_ANCHORS["result-rank"], self.rank_suffixes, .83)
         if rank is None:
             return Scene("result_wait") if title is not None else None
         rank_x, rank_y = self.center(rank)
         if title is None:
+            if anchors:
+                return Scene("result_wait")
             confirm = self.result_confirmation_text(frame, frame.shape[1] // 2, rank_y)
             return Scene("result_wait") if confirm is not None else None
         title_x, title_y = self.center(title)
         if title_x - rank_x < 80 or not 215 <= rank_y - title_y <= 350:
             return Scene("result_wait")
+        # A partial rank can only authorize the squad's back button, never a confirmation.
+        if partial_rank:
+            return Scene("result_covered", close=anchors[0])
         confirm = self.result_confirmation_text(frame, title_x, rank_y)
         if confirm is None:
-            if anchors := self.detail_anchors(gray):
+            if anchors:
                 return Scene("result_covered", close=anchors[0])
             return Scene("result_wait")
         return Scene("battle_result", close=self.center(confirm), confirm_text=confirm)

@@ -678,6 +678,47 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(exposed.kind, "battle_result")
         self.assertFalse(exit_detail.valid_for(exposed))
 
+    def test_squad_badge_hiding_rank_prefix_allows_only_uncovering_the_result(self):
+        self.place("result-title", 140, 171)
+        self.place("result-rank", 44, 440)
+        self.frame[440:463, 44:82] = 0
+        self.place("detail-back", 14, 895)
+        self.frame[890:940, 74:422] = (35, 208, 142)
+        self.ocr.read.return_value = ["参与", "参与"]
+        self.ocr.read_lines.return_value = [[("确定", (40, 79, 78, 99))], []]
+        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+        self.place("detail-roster", 8, 585)
+        covered = self.detector.read(self.frame)
+        self.assertEqual(covered, Scene("result_covered", close=(33, 915)))
+        back, _ = Session().step(covered, 0)
+        self.assertEqual((back.kind, back.point), ("uncover_result", (33, 915)))
+        self.assertFalse(back.submits)
+        self.ocr.read_lines.assert_not_called()
+
+        # Confetti can briefly hide the title while the green participation button stays visible.
+        self.frame[171:227, 140:356] = 0
+        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+        self.place("result-rank", 44, 440)
+        self.ocr.read_lines.return_value = [[], []]
+        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+        self.frame[440:463, 44:126] = 0
+        detail = self.detector.read(self.frame)
+        self.assertEqual(detail.kind, "eligible")
+        self.assertFalse(back.valid_for(detail))
+
+    def test_partial_rank_must_align_with_result_title_and_have_both_detail_anchors(self):
+        self.place("result-title", 140, 171)
+        self.place("detail-roster", 8, 585)
+        self.place("result-rank", 44, 440)
+        self.frame[440:463, 44:82] = 0
+        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+        self.place("detail-back", 14, 895)
+        self.frame[440:463, 44:126] = 0
+        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+        self.place("result-rank", 44, 365)
+        self.frame[365:388, 44:82] = 0
+        self.assertEqual(self.detector.read(self.frame), Scene("result_wait"))
+
     def test_result_uses_the_text_position_without_checking_button_size_or_color(self):
         self.place("result-title", 129, 197)
         self.place("result-rank", 44, 466)
@@ -1086,6 +1127,22 @@ class SessionTests(unittest.TestCase):
         self.run.step(Scene("list", applied=frozenset({row.key}), close=(216, 936)), 21)
         self.assertEqual(self.run.count, 1)
         self.assertEqual(self.run.step(rewards, 22)[0], action)
+
+    def test_uncovering_result_during_inspection_does_not_skip_the_invitation(self):
+        inspect, _ = self.run.step(self.chat, 0)
+        self.run.record(inspect, 0)
+        covered = Scene("result_covered", close=(33, 915))
+        back, _ = self.run.step(covered, 1)
+        self.run.record(back, 1)
+        dismiss, _ = self.run.step(Scene("battle_result", close=(216, 735)), 2)
+        self.run.record(dismiss, 2)
+        reopen, _ = self.run.step(MAP, 3)
+        self.assertEqual(reopen.kind, "open_chat")
+        self.run.record(reopen, 3)
+        retry, _ = self.run.step(self.chat, 4)
+        self.assertEqual(retry, inspect)
+        self.assertFalse(retry.valid_for(Scene("chat")))
+        self.assertEqual(self.run.count, 0)
 
     def test_overlapping_result_is_revealed_then_dismissed_with_application_still_pending(self):
         row = Invite("list:row", (336, 420), True)
