@@ -163,8 +163,13 @@ def tatafish_chapter(chapter):
     return tuple(guides)
 
 
+def tatafish_guides(chapter, stage):
+    return tuple(guide for guide in tatafish_chapter(chapter) if stage in guide.stages)
+
+
 def tatafish_guide(chapter, stage):
-    return next((guide for guide in tatafish_chapter(chapter) if stage in guide.stages), None)
+    guides = tatafish_guides(chapter, stage)
+    return guides[0] if guides else None
 
 
 @cache

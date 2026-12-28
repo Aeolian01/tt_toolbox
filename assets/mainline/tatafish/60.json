@@ -1,0 +1,310 @@
+[
+  {
+    "stages": [1, 2, 3, 4],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=4",
+    "board": [
+      "maskfry", "pyropup", "manteeny", "zappur", null,
+      "frostnip", "ashlarva", "funglet", "cheerling", "flameow",
+      "dolphie", "buddi", "droppit", "dewgrub", "blueflick",
+      null, null, null, "taptail", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [5, 6, 7, 8, 9],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=7",
+    "board": [
+      null, null, null, null, null,
+      "maskfry", null, "pyropup", "manteeny", "voltkit",
+      null, "cheerling", "funglet", "ashlarva", "zappur",
+      "droppit", "dewgrub", "blueflick", null, "taptail",
+      "flameow", "buddi", null, null, "dolphie"
+    ]
+  },
+  {
+    "stages": [10],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=10",
+    "board": [
+      null, null, null, null, null,
+      "pyropup", "manteeny", "zappur", "punchimp", null,
+      "maskfry", "cheerling", "zaplet", "ashlarva", null,
+      "dolphie", "funglet", "droppit", "dewgrub", "blueflick",
+      null, null, "frostnip", "flameow", null
+    ]
+  },
+  {
+    "stages": [11, 12, 13, 14],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=13",
+    "board": [
+      null, null, null, null, null,
+      null, "manteeny", "zappur", "punchimp", null,
+      "maskfry", "cheerling", "zaplet", "ashlarva", "flameow",
+      "dolphie", "funglet", "droppit", "dewgrub", "blueflick",
+      null, null, "frostnip", "buddi", null
+    ]
+  },
+  {
+    "stages": [15, 16, 17, 18, 19],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=16",
+    "board": [
+      null, "zappur", "buddi", "manteeny", null,
+      "sealing", "cheerling", "funglet", "ashlarva", "maskfry",
+      "frostnip", "taptail", "flameow", null, "dolphie",
+      null, "droppit", "dewgrub", "punchimp", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [20],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=19",
+    "board": [
+      "maskfry", "pyropup", "manteeny", "zappur", "voltkit",
+      null, "cheerling", "funglet", "ashlarva", "buddi",
+      "sealing", null, null, "punchimp", "frostnip",
+      null, "blueflick", "dewgrub", "droppit", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [21, 22, 23, 24],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=21",
+    "board": [
+      "maskfry", null, "manteeny", "zappur", "voltkit",
+      "pyropup", "ashlarva", "funglet", "cheerling", "buddi",
+      null, null, "zaplet", "punchimp", "frostnip",
+      null, "blueflick", "dewgrub", "droppit", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [25, 26, 27, 28, 29],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=24",
+    "board": [
+      null, null, null, null, null,
+      "manteeny", "ashlarva", "punchimp", "zappur", "maskfry",
+      null, "flameow", "funglet", "cheerling", "zaplet",
+      "buddi", "blueflick", "dewgrub", "droppit", "dolphie",
+      null, null, null, "taptail", null
+    ]
+  },
+  {
+    "stages": [30],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=27",
+    "board": [
+      null, null, null, "zappur", null,
+      null, null, "kittazap", "cheerling", "manteeny",
+      "voltkit", "zaplet", "dolphie", "funglet", "flameow",
+      "goonbug", "blueflick", "dewgrub", "droppit", null,
+      "frostnip", null, null, "buddi", null
+    ]
+  },
+  {
+    "stages": [30],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=30",
+    "board": [
+      null, null, null, "zappur", null,
+      null, null, "kittazap", "cheerling", "manteeny",
+      "voltkit", "zaplet", "buddi", "funglet", "flameow",
+      "goonbug", "blueflick", "dewgrub", "droppit", null,
+      "frostnip", null, "punchimp", null, null
+    ]
+  },
+  {
+    "stages": [30],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=33",
+    "board": [
+      null, null, null, "zappur", null,
+      null, null, "kittazap", "cheerling", "manteeny",
+      "voltkit", "ashlarva", "zaplet", "funglet", "flameow",
+      "goonbug", "blueflick", "dewgrub", "droppit", null,
+      "frostnip", null, null, "buddi", null
+    ]
+  },
+  {
+    "stages": [31, 32, 33, 34],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=35",
+    "board": [
+      null, null, null, null, null,
+      "voltkit", "ashlarva", "zappur", "manteeny", "pyropup",
+      "maskfry", "zaplet", "funglet", "cheerling", "buddi",
+      "dolphie", "blueflick", "dewgrub", "droppit", "flameow",
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [35, 36, 37, 38, 39],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=38",
+    "board": [
+      null, null, null, null, null,
+      "voltkit", "pyropup", "punchimp", "maskfry", "manteeny",
+      "zaplet", "ashlarva", "funglet", "cheerling", "taptail",
+      "dolphie", "blueflick", "dewgrub", "droppit", "buddi",
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [40],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=41",
+    "board": [
+      null, null, null, null, null,
+      "punchimp", "zappur", "voltkit", "pyropup", "manteeny",
+      null, "cheerling", "funglet", "ashlarva", "gibber",
+      "taptail", "droppit", "dewgrub", "blueflick", "buddi",
+      null, null, "dolphie", null, null
+    ]
+  },
+  {
+    "stages": [40],
+    "source_url": "https://www.bilibili.com/video/BV1kvUHzBE6j/?t=44",
+    "board": [
+      null, null, null, null, null,
+      "gibber", "zappur", "kittazap", "flameow", "manteeny",
+      null, "cheerling", "funglet", "ashlarva", "punchimp",
+      "taptail", "droppit", "dewgrub", "blueflick", "buddi",
+      null, null, "dolphie", null, null
+    ]
+  },
+  {
+    "stages": [41, 42, 43, 44],
+    "source_url": "https://www.bilibili.com/video/BV1awUszZExy/?t=5",
+    "board": [
+      null, null, null, null, null,
+      "gibber", "zappur", "kittazap", "pyropup", "manteeny",
+      null, "cheerling", "funglet", "ashlarva", "punchimp",
+      "taptail", "droppit", "dewgrub", "blueflick", "buddi",
+      null, "flameow", null, null, null
+    ]
+  },
+  {
+    "stages": [45, 46, 47, 48, 49],
+    "source_url": "https://www.bilibili.com/video/BV1awUszZExy/?t=8",
+    "board": [
+      null, null, null, null, null,
+      "gibber", "rubblet", "manteeny", "voltkit", null,
+      "punchimp", "cheerling", "funglet", "ashlarva", "flameow",
+      "ringtail", "taptail", "droppit", "dewgrub", "blueflick",
+      null, null, null, "buddi", null
+    ]
+  },
+  {
+    "stages": [50],
+    "source_url": "https://www.bilibili.com/video/BV1awUszZExy/?t=11",
+    "board": [
+      "pyropup", "manteeny", null, "zappur", null,
+      null, "cheerling", "zaplet", "cavyzap", null,
+      "flameow", "wobbler", "funglet", "frugling", "goonbug",
+      null, "punchimp", "dewgrub", "droppit", "buddi",
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [51, 52, 53, 54],
+    "source_url": "https://www.bilibili.com/video/BV1awUszZExy/?t=14",
+    "board": [
+      null, null, null, null, null,
+      null, null, "zappur", null, null,
+      "flameow", "cheerling", "zaplet", "solpear", "manteeny",
+      "goonbug", "taptail", "funglet", "ashlarva", "buddi",
+      "blueflick", "dewgrub", "droppit", "frugling", null
+    ]
+  },
+  {
+    "stages": [55, 56, 57, 58, 59],
+    "source_url": "https://www.bilibili.com/video/BV1awUszZExy/?t=16",
+    "board": [
+      null, null, null, null, null,
+      "maskfry", "gibber", "rubblet", "manteeny", null,
+      "droppit", "cheerling", "funglet", "ashlarva", "flameow",
+      null, "taptail", "punchimp", "dewgrub", "blueflick",
+      null, "dolphie", null, null, "buddi"
+    ]
+  },
+  {
+    "stages": [55, 56, 57, 58, 59],
+    "source_url": "https://www.bilibili.com/video/BV1awUszZExy/?t=19",
+    "board": [
+      null, null, null, null, null,
+      "maskfry", "taptail", "gibber", "manteeny", null,
+      "shellshy", "cheerling", "funglet", "ashlarva", null,
+      null, "dolphie", "buddi", "punchimp", "flameow",
+      null, null, "droppit", "dewgrub", "blueflick"
+    ]
+  },
+  {
+    "stages": [60, 61, 62, 63, 64],
+    "source_url": "https://www.bilibili.com/video/BV1awUszZExy/?t=22",
+    "board": [
+      null, "zappur", null, null, null,
+      "manteeny", "cheerling", "kittazap", "ringtail", "maskfry",
+      null, "taptail", "funglet", "ashlarva", null,
+      "flameow", "droppit", "dewgrub", "punchimp", null,
+      null, null, "buddi", "dolphie", null
+    ]
+  },
+  {
+    "stages": [60],
+    "source_url": "https://www.bilibili.com/video/BV1awUszZExy/?t=24",
+    "board": [
+      null, "punchimp", "zappur", null, null,
+      "manteeny", "cheerling", "zaplet", "taptail", null,
+      "flameow", "buddi", "funglet", "ashlarva", null,
+      null, null, "droppit", "dewgrub", "maskfry",
+      null, null, "zapuni", "dolphie", null
+    ]
+  },
+  {
+    "stages": [65, 66, 67, 68, 69],
+    "source_url": "https://www.bilibili.com/video/BV1awUszZExy/?t=27",
+    "board": [
+      null, "zappur", null, "manteeny", "maskfry",
+      "gibber", "cheerling", "funglet", "ashlarva", "voltkit",
+      "buddi", "punchimp", "taptail", null, "dolphie",
+      null, "droppit", "dewgrub", "flameow", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [70],
+    "source_url": "https://www.bilibili.com/video/BV1awUszZExy/?t=30",
+    "board": [
+      null, null, "zappur", "manteeny", "maskfry",
+      null, "punchimp", "zapup", "ashlarva", "zaplet",
+      null, "cheerling", "funglet", "flameow", "dolphie",
+      "blueflick", "dewgrub", "droppit", null, null,
+      "buddi", null, null, null, null
+    ]
+  },
+  {
+    "stages": [71, 72, 73, 74],
+    "source_url": "https://www.bilibili.com/video/BV1awUszZExy/?t=33",
+    "board": [
+      "pyropup", "manteeny", "zappur", null, "maskfry",
+      null, "ashlarva", "funglet", "cheerling", "voltkit",
+      "flameow", null, "zaplet", "dolphie", "buddi",
+      null, "droppit", "dewgrub", "blueflick", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [75, 76, 77, 78, 79],
+    "source_url": "https://www.bilibili.com/video/BV1awUszZExy/?t=36",
+    "board": [
+      "maskfry", "poakie", "pyropup", "zappur", "manteeny",
+      "dolphie", "ashlarva", "funglet", "cheerling", "taptail",
+      "flameow", "droppit", "dewgrub", "blueflick", null,
+      null, "buddi", null, null, null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [80],
+    "source_url": "https://www.bilibili.com/video/BV1awUszZExy/?t=38",
+    "board": [
+      "voltkit", null, "frostnip", "manteeny", "pyropup",
+      "zappur", "ashlarva", "funglet", "cheerling", "sparkit",
+      "buddi", "blueflick", "dewgrub", "droppit", "flameow",
+      null, null, "dolphie", null, null,
+      null, null, null, null, null
+    ]
+  }
+]

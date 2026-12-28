@@ -16,7 +16,7 @@ from .game import GameRecovery, WAIT_FOR_GAME
 from .mainline_clears import ClearScreenshots, next_mainline_stage, read_player_level
 from .mainline_formation import (RECOGNITION_ATTEMPTS, Editor, FormationError, Portraits, RosterCache, RosterChanged,
                                  UnrecognizedUnits)
-from .mainline_guides import LINEUP_SIZES, Unit, clashofcritters_guides, guide_source, tatafish_guide
+from .mainline_guides import LINEUP_SIZES, Unit, clashofcritters_guides, guide_source, tatafish_guides
 from .mainline_catalog import BACKUP_POOL, DEFAULT_BACKUP_CORE, backup_template
 from .mainline_lanes import enemy_lanes
 from .mainline_vision import Detector, Scene, SIZE
@@ -560,9 +560,9 @@ class Runtime:
 
     def fight_with_guide(self, epoch, frame, scene):
         self.set_stage(scene.stage)
-        tatafish = tatafish_guide(*scene.stage)
+        tatafish = tatafish_guides(*scene.stage)
         new_site_guides = clashofcritters_guides(*scene.stage)
-        guides = ((tatafish,) if tatafish else ()) + new_site_guides
+        guides = tatafish + new_site_guides
         if not guides:
             self.halt(epoch, frame, scene, "本关没有可用的攻略阵容，已暂停。")
             return

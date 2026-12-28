@@ -684,10 +684,10 @@ class ReplayTests(unittest.TestCase):
         self.assertFalse(self.session.tried)
 
     @patch("toolbox.mainline.Editor")
-    @patch("toolbox.mainline.tatafish_guide")
+    @patch("toolbox.mainline.tatafish_guides")
     def test_exact_fourteen_unit_guide_confirms_and_can_be_reused(self, fetch, editor):
         direct = lineup((51, 52, 53, 54), name="51", count=14)
-        fetch.return_value = direct
+        fetch.return_value = (direct,)
         initial = replace(PREP, stage=(30, 53))
         placed = replace(initial, count=14, full=False)
         edit = editor.return_value
@@ -790,7 +790,7 @@ class ReplayTests(unittest.TestCase):
     @patch("toolbox.mainline.Editor")
     def test_unchanged_guide_board_skips_roster_and_drags_until_a_cell_changes(self, edit):
         guide = lineup(stages=(15, 16, 17))
-        self.enterContext(patch("toolbox.mainline.tatafish_guide", return_value=guide))
+        self.enterContext(patch("toolbox.mainline.tatafish_guides", return_value=(guide,)))
         self.worker.portraits.load = Mock()
         editor = edit.return_value
         editor.scan.return_value = set(guide.matching_sprites.values())
@@ -825,7 +825,7 @@ class ReplayTests(unittest.TestCase):
         guide = lineup()
         families = {unit.family for unit in guide.units}
         missing = {guide.units[0].family, guide.units[1].family}
-        self.enterContext(patch("toolbox.mainline.tatafish_guide", return_value=guide))
+        self.enterContext(patch("toolbox.mainline.tatafish_guides", return_value=(guide,)))
         self.worker.portraits.load = Mock()
         editor = edit.return_value
         editor.cached_missing = missing
@@ -845,7 +845,7 @@ class ReplayTests(unittest.TestCase):
         guide = lineup()
         families = {unit.family for unit in guide.units}
         lost = {guide.units[-1].family}
-        self.enterContext(patch("toolbox.mainline.tatafish_guide", return_value=guide))
+        self.enterContext(patch("toolbox.mainline.tatafish_guides", return_value=(guide,)))
         self.enterContext(patch("toolbox.mainline.clashofcritters_guides", return_value=()))
         self.worker.portraits.load = Mock()
         editor = edit.return_value
@@ -862,9 +862,9 @@ class ReplayTests(unittest.TestCase):
         self.worker.send.assert_not_called()
 
     @patch("toolbox.mainline.Editor")
-    @patch("toolbox.mainline.tatafish_guide")
+    @patch("toolbox.mainline.tatafish_guides")
     def test_no_verified_lineup_skips_placement_and_lists_missing_units(self, fetch, editor):
-        fetch.return_value = lineup()
+        fetch.return_value = (lineup(),)
         self.enterContext(patch("toolbox.mainline.clashofcritters_guides", return_value=()))
         self.session.stage = self.session.failed = PREP.stage
         self.worker.portraits.load = Mock()

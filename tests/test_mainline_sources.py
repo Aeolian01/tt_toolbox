@@ -16,7 +16,7 @@ from toolbox.mainline_catalog import (BACKUP_CORE, BACKUP_POOL, CORE_CELLS, DEFA
                                       YELLOW_CELLS, YELLOW_GROUP_BY_CELL, backup_catalog, backup_limit)
 from toolbox.mainline_formation import FormationError, Portraits
 from toolbox.mainline_guides import (CLASH_OF_CRITTERS, clashofcritters_guides, family_by_sprite, source_board,
-                                     source_label, tatafish_chapter, tatafish_guide)
+                                     source_label, tatafish_chapter, tatafish_guide, tatafish_guides)
 from toolbox.mainline_lanes import (BACKUP_TEMPLATE, BEATS, best_backup,
                                     enemy_lanes, family_roles, matchup_score)
 from toolbox.mainline_vision import Scene
@@ -44,14 +44,24 @@ class SourceTests(unittest.TestCase):
         portraits = ASSETS.parents[1] / "extras" / "mainline-cache" / "sprites"
         bundled_families = {family_by_sprite()[path.stem] for path in portraits.glob("*.png")
                             if path.stem in family_by_sprite()}
-        for chapter in range(39, 57):
+        extra_boards = {
+            56: [70],
+            60: [30, 30, 40, 55, 56, 57, 58, 59, 60],
+            62: [10, 80],
+            63: [31, 32, 33, 34, 50, 60, 80],
+        }
+        for chapter in range(39, 64):
             with self.subTest(chapter=chapter):
                 guides = tatafish_chapter(chapter)
-                expected = set(range(1, 41 if chapter == 56 else 81))
+                expected = set(range(1, 81))
                 if chapter == 55:
                     # The author confirmed the missing screenshots in the pinned comment.
                     expected.difference_update(range(75, 80))
-                self.assertCountEqual((stage for guide in guides for stage in guide.stages), expected)
+                self.assertCountEqual((stage for guide in guides for stage in guide.stages),
+                                      [*expected, *extra_boards.get(chapter, ())])
+                for stage in set(extra_boards.get(chapter, ())):
+                    variants = tatafish_guides(chapter, stage)
+                    self.assertEqual(len({guide.key for guide in variants}), len(variants))
                 self.assertTrue(all(len(guide.board) == 25 and len(guide.units) in (14, 15) and guide.cached
                                     for guide in guides))
                 self.assertLessEqual({unit.family for guide in guides for unit in guide.units}, bundled_families)
@@ -92,6 +102,18 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(tatafish_guide(55, 25).key[2], "zapuni")
         self.assertEqual(tatafish_guide(55, 80).stages, (80,))
         self.assertEqual(tatafish_guide(56, 40).url, "https://www.bilibili.com/video/BV1hECCzwEcf/?t=33")
+
+    def test_tatafish_video_ranges_and_variants_through_chapter_63(self):
+        self.assertEqual(tatafish_guide(56, 41).stages, (41, 42, 43, 44))
+        self.assertEqual(tatafish_guide(58, 30).stages, (30, 31, 32, 33, 34))
+        self.assertEqual(tatafish_guide(60, 50).key[11], "wobbler")
+        self.assertEqual([g.stages for g in tatafish_guides(60, 60)], [(60, 61, 62, 63, 64), (60,)])
+        self.assertEqual(tatafish_guides(60, 61), (tatafish_guide(60, 60),))
+        self.assertEqual(tatafish_guide(62, 70).key[12], "zaplet")
+        first, second = tatafish_guides(63, 80)
+        self.assertEqual(first.url, "https://www.bilibili.com/video/BV1VU2jzqEKu/?t=80")
+        self.assertEqual(second.url, "https://www.bilibili.com/video/BV1VU2jzqEKu/?t=83")
+        self.assertEqual(second.key[5:10], (None, "cheerling", "kittazap", "ashlarva", "punchimp"))
 
     def test_clashofcritters_54_10_preserves_published_slots_and_exact_stage_link(self):
         guide = clashofcritters_guides(54, 10)[0]
@@ -479,6 +501,17 @@ class GuideRoutingTests(unittest.TestCase):
         self.assertEqual(self.worker.status.guide_url, new.url)
         self.assertEqual(self.worker.status.attempts, 2)
 
+    @patch("toolbox.mainline.Editor")
+    def test_60_30_tries_all_tatafish_boards_in_video_order_before_the_other_source(self, edit):
+        scene = replace(self.scene, stage=(60, 30), boss=True)
+        self.prepare_editor(edit.return_value, scene)
+        for second in (27, 30, 33):
+            self.defeat(scene)
+            self.assertEqual(self.worker.status.guide_url, f"https://www.bilibili.com/video/BV1kvUHzBE6j/?t={second}")
+        self.defeat(scene)
+        self.assertEqual(self.worker.status.guide_url, f"{CLASH_OF_CRITTERS}/stages/60/30/")
+        self.assertEqual(self.worker.status.attempts, 4)
+
     @patch("toolbox.mainline.clashofcritters_guides", return_value=())
     @patch("toolbox.mainline.Editor")
     def test_only_tatafish_attempted_reports_no_usable_new_site_lineup(self, edit, _find_new):
@@ -584,7 +617,7 @@ class GuideRoutingTests(unittest.TestCase):
         edit.return_value.apply.assert_not_called()
         self.worker.send.assert_called_once()
 
-    @patch("toolbox.mainline.tatafish_guide", wraps=tatafish_guide)
+    @patch("toolbox.mainline.tatafish_guides", wraps=tatafish_guides)
     @patch("toolbox.mainline.Editor")
     def test_native_auto_follows_different_guides_and_only_changes_formation_after_defeat(self, edit, find_guide):
         editor = edit.return_value
