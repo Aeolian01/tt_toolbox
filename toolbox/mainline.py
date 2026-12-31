@@ -16,7 +16,8 @@ from .game import GameRecovery, WAIT_FOR_GAME
 from .mainline_clears import ClearScreenshots, next_mainline_stage, read_player_level
 from .mainline_formation import (RECOGNITION_ATTEMPTS, Editor, FormationError, Portraits, RosterCache, RosterChanged,
                                  UnrecognizedUnits)
-from .mainline_guides import LINEUP_SIZES, Unit, clashofcritters_guides, guide_source, tatafish_guides
+from .mainline_guides import (LINEUP_SIZES, Unit, clashofcritters_guides, guide_source, tatafish_guides,
+                              wandongri_guides)
 from .mainline_catalog import BACKUP_POOL, DEFAULT_BACKUP_CORE, backup_template
 from .mainline_lanes import enemy_lanes
 from .mainline_vision import Detector, Scene, SIZE
@@ -560,9 +561,9 @@ class Runtime:
 
     def fight_with_guide(self, epoch, frame, scene):
         self.set_stage(scene.stage)
-        tatafish = tatafish_guides(*scene.stage)
+        video_guides = tatafish_guides(*scene.stage) + wandongri_guides(*scene.stage)
         new_site_guides = clashofcritters_guides(*scene.stage)
-        guides = tatafish + new_site_guides
+        guides = video_guides + new_site_guides
         if not guides:
             self.halt(epoch, frame, scene, "本关没有可用的攻略阵容，已暂停。")
             return
@@ -611,7 +612,7 @@ class Runtime:
             names = "、".join(item.unit.name for item in self.session.unrecognized.values())
             self.halt(epoch, self.status.frame, scene, f"本关没有可用的未试攻略阵容。缺少或未确认 · {names}")
         elif not new_site_guides:
-            self.halt(epoch, frame, scene, "塔塔鱼阵容已试过，本关没有可用的 Clash of Critters 阵容，已暂停。")
+            self.halt(epoch, frame, scene, "视频攻略阵容已试过，本关没有可用的 Clash of Critters 阵容，已暂停。")
         else:
             self.halt(epoch, frame, scene, "本关攻略阵容已试完，已暂停。")
 

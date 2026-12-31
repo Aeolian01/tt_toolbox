@@ -151,9 +151,10 @@ def fixture(site, state, journal, server, assets, manifest, requests, runtime_di
         "                root.update()\n"
         "                time.sleep(.05)\n"
         "            assert mode in app.resources_ready, app.note.get()\n"
-        "        from toolbox.mainline_guides import clashofcritters_guides, tatafish_guide\n"
+        "        from toolbox.mainline_guides import clashofcritters_guides, tatafish_guide, wandongri_guides\n"
         "        with patch('urllib.request.OpenerDirector.open', side_effect=OSError('offline')):\n"
         "            assert tatafish_guide(42, 8).key[8] == 'goonbug'\n"
+        "            assert wandongri_guides(73, 80)[0].key[12] == 'sparkit'\n"
         "            assert clashofcritters_guides(54, 10)[0].url == 'https://clashofcritters.cc/stages/54/10/'\n"
         "    root.destroy()\n"
         "    Path('.fixture-exited').touch()\n"
@@ -276,6 +277,7 @@ def fixture(site, state, journal, server, assets, manifest, requests, runtime_di
     assert (installed / "extras/hunt/profile.json").is_file()
     assert journal.with_name("profile.json").is_file()
     assert list((installed / "assets/mainline/tatafish").glob("*.json"))
+    assert (installed / "assets/mainline/wandongri/56.json").is_file()
     assert (installed / "assets/mainline/clashofcritters/lineups.json").is_file()
     latest(second)
     stale = state / "packages" / ("0" * 24)

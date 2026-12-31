@@ -23,6 +23,7 @@ def component_for(path):
     if path.is_relative_to("extras/hunt"):
         return "hunt"
     if root == "extras" or path.parts[:3] in {("assets", "mainline", "tatafish"),
+                                              ("assets", "mainline", "wandongri"),
                                               ("assets", "mainline", "clashofcritters")}:
         return "mainline"
     if root in {"assets", "fisher", "hunt", "rally", "toolbox", "toolbox_app.py",

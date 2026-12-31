@@ -15,8 +15,9 @@ from toolbox.mainline import Runtime
 from toolbox.mainline_catalog import (BACKUP_CORE, BACKUP_POOL, CORE_CELLS, DEFAULT_BACKUP_CORE, FRONT_ROW, REAR_ROW,
                                       YELLOW_CELLS, YELLOW_GROUP_BY_CELL, backup_catalog, backup_limit)
 from toolbox.mainline_formation import FormationError, Portraits
-from toolbox.mainline_guides import (CLASH_OF_CRITTERS, clashofcritters_guides, family_by_sprite, source_board,
-                                     source_label, tatafish_chapter, tatafish_guide, tatafish_guides)
+from toolbox.mainline_guides import (CLASH_OF_CRITTERS, WANDONGRI, clashofcritters_guides, family_by_sprite,
+                                     source_board, source_label, tatafish_chapter, tatafish_guide, tatafish_guides,
+                                     wandongri_chapter, wandongri_guides)
 from toolbox.mainline_lanes import (BACKUP_TEMPLATE, BEATS, best_backup,
                                     enemy_lanes, family_roles, matchup_score)
 from toolbox.mainline_vision import Scene
@@ -114,6 +115,50 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(first.url, "https://www.bilibili.com/video/BV1VU2jzqEKu/?t=80")
         self.assertEqual(second.url, "https://www.bilibili.com/video/BV1VU2jzqEKu/?t=83")
         self.assertEqual(second.key[5:10], (None, "cheerling", "kittazap", "ashlarva", "punchimp"))
+
+    def test_wandongri_covers_every_stage_from_56_to_73_with_bundled_portraits(self):
+        self.assertEqual(wandongri_chapter(55), ())
+        portraits = ASSETS.parents[1] / "extras" / "mainline-cache" / "sprites"
+        bundled = {family_by_sprite()[p.stem] for p in portraits.glob("*.png") if p.stem in family_by_sprite()}
+        extras = {60: [60], 68: [70, 80], 71: [30]}
+        for chapter in range(56, 74):
+            with self.subTest(chapter=chapter):
+                guides = wandongri_chapter(chapter)
+                self.assertCountEqual((stage for guide in guides for stage in guide.stages),
+                                      [*range(1, 81), *extras.get(chapter, ())])
+                self.assertTrue(all(g.cached and len(g.units) == 15 for g in guides))
+                self.assertLessEqual({u.family for g in guides for u in g.units}, bundled)
+                for stage in extras.get(chapter, ()):
+                    first, second = wandongri_guides(chapter, stage)
+                    self.assertEqual(first.stages, (stage,))
+                    self.assertEqual(second.stages, (stage,))
+                    self.assertNotEqual(first.key, second.key)
+
+    def test_wandongri_video_endpoints_and_corrected_chapter_title(self):
+        first, = wandongri_guides(56, 1)
+        self.assertEqual(first.stages, (1, 2, 3, 4))
+        self.assertEqual(first.key[5:10], ("cribbler", "punchimp", "zappur", None, "voltkit"))
+        self.assertEqual(first.url, f"{WANDONGRI}/video/7715413930629981093?t=1")
+        # The video title repeats 61-1 to 61-40, but the game screen shows chapter 62.
+        self.assertEqual(wandongri_guides(62, 1)[0].url, f"{WANDONGRI}/video/7716950738299948537?t=1")
+        last, = wandongri_guides(73, 80)
+        self.assertEqual(last.url, f"{WANDONGRI}/video/7723961880507682673?t=30")
+        self.assertEqual(source_label(last.url), "攻略来源 · 万冬日（抖音） · 00:30")
+        self.assertEqual(last.key[10:15], ("flameow", "buddi", "sparkit", "punchimp", None))
+
+    def test_wandongri_special_stage_captions_and_boss_variants(self):
+        self.assertEqual(wandongri_guides(67, 31)[0].stages, (31, 32, 33))
+        self.assertEqual(wandongri_guides(67, 34)[0].stages, (34,))
+        self.assertEqual(wandongri_guides(68, 65)[0].stages, (65, 66, 67))
+        for stage in (68, 69):
+            self.assertEqual(wandongri_guides(68, stage)[0].stages, (stage,))
+        self.assertNotEqual(wandongri_guides(68, 68)[0].key, wandongri_guides(68, 69)[0].key)
+        for chapter, stage in ((60, 60), (68, 70)):
+            first, second = wandongri_guides(chapter, stage)
+            self.assertIn("frostnip", first.key)
+            self.assertNotIn("frostnip", second.key)
+            self.assertIn("maskfry", second.key)
+        self.assertEqual([g.key[7] for g in wandongri_guides(71, 30)], ["budboo", "manteeny"])
 
     def test_clashofcritters_54_10_preserves_published_slots_and_exact_stage_link(self):
         guide = clashofcritters_guides(54, 10)[0]
@@ -502,15 +547,42 @@ class GuideRoutingTests(unittest.TestCase):
         self.assertEqual(self.worker.status.attempts, 2)
 
     @patch("toolbox.mainline.Editor")
-    def test_60_30_tries_all_tatafish_boards_in_video_order_before_the_other_source(self, edit):
+    def test_60_30_tries_all_tatafish_boards_then_wandongri_then_clashofcritters(self, edit):
         scene = replace(self.scene, stage=(60, 30), boss=True)
         self.prepare_editor(edit.return_value, scene)
         for second in (27, 30, 33):
             self.defeat(scene)
             self.assertEqual(self.worker.status.guide_url, f"https://www.bilibili.com/video/BV1kvUHzBE6j/?t={second}")
         self.defeat(scene)
+        self.assertEqual(self.worker.status.guide_url, f"{WANDONGRI}/video/7715716220830562043?t=25")
+        self.defeat(scene)
         self.assertEqual(self.worker.status.guide_url, f"{CLASH_OF_CRITTERS}/stages/60/30/")
-        self.assertEqual(self.worker.status.attempts, 4)
+        self.assertEqual(self.worker.status.attempts, 5)
+
+    @patch("toolbox.mainline.Editor")
+    def test_wandongri_only_boss_uses_both_variants_after_defeat(self, edit):
+        scene = replace(self.scene, stage=(68, 70), boss=True)
+        self.prepare_editor(edit.return_value, scene)
+        self.observe(scene)
+        edit.assert_not_called()
+        for guide in wandongri_guides(*scene.stage):
+            self.defeat(scene)
+            self.assertEqual(self.worker.status.guide_url, guide.url)
+        self.assertEqual(self.worker.status.attempts, 2)
+        self.assertEqual(self.worker.session.tried_sources[scene.stage], {WANDONGRI})
+
+    @patch("toolbox.mainline.Editor")
+    def test_72_1_skips_clashofcritters_duplicate_of_wandongri(self, edit):
+        scene = replace(self.scene, stage=(72, 1))
+        self.prepare_editor(edit.return_value, scene)
+        guide, = wandongri_guides(*scene.stage)
+        self.enterContext(patch("toolbox.mainline.clashofcritters_guides",
+                                return_value=(replace(guide, source_url=f"{CLASH_OF_CRITTERS}/stages/72/1/"),)))
+        self.defeat(scene)
+        self.defeat(scene)
+        edit.return_value.apply.assert_called_once_with(guide, guide.matching_sprites)
+        self.assertEqual(self.worker.status.attempts, 1)
+        self.assertFalse(self.worker.enabled.is_set())
 
     @patch("toolbox.mainline.clashofcritters_guides", return_value=())
     @patch("toolbox.mainline.Editor")

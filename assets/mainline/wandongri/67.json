@@ -1,0 +1,277 @@
+[
+  {
+    "stages": [1, 2, 3, 4],
+    "source_url": "https://www.douyin.com/video/7718449103298607545?t=3",
+    "board": [
+      "maskfry", "pyropup", "manteeny", "zappur", null,
+      "cribbler", "ashlarva", "funglet", "cheerling", null,
+      "flameow", "buddi", "sparkit", "punchimp", null,
+      null, null, "droppit", "dewgrub", "blueflick",
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [5, 6, 7, 8, 9],
+    "source_url": "https://www.douyin.com/video/7718449103298607545?t=8",
+    "board": [
+      "maskfry", "pyropup", "sparkit", "manteeny", "voltkit",
+      "flameow", "cheerling", "funglet", "ashlarva", "kittazap",
+      "dolphie", null, "zaplet", null, null,
+      null, "blueflick", "dewgrub", "droppit", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [10],
+    "source_url": "https://www.douyin.com/video/7718449103298607545?t=12",
+    "board": [
+      "maskfry", "zappur", "cribbler", "punchimp", null,
+      null, "funglet", "cheerling", "ashlarva", null,
+      "sealing", "zaplet", "dolphie", "flameow", null,
+      "buddi", null, "droppit", "dewgrub", "blueflick",
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [11, 12, 13, 14],
+    "source_url": "https://www.douyin.com/video/7718449103298607545?t=17",
+    "board": [
+      "maskfry", "zappur", "cribbler", "punchimp", null,
+      null, "funglet", "cheerling", "ashlarva", null,
+      "sealing", "zaplet", "dolphie", "flameow", null,
+      null, "buddi", "droppit", "dewgrub", "blueflick",
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [15, 16, 17, 18, 19],
+    "source_url": "https://www.douyin.com/video/7718449103298607545?t=22",
+    "board": [
+      null, null, null, "manteeny", null,
+      "maskfry", "zappur", "hootlet", "punchimp", null,
+      "cribbler", "cheerling", "funglet", "flameow", "sealing",
+      null, "frostnip", "droppit", "dewgrub", "blueflick",
+      null, null, "buddi", null, null
+    ]
+  },
+  {
+    "stages": [20],
+    "source_url": "https://www.douyin.com/video/7718449103298607545?t=27",
+    "board": [
+      "maskfry", "pyropup", "manteeny", "zappur", "voltkit",
+      null, "ashlarva", "funglet", "cheerling", null,
+      "flameow", null, "zaplet", "buddi", "taptail",
+      null, "blueflick", "dewgrub", "droppit", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [21, 22, 23, 24],
+    "source_url": "https://www.douyin.com/video/7718450941456814437?t=2",
+    "board": [
+      "maskfry", "pyropup", "manteeny", "zappur", "voltkit",
+      null, "ashlarva", "funglet", "cheerling", "punchimp",
+      "flameow", null, "zaplet", "buddi", null,
+      null, "blueflick", "dewgrub", "droppit", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [25, 26, 27, 28, 29],
+    "source_url": "https://www.douyin.com/video/7718450941456814437?t=7",
+    "board": [
+      "manteeny", "pyropup", "zappur", "voltkit", "maskfry",
+      null, "ashlarva", "funglet", "cheerling", null,
+      "flameow", null, "zaplet", "punchimp", "buddi",
+      null, "blueflick", "dewgrub", "droppit", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [30],
+    "source_url": "https://www.douyin.com/video/7718450941456814437?t=12",
+    "board": [
+      "voltkit", "pyropup", null, null, null,
+      "manteeny", "cheerling", "voltfawn", null, null,
+      "taptail", "funglet", "zaplet", "zappur", null,
+      null, "buddi", "zapuni", "pandaroo", null,
+      null, null, "droppit", "dewgrub", "blueflick"
+    ]
+  },
+  {
+    "stages": [31, 32, 33],
+    "source_url": "https://www.douyin.com/video/7718450941456814437?t=16",
+    "board": [
+      null, null, null, null, null,
+      null, null, null, null, "pyropup",
+      "voltkit", "poakie", "zaplet", "zappur", "ashlarva",
+      "maskfry", "cheerling", "kittazap", "funglet", "flameow",
+      null, "blueflick", "dewgrub", "droppit", "buddi"
+    ]
+  },
+  {
+    "stages": [34],
+    "source_url": "https://www.douyin.com/video/7718450941456814437?t=21",
+    "board": [
+      null, null, null, null, null,
+      null, null, null, null, "pyropup",
+      "voltkit", "zappur", "zaplet", "manteeny", "cheerling",
+      "maskfry", "ashlarva", "kittazap", "funglet", "flameow",
+      null, "blueflick", "dewgrub", "droppit", "buddi"
+    ]
+  },
+  {
+    "stages": [35, 36, 37, 38, 39],
+    "source_url": "https://www.douyin.com/video/7718450941456814437?t=26",
+    "board": [
+      null, null, null, null, null,
+      "voltkit", "pyropup", "punchimp", "cribbler", "zappur",
+      null, "cheerling", "funglet", "ashlarva", "taptail",
+      "buddi", null, "zaplet", "flameow", null,
+      null, "blueflick", "dewgrub", "droppit", null
+    ]
+  },
+  {
+    "stages": [40],
+    "source_url": "https://www.douyin.com/video/7718450941456814437?t=31",
+    "board": [
+      null, null, null, null, null,
+      "rubblet", "zappur", "voltkit", "zaplet", "manteeny",
+      null, "ashlarva", "funglet", "cheerling", "taptail",
+      "punchimp", "droppit", "dewgrub", "blueflick", "buddi",
+      null, null, "zapuni", null, null
+    ]
+  },
+  {
+    "stages": [41, 42, 43, 44],
+    "source_url": "https://www.douyin.com/video/7718451826723521915?t=3",
+    "board": [
+      null, null, null, null, null,
+      "rubblet", "zappur", "voltkit", "pyropup", "manteeny",
+      null, "cheerling", "funglet", "ashlarva", "taptail",
+      "punchimp", null, "zaplet", "buddi", null,
+      null, "droppit", "dewgrub", "blueflick", null
+    ]
+  },
+  {
+    "stages": [45, 46, 47, 48, 49],
+    "source_url": "https://www.douyin.com/video/7718451826723521915?t=7",
+    "board": [
+      null, null, null, null, null,
+      "rubblet", "punchimp", "manteeny", "zappur", null,
+      "taptail", "ashlarva", "funglet", "cheerling", null,
+      null, "humbug", "zaplet", "buddi", "flameow",
+      null, null, "droppit", "dewgrub", "blueflick"
+    ]
+  },
+  {
+    "stages": [50],
+    "source_url": "https://www.douyin.com/video/7718451826723521915?t=12",
+    "board": [
+      null, null, null, null, "manteeny",
+      null, "voltkit", "zappur", null, null,
+      null, "ashlarva", "cheerling", "flameow", "hootlet",
+      "buddi", "punchimp", "zaplet", "funglet", null,
+      "frostnip", "blueflick", "dewgrub", "droppit", null
+    ]
+  },
+  {
+    "stages": [51, 52, 53, 54],
+    "source_url": "https://www.douyin.com/video/7718451826723521915?t=17",
+    "board": [
+      null, null, null, null, null,
+      null, "voltkit", "zappur", "hootlet", "manteeny",
+      null, "punchimp", "ashlarva", "cheerling", "pyropup",
+      "goonbug", null, "funglet", "buddi", null,
+      "blueflick", "dewgrub", "droppit", "flameow", null
+    ]
+  },
+  {
+    "stages": [55, 56, 57, 58, 59],
+    "source_url": "https://www.douyin.com/video/7718451826723521915?t=22",
+    "board": [
+      null, null, null, null, null,
+      "maskfry", "rubblet", "zappur", "manteeny", null,
+      null, "cheerling", "punchimp", "ashlarva", null,
+      "flameow", "funglet", "zaplet", "buddi", "goonbug",
+      null, null, "droppit", "dewgrub", "blueflick"
+    ]
+  },
+  {
+    "stages": [60],
+    "source_url": "https://www.douyin.com/video/7718451826723521915?t=28",
+    "board": [
+      null, "zappur", null, "punchimp", "maskfry",
+      "manteeny", null, "zaplet", "cheerling", null,
+      "flameow", "taptail", "zapuni", "funglet", null,
+      "goonbug", "blueflick", "dewgrub", "droppit", null,
+      null, null, "buddi", null, null
+    ]
+  },
+  {
+    "stages": [61, 62, 63, 64],
+    "source_url": "https://www.douyin.com/video/7718452958283420089?t=3",
+    "board": [
+      "manteeny", "zappur", "kittazap", "punchimp", "maskfry",
+      null, "ashlarva", "funglet", "cheerling", null,
+      "buddi", "taptail", "zaplet", "flameow", null,
+      null, "blueflick", "dewgrub", "droppit", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [65, 66, 67, 68, 69],
+    "source_url": "https://www.douyin.com/video/7718452958283420089?t=7",
+    "board": [
+      null, "zappur", "punchimp", "manteeny", "voltkit",
+      "taptail", "cheerling", "funglet", "ashlarva", "maskfry",
+      null, "buddi", "zaplet", "flameow", null,
+      null, "blueflick", "dewgrub", "droppit", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [70],
+    "source_url": "https://www.douyin.com/video/7718452958283420089?t=12",
+    "board": [
+      null, "manteeny", "voltfawn", null, null,
+      "zappur", "cheerling", "funglet", "punchimp", null,
+      "sparkit", "buddi", "zaplet", "ashlarva", "frostnip",
+      null, "droppit", "dewgrub", "blueflick", null,
+      null, null, "flameow", null, null
+    ]
+  },
+  {
+    "stages": [71, 72, 73, 74],
+    "source_url": "https://www.douyin.com/video/7718452958283420089?t=16",
+    "board": [
+      null, "manteeny", "cribbler", "zappur", "maskfry",
+      "pyropup", "ashlarva", "funglet", "cheerling", null,
+      "flameow", "buddi", "zaplet", "punchimp", null,
+      null, "droppit", "dewgrub", "blueflick", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [75, 76, 77, 78, 79],
+    "source_url": "https://www.douyin.com/video/7718452958283420089?t=21",
+    "board": [
+      "maskfry", "poakie", "pyropup", null, null,
+      null, "cheerling", "funglet", "ashlarva", "manteeny",
+      "frostnip", "buddi", "zaplet", "flameow", "punchimp",
+      null, "droppit", "dewgrub", "blueflick", null,
+      null, null, null, null, null
+    ]
+  },
+  {
+    "stages": [80],
+    "source_url": "https://www.douyin.com/video/7718452958283420089?t=26",
+    "board": [
+      null, null, null, null, null,
+      "voltkit", "poakie", "frostnip", "manteeny", "pyropup",
+      "zaplet", "cheerling", "funglet", "ashlarva", "flameow",
+      null, "droppit", "dewgrub", "blueflick", "sparkit",
+      null, null, "buddi", null, null
+    ]
+  }
+]

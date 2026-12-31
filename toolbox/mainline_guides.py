@@ -6,7 +6,7 @@ from http.client import HTTPException
 import json
 from pathlib import Path
 from urllib.error import URLError
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 from .mainline_catalog import backup_name
@@ -15,10 +15,12 @@ from .mainline_catalog import backup_name
 ROOT = Path(__file__).resolve().parents[1]
 TATAFISH = "https://www.bilibili.com"
 TATAFISH_START_CHAPTER = 39
+WANDONGRI = "https://www.douyin.com"
+WANDONGRI_START_CHAPTER = 56
 CLASH_OF_CRITTERS = "https://clashofcritters.cc"
 CLASH_OF_CRITTERS_SNAPSHOT = ROOT / "assets/mainline/clashofcritters/lineups.json"
 LINEUP_SIZES = (14, 15)
-SOURCE_NAMES = {TATAFISH: "塔塔鱼（国服）", CLASH_OF_CRITTERS: "Clash of Critters"}
+SOURCE_NAMES = {TATAFISH: "塔塔鱼（国服）", WANDONGRI: "万冬日（抖音）", CLASH_OF_CRITTERS: "Clash of Critters"}
 
 
 @cache
@@ -42,6 +44,8 @@ def sprite_tiers():
 def guide_source(url):
     if url.startswith(TATAFISH + "/video/"):
         return TATAFISH
+    if url.startswith(WANDONGRI + "/video/"):
+        return WANDONGRI
     if url.startswith(CLASH_OF_CRITTERS + "/stages/"):
         return CLASH_OF_CRITTERS
     return ""
@@ -53,6 +57,12 @@ def source_name(url):
 
 def source_label(url):
     name = source_name(url)
+    if name == SOURCE_NAMES[WANDONGRI]:
+        # Show the timestamp even when Douyin opens the clip at the beginning.
+        seconds = parse_qs(urlsplit(url).query).get("t", [""])[0]
+        if seconds.isdecimal() and len(seconds) <= 4:
+            minute, second = divmod(int(seconds), 60)
+            name += f" · {minute:02}:{second:02}"
     return f"攻略来源 · {name}" if name else ""
 
 
@@ -136,11 +146,8 @@ def family_board(cells):
     return tuple(Unit(unit.family, backup_name(unit.family), "") if unit else None for unit in board)
 
 
-@cache
-def tatafish_chapter(chapter):
-    if chapter < TATAFISH_START_CHAPTER:
-        return ()
-    path = ROOT / "assets/mainline/tatafish" / f"{chapter}.json"
+def _video_chapter(chapter, directory, source):
+    path = ROOT / "assets/mainline" / directory / f"{chapter}.json"
     try:
         records = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -154,13 +161,20 @@ def tatafish_chapter(chapter):
         stages, cells, url = (record.get(key) for key in ("stages", "board", "source_url"))
         if (not isinstance(stages, list) or not stages
                 or any(type(stage) is not int or not 1 <= stage <= 999 for stage in stages)
-                or not isinstance(cells, list) or not isinstance(url, str) or guide_source(url) != TATAFISH):
+                or not isinstance(cells, list) or not isinstance(url, str) or guide_source(url) != source):
             continue
         board = family_board(cells)
         if board is not None:
             guides.append(Guide(chapter, tuple(stages), f"stage-{chapter}-{min(stages)}", "", board,
                                 source_url=url, cached=True))
     return tuple(guides)
+
+
+@cache
+def tatafish_chapter(chapter):
+    if chapter < TATAFISH_START_CHAPTER:
+        return ()
+    return _video_chapter(chapter, "tatafish", TATAFISH)
 
 
 def tatafish_guides(chapter, stage):
@@ -170,6 +184,17 @@ def tatafish_guides(chapter, stage):
 def tatafish_guide(chapter, stage):
     guides = tatafish_guides(chapter, stage)
     return guides[0] if guides else None
+
+
+@cache
+def wandongri_chapter(chapter):
+    if chapter < WANDONGRI_START_CHAPTER:
+        return ()
+    return _video_chapter(chapter, "wandongri", WANDONGRI)
+
+
+def wandongri_guides(chapter, stage):
+    return tuple(guide for guide in wandongri_chapter(chapter) if stage in guide.stages)
 
 
 @cache
