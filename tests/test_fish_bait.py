@@ -21,6 +21,7 @@ from toolbox.video import VideoFrame
 
 FIELD = BaitView(7, 13, (500, 295), None, False, False)
 MENU = replace(FIELD, menu=True, use=(441, 140))
+EMPTY = replace(FIELD, stock=None, bag=None, empty_slot=True)
 
 
 class BaitVisionTests(unittest.TestCase):
@@ -76,6 +77,25 @@ class BaitVisionTests(unittest.TestCase):
         view = self.reader.read(shifted)
         self.assertEqual((view.level, view.stock, view.menu), (8, 13, True))
 
+    def test_compressed_video_can_open_and_use_bait_with_or_without_readable_digits(self):
+        frame = np.full((960, 432, 3), (222, 207, 135), np.uint8)
+        for stock, level, action in ((37, 4, "BAIT_OPEN"), (38, 8, "BAIT_USE")):
+            with self.subTest(stock=stock):
+                hud = read_image(ROOT/f"tests/assets/fish-bait-{stock}-hud.png")
+                frame[-len(hud):] = hud
+                view = self.reader.read(frame)
+                self.assertEqual((view.stock, view.level), (stock, level))
+                session = BaitSession()
+                self.assertEqual(session.step(view, 8, 0., before_first_cast=True).action, action)
+
+                frame[792:810, 369:402] = 15
+                hidden = self.reader.read(frame)
+                self.assertIsNotNone(hidden.bag)
+                self.assertIsNone(hidden.stock)
+                decision = session.step(hidden, 8, 9., before_first_cast=True)
+                self.assertEqual(decision.action, action)
+                self.assertEqual(hidden.point(action), view.point(action))
+
     def test_real_menu_and_limit_at_video_and_native_sizes(self):
         for w, h in ((432, 960), (1080, 2400)):
             frame = cv2.resize(self.frame, (w, h))
@@ -118,14 +138,18 @@ class BaitVisionTests(unittest.TestCase):
         hud[408:452, 465:536] = water
         self.assertFalse(self.reader.read(frame).empty_slot)
 
-    def test_occluded_digits_and_missing_green_button_cannot_authorize_use(self):
+    def test_visible_bag_without_green_button_cannot_authorize_use(self):
         frame = cv2.resize(self.frame, (560, 1244))
+        frame[:len(frame)//4] = (220, 205, 135)
         hud = frame[-540:]
         hud[300:316, 35:80] = (12, 10, 220)
         hud[332:342, 503:521] = (12, 10, 220)
         hud[110:166, 356:530] = (12, 190, 220)
         view = self.reader.read(frame)
         self.assertEqual((view.level, view.stock, view.menu, view.use), (None, None, True, None))
+        self.assertIsNotNone(view.bag)
+        self.assertFalse(view.capped)
+        self.assertIsNone(view.point("BAIT_USE"))
 
 
 class BaitFlowTests(unittest.TestCase):
@@ -137,8 +161,8 @@ class BaitFlowTests(unittest.TestCase):
         for t in (.5, 10.):
             self.assertIsNone(covered.point("BAIT_USE"))
             self.assertIsNone(s.step(covered, 8, t).action)
-        self.assertIsNone(s.step(replace(MENU, stock=None), 8, 10.1).action)
-        self.assertEqual(s.step(MENU, 8, 10.2).action, "BAIT_USE")
+        self.assertIsNone(s.step(replace(MENU, bag=None, stock=None), 8, 10.1).action)
+        self.assertEqual(s.step(replace(MENU, stock=None), 8, 10.2).action, "BAIT_USE")
 
     def test_luck_drops_after_reaching_limit_below_threshold(self):
         s = BaitSession()
@@ -269,7 +293,7 @@ class BaitFlowTests(unittest.TestCase):
             self.assertIsNone(s.step(high, 8, t).action)
         self.assertIn("使用上限", s.step(replace(high, capped=True), 8, 6.3).reason)
 
-    def test_zero_stock_ends_batch_and_unknown_stock_still_accepts_late_feedback(self):
+    def test_empty_slot_ends_batch_and_unknown_slot_still_accepts_late_feedback(self):
         s = BaitSession()
         for level in (8, 9, None, None):
             self.assertIsNone(s.step(replace(FIELD, level=level), 8, 0))
@@ -277,43 +301,64 @@ class BaitFlowTests(unittest.TestCase):
             decision = s.step(replace(FIELD, level=level), 8, .1)
             self.assertFalse(decision and decision.action)
         self.assertEqual(s.step(replace(FIELD, level=0), 8, .2).action, "BAIT_OPEN")
-        self.assertIn("用完", s.step(replace(FIELD, stock=0), 8, .3).reason)
+        self.assertIsNone(s.step(EMPTY, 8, .3).action)
+        self.assertIn("用完", s.step(EMPTY, 8, .4).reason)
         self.assertEqual(s.phase, "idle")
-        self.assertIsNone(s.step(replace(FIELD, stock=0), 8, 20))
+        self.assertIsNone(s.step(EMPTY, 8, 20))
         s = BaitSession()
         s.step(MENU, 8, 0)
         s.step(MENU, 8, .1)
         s.commit("BAIT_USE", MENU, .1)
-        self.assertIn("待确认", s.step(replace(MENU, stock=None), 8, 12.2).reason)
-        self.assertIsNone(s.step(MENU, 8, 14).action)
+        missing = replace(MENU, stock=None, bag=None)
+        self.assertIsNone(missing.point("BAIT_USE"))
+        self.assertIn("待确认", s.step(missing, 8, 12.2).reason)
+        self.assertIsNone(s.step(missing, 8, 14).action)
         self.assertEqual(s.phase, "feedback")
-        self.assertIsNone(s.step(replace(MENU, stock=12), 8, 14.1).action)
-        self.assertEqual(s.step(replace(MENU, stock=12), 8, 14.2).action, "BAIT_USE")
+        self.assertEqual(s.step(replace(MENU, stock=12), 8, 14.1).action, "BAIT_USE")
 
-    def test_last_bait_used_or_icon_gone_closes_menu_and_resumes_casting(self):
-        for slot_disappears in (False, True):
-            with self.subTest(slot_disappears=slot_disappears):
+    def test_visible_icon_allows_another_use_after_animation_when_counter_is_unreliable(self):
+        for before, after in ((None, None), (None, 37), (38, None), (0, 0), (38, 0)):
+            with self.subTest(before=before, after=after):
+                session = BaitSession()
+                menu = replace(MENU, stock=before)
+                self.assertEqual(session.step(menu, 8, 0., before_first_cast=True).action, "BAIT_USE")
+                session.commit("BAIT_USE", menu, 0.)
+                current = replace(menu, stock=after)
+                self.assertIsNone(session.step(current, 8, 2.99).action)
+                self.assertIsNone(session.step(replace(current, bag_covered=True), 8, 3.).action)
+                self.assertIsNone(session.step(current, 8, 3.1, idle_screen=False).action)
+                self.assertEqual(session.step(current, 8, 3.2).action, "BAIT_USE")
+                session.commit("BAIT_USE", current, 3.2)
+                self.assertIn("使用上限", session.step(replace(current, capped=True), 8, 3.4).reason)
+
+    def test_unchanged_counter_delays_retry_but_cannot_block_a_visible_bag_forever(self):
+        session = BaitSession()
+        session.commit("BAIT_USE", MENU, 0.)
+        self.assertIsNone(session.step(MENU, 8, 3.).action)
+        self.assertEqual(session.step(FIELD, 8, 8.).action, "BAIT_OPEN")
+
+    def test_last_bait_disappearing_closes_menu_and_resumes_casting(self):
+        for stock in (1, None):
+            with self.subTest(stock=stock):
                 runtime = AndroidRuntime(Mock(), android_config(auto_bait=True))
                 frame = read_image(ROOT/"tests/assets/fish-bait-menu.png")
                 runtime.scene = AndroidDetector(ROOT/"assets/templates").detect(frame)
                 runtime.frame = VideoFrame(frame, 0., 1)
                 runtime.bait_reader = Mock()
-                last = replace(MENU, stock=1)
+                last = replace(MENU, stock=stock)
                 runtime.bait.step(last, 8, 0.)
                 runtime.bait.step(last, 8, .1)
                 runtime.bait.commit("BAIT_USE", last, .1)
-                empty = replace(MENU, stock=None if slot_disappears else 0,
-                                bag=None if slot_disappears else MENU.bag, empty_slot=slot_disappears)
+                empty = replace(EMPTY, menu=True, use=MENU.use)
                 runtime.bait_reader.read.return_value = empty
-                if slot_disappears:
-                    for t in (.3, .4, 3.2):
-                        self.assertIsNone(runtime.fishing_step(t, t).action)
-                        self.assertEqual(runtime.bait.phase, "feedback")
-                    runtime.bait_reader.read.return_value = replace(empty, empty_slot=False)
-                    runtime.fishing_step(3.3, 3.3)
-                    runtime.bait_reader.read.return_value = empty
-                    self.assertIsNone(runtime.fishing_step(3.4, 3.4).action)
+                for t in (.3, .4, 3.2):
+                    self.assertIsNone(runtime.fishing_step(t, t).action)
                     self.assertEqual(runtime.bait.phase, "feedback")
+                runtime.bait_reader.read.return_value = replace(empty, empty_slot=False)
+                runtime.fishing_step(3.3, 3.3)
+                runtime.bait_reader.read.return_value = empty
+                self.assertIsNone(runtime.fishing_step(3.4, 3.4).action)
+                self.assertEqual(runtime.bait.phase, "feedback")
                 self.assertIn("用完", runtime.fishing_step(3.5, 3.5).reason)
                 self.assertEqual(runtime.fishing_step(3.6, 3.6).action, "BAIT_DISMISS")
                 runtime.bait.commit("BAIT_DISMISS", empty, 3.6)
@@ -454,14 +499,16 @@ class CastLuckTests(unittest.TestCase):
             self.assertEqual(r.before_cast(Decision(action), 101.).action, action)
 
     def test_bait_has_priority_then_cap_or_empty_still_requires_luck(self):
-        for ending in (replace(FIELD, capped=True), replace(FIELD, stock=0)):
+        for ending in (replace(FIELD, capped=True), EMPTY):
             with self.subTest(ending=ending):
                 r = self.runtime
                 r.cfg.update(auto_bait=True, bait_below=5)
                 r.bait = BaitSession()
                 self.assertEqual(self.check(FIELD).action, "BAIT_OPEN")
+                if ending.empty_slot:
+                    self.assertIsNone(self.check(ending, 100.9).action)
                 self.assertIsNone(self.check(ending, 101.).action)
-                wait = self.check(replace(FIELD, stock=0), 102.)
+                wait = self.check(EMPTY if ending.empty_slot else FIELD, 102.)
                 self.assertIsNone(wait.action)
                 self.assertIn("等待达到 8 级", wait.reason)
                 self.assertEqual(self.check(replace(FIELD, level=8, stock=0), 103.).action, "CAST")

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Read the fishing HUD and decide one bait action per confirmed game response."""
+"""Read the fishing HUD and decide when to open, use or dismiss bait."""
 from dataclasses import dataclass
 
 import cv2
@@ -29,7 +29,8 @@ class BaitView:
         # Coordinates are in the bottom 540 rows of a 560-wide game image.
         if action == "BAIT_DISMISS" and self.menu:
             return (278, 165)  # Open water beside the panel.
-        if self.bag_covered or self.stock is None or self.stock <= 0 or self.capped:
+        # The game removes the bag when the last bait is spent.
+        if self.bag_covered or self.bag is None or self.capped:
             return None
         if action == "BAIT_OPEN" and not self.menu:
             return self.bag
@@ -56,8 +57,9 @@ class BaitReader:
 
     def number(self, mask, height_range, max_digits, min_score):
         _, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+        # Small flecks on the clover rim are much shorter than a level digit.
         parts = sorted((x, y, w, h, i) for i, (x, y, w, h, area) in enumerate(stats[1:].tolist(), 1)
-                       if area >= 6 and h >= 5)
+                       if area >= 6 and h >= height_range[0] // 2)
         if not 1 <= len(parts) <= max_digits:
             return None
         first, last = parts[0], parts[-1]
@@ -119,7 +121,9 @@ class BaitReader:
 
     def read(self, image, *, feedback=False, now=0.):
         h, w = image.shape[:2]
-        full = cv2.resize(image, (560, round(h*560/w)), interpolation=cv2.INTER_AREA)
+        # Preserve thin digit strokes when enlarging the 432px video stream.
+        interpolation = cv2.INTER_CUBIC if w < 560 else cv2.INTER_AREA
+        full = cv2.resize(image, (560, round(h*560/w)), interpolation=interpolation)
         hud = full[-540:]
         gray = cv2.cvtColor(hud, cv2.COLOR_BGR2GRAY)
         hsv = cv2.cvtColor(hud, cv2.COLOR_BGR2HSV)
@@ -141,7 +145,7 @@ class BaitReader:
             tone = cv2.cvtColor(toast, cv2.COLOR_BGR2GRAY)
             errors = cv2.matchTemplate(tone, self.limit, cv2.TM_SQDIFF, mask=self.limit_mask)
             capped = float(errors.min()) < self.limit_pixels * 49**2
-            # Inventory is the normal acknowledgement. OCR is only needed for an explicit success toast.
+            # A toast can confirm success or a cap even when the counter is unreadable.
             has_text = np.mean(tone[32:65, 74:125] < 60) > .09
             if feedback and has_text:
                 success = None
@@ -203,7 +207,7 @@ class BaitSession:
         if confirmed and (low is False or self.phase != "idle"):
             self.blocked = low
         empty = idle_screen and now >= self.animation_until and view.empty_slot
-        exhausted = view.stock == 0 or (empty and self.previous_empty)
+        exhausted = empty and self.previous_empty
         self.previous_empty = empty
         if self.phase == "idle" and not exhausted:
             initial = before_first_cast and not self.initial_done
@@ -262,14 +266,18 @@ class BaitSession:
         if view.success is not None:
             self.success_seen = view.success
         if self.phase == "feedback":
-            lower = view.stock is not None and view.stock < self.before
+            # A positive counter can confirm consumption, but it never determines availability.
+            comparable = bool(self.before and view.stock)
+            lower = comparable and view.stock < self.before
             consumed = lower and self.ack_stock == view.stock
             self.ack_stock = view.stock if lower else None
-            if not consumed and not new_success:
+            retry_by_icon = (idle_screen and view.bag is not None and not view.bag_covered
+                             and now >= self.animation_until and (not comparable or now >= self.deadline))
+            if not consumed and not new_success and not retry_by_icon:
                 if now < self.animation_until:
                     return Decision(reason="等待打窝动画")
                 if now >= self.deadline:
-                    return Decision(reason=RecognitionWait("打窝结果待确认，正在复核库存和上限提示"))
+                    return Decision(reason=RecognitionWait("打窝结果待确认，正在复核道具图标和上限提示"))
                 return Decision(reason="等待打窝结果")
             self.phase = "ready"
             self.deadline = now + BAIT_RECHECK_SECONDS
@@ -286,7 +294,7 @@ class BaitSession:
         action = "BAIT_USE" if view.menu else "BAIT_OPEN"
         if view.point(action) is None:
             if now >= self.deadline:
-                return Decision(reason=RecognitionWait("打窝控件待确认，继续等待上限提示"))
+                return Decision(reason=RecognitionWait("正在确认打窝道具图标" if view.bag is None else "正在确认绿色打窝按钮"))
             return Decision(reason="正在核对打窝道具和按钮")
         return Decision(action, "打窝一次" if view.menu else "打开打窝道具")
 
