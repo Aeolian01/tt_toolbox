@@ -50,8 +50,14 @@ class SourceTests(unittest.TestCase):
             60: [30, 30, 40, 55, 56, 57, 58, 59, 60],
             62: [10, 80],
             63: [31, 32, 33, 34, 50, 60, 80],
+            64: [70],
+            65: [10],
+            67: [50, 60],
+            68: [70, 70],
+            70: [80],
+            71: [50],
         }
-        for chapter in range(39, 64):
+        for chapter in range(39, 73):
             with self.subTest(chapter=chapter):
                 guides = tatafish_chapter(chapter)
                 expected = set(range(1, 81))
@@ -115,6 +121,24 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(first.url, "https://www.bilibili.com/video/BV1VU2jzqEKu/?t=80")
         self.assertEqual(second.url, "https://www.bilibili.com/video/BV1VU2jzqEKu/?t=83")
         self.assertEqual(second.key[5:10], (None, "cheerling", "kittazap", "ashlarva", "punchimp"))
+
+    def test_tatafish_chapters_64_to_72_keep_video_ranges_and_variants(self):
+        self.assertEqual(tatafish_guide(64, 1).url, "https://www.bilibili.com/video/BV1G528zME8k/?t=6")
+        # At 1:02 the author recommends trying the 71-74 board if the first board fails.
+        first, second = tatafish_guides(64, 70)
+        self.assertEqual(first.stages, (70,))
+        self.assertEqual(tatafish_guides(64, 71), (second,))
+        self.assertEqual(tatafish_guide(65, 30).stages, (30, 31, 32, 33, 34))
+        self.assertEqual(tatafish_guide(66, 70).stages, (70, 71, 72, 73, 74))
+        self.assertEqual(tatafish_guide(67, 5).stages, (5, 6, 7, 8, 9))
+        self.assertEqual([(g.key[8], g.key[11]) for g in tatafish_guides(67, 50)],
+                         [("zapup", "wobbler"), ("cavyzap", "voltfawn")])
+        self.assertEqual(tatafish_guide(68, 40).stages, (40, 41, 42, 43, 44))
+        self.assertEqual(tatafish_guide(70, 10).stages, (10, 11, 12, 13, 14))
+        self.assertEqual([g.key[7] for g in tatafish_guides(71, 50)], ["funglet", "zapup"])
+        last, = tatafish_guides(72, 80)
+        self.assertEqual(last.url, "https://www.bilibili.com/video/BV1Ba2vzcENy/?t=70")
+        self.assertEqual(last.key[15:20], ("buddi", "humbug", "funglet", "cheerling", "taptail"))
 
     def test_wandongri_covers_every_stage_from_56_to_73_with_bundled_portraits(self):
         self.assertEqual(wandongri_chapter(55), ())
@@ -560,8 +584,21 @@ class GuideRoutingTests(unittest.TestCase):
         self.assertEqual(self.worker.status.attempts, 5)
 
     @patch("toolbox.mainline.Editor")
+    def test_68_70_tries_three_tatafish_boards_before_both_wandongri_boards(self, edit):
+        scene = replace(self.scene, stage=(68, 70), boss=True)
+        self.prepare_editor(edit.return_value, scene)
+        for second in (59, 62, 64):
+            self.defeat(scene)
+            self.assertEqual(self.worker.status.guide_url, f"https://www.bilibili.com/video/BV1ub2ez5Ecw/?t={second}")
+        for guide in wandongri_guides(*scene.stage):
+            self.defeat(scene)
+            self.assertEqual(self.worker.status.guide_url, guide.url)
+        self.assertEqual(self.worker.status.attempts, 5)
+
+    @patch("toolbox.mainline.Editor")
     def test_wandongri_only_boss_uses_both_variants_after_defeat(self, edit):
         scene = replace(self.scene, stage=(68, 70), boss=True)
+        self.enterContext(patch("toolbox.mainline.tatafish_guides", return_value=()))
         self.prepare_editor(edit.return_value, scene)
         self.observe(scene)
         edit.assert_not_called()
@@ -575,13 +612,16 @@ class GuideRoutingTests(unittest.TestCase):
     def test_72_1_skips_clashofcritters_duplicate_of_wandongri(self, edit):
         scene = replace(self.scene, stage=(72, 1))
         self.prepare_editor(edit.return_value, scene)
+        first, = tatafish_guides(*scene.stage)
         guide, = wandongri_guides(*scene.stage)
         self.enterContext(patch("toolbox.mainline.clashofcritters_guides",
                                 return_value=(replace(guide, source_url=f"{CLASH_OF_CRITTERS}/stages/72/1/"),)))
         self.defeat(scene)
         self.defeat(scene)
-        edit.return_value.apply.assert_called_once_with(guide, guide.matching_sprites)
-        self.assertEqual(self.worker.status.attempts, 1)
+        self.defeat(scene)
+        self.assertEqual([call.args for call in edit.return_value.apply.call_args_list],
+                         [(first, first.matching_sprites), (guide, guide.matching_sprites)])
+        self.assertEqual(self.worker.status.attempts, 2)
         self.assertFalse(self.worker.enabled.is_set())
 
     @patch("toolbox.mainline.clashofcritters_guides", return_value=())
