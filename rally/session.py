@@ -17,6 +17,7 @@ MAX_EMPTY_SCROLLS = 4
 LIST_RECHECKS = 2
 MAX_CHANNEL_SCROLLS = 8
 RESULT_RETRY_DELAY = 5
+FAILURE_RETRY_DELAY = 2
 
 
 @dataclass(frozen=True)
@@ -113,9 +114,16 @@ class Session:
         self.rewards_opened = False
         self.group_progress = None
 
-    def game_exited(self, now, log=no_log):
+    def waiting_for_result_close(self, now):
+        if self.result_sent_at is None:
+            return False
+        # Several rallies on the same tile can give identical failure prompts in succession.
+        delay = FAILURE_RETRY_DELAY if self.result_source[0] == "rally_failure" else RESULT_RETRY_DELAY
+        return now - self.result_sent_at < delay
+
+    def game_exited(self, now, log=no_log, *, reason="游戏退出"):
         if self.pending and self.pending.submits:
-            log("申请", 场次=self.target, 结果="未确认", 原因="游戏退出",
+            log("申请", 场次=self.target, 结果="未确认", 原因=reason,
                 页面=self.pending.source)
         if self.pending and self.pending.kind == "select" and self.pending.invite.can_submit:
             self.skipped[self.target] = now + 360
@@ -232,7 +240,7 @@ class Session:
                 self.rewards_opened = False
                 self.group_progress = None
                 retry = self.result_source == (state, scene.day_heading)
-                if retry and now - self.result_sent_at < RESULT_RETRY_DELAY:
+                if retry and self.waiting_for_result_close(now):
                     return None, f"等待弹窗关闭，已点{target}。"
                 return Action("dismiss_result", state, scene.close, retry=retry,
                               day_heading=scene.day_heading), f"点击{target}。"

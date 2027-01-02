@@ -286,6 +286,29 @@ class VisionTests(unittest.TestCase):
         self.assertTrue(runtime.send(apply, self.detector, (432, 960)))
         self.assertEqual(taps, [original.action_point])
 
+    def test_second_row_avatar_change_does_not_cancel_first_members_application(self):
+        self.ocr.read.return_value = ["参与", ""]
+        self.squad_frame(name="")
+        cv2.putText(self.frame, "MOON", (17, 664), cv2.FONT_HERSHEY_SIMPLEX, .4, (20, 20, 20), 2)
+        cv2.line(self.frame, (48, 668), (27, 674), (20, 20, 20), 2)
+        cv2.line(self.frame, (48, 668), (69, 674), (20, 20, 20), 2)
+        selected = self.detector.read(self.frame)
+        self.assertIsNotNone(selected.detail_key.member_name)
+        session = Session()
+        opening, _ = session.step(Scene("chat", (Invite("card", (270, 500)),)), 0)
+        session.record(opening, 0)
+        apply, _ = session.step(selected, 1)
+        session.record(apply, 1)
+        self.frame[667:675, 24:73] = 240
+        self.frame[819:865, 85:] = 0
+        self.place("detail-applied", 210, 825)
+        confirmed = self.detector.read(self.frame)
+        self.assertEqual(confirmed.kind, "applied")
+        self.assertFalse(selected.detail_key.conflicts_with(confirmed.detail_key))
+        session.step(confirmed, 2)
+        session.step(confirmed, 3)
+        self.assertEqual(session.count, 1)
+
     def test_unreadable_name_allows_free_button_but_still_compares_level_and_cost(self):
         self.ocr.read.return_value = ["参与", ""]
         self.squad_frame()
@@ -393,6 +416,27 @@ class VisionTests(unittest.TestCase):
         self.frame[577:597, 225:348] = 170
         self.assertEqual(len(before.invites), 1)
         self.assertEqual(self.detector.read(self.frame), before)
+
+    def test_fullscreen_invite_ignores_animated_avatar_edge_but_rechecks_sender(self):
+        self.place("chat-emoji", 311, 852)
+        self.place("faction-notice", 75, 67)
+        self.place("chat-rally", 216, 599)
+        self.frame[678:709, 141:360] = (35, 208, 142)
+        self.frame[565:587, 130:322] = 242
+        self.frame[570:584, 137:149] = 42
+        before = self.detector.read(self.frame)
+        self.frame[578:586, 133:135] = 25
+        after = self.detector.read(self.frame)
+        self.assertTrue(after.stable_after(before))
+        session = Session()
+        action, _ = session.step(before, 0)
+        self.assertTrue(action.valid_for(after))
+        session.skipped[action.invite.key] = 360
+        self.assertIsNone(session.step(after, 1)[0])
+        self.frame[570:584, 137:142] = 242
+        changed = self.detector.read(self.frame)
+        self.assertFalse(changed.stable_after(after))
+        self.assertFalse(action.valid_for(changed))
 
     def test_list_uses_the_right_button_and_skips_battling_or_paid_rows(self):
         self.place("list-title", 78, 244)
@@ -1175,8 +1219,71 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.run.step(MAP, 4)[0].kind, "open_chat")
         self.assertEqual(self.run.count, 4)
 
+    def test_repeated_failure_prompts_recheck_each_button_without_shortening_other_retries(self):
+        failure = Scene("rally_failure", close=(216, 578))
+        result = Scene("battle_result", close=(216, 735))
+        self.run.count = 4
+        for now in (0, 2, 4, 6):
+            action, _ = self.run.step(failure, now)
+            self.assertEqual(action.kind, "dismiss_result")
+            self.assertEqual(action.retry, now > 0)
+            self.assertFalse(action.valid_for(MAP))
+            self.assertFalse(action.valid_for(Scene("rally_failure", close=(216, 629))))
+            self.run.record(action, now)
+            self.assertIsNone(self.run.step(failure, now + 1.9)[0])
+        self.assertIsNone(self.run.step(Scene("rally_failure_wait"), 8)[0])
+        self.assertEqual(self.run.step(MAP, 9)[0].kind, "open_chat")
+        self.assertEqual(self.run.count, 4)
+        dismiss, _ = self.run.step(result, 10)
+        self.run.record(dismiss, 10)
+        self.assertIsNone(self.run.step(result, 14.9)[0])
+        self.assertTrue(self.run.step(result, 15)[0].retry)
+
 
 class GuardTests(unittest.TestCase):
+    def test_login_elsewhere_blocks_navigation_and_drops_unconfirmed_submission_until_chat_returns(self):
+        prompt = np.zeros((960, 432, 3), np.uint8)
+        prompt[411:528, 20:412] = 245
+        prompt[439:448, 131:270] = (65, 65, 220)
+        ocr = Mock()
+        ocr.read.return_value = ["已 在 另 一 台 设 备 登 录 ， 请 重 新 登 录 。"]
+        notice = Detector(ocr).read(prompt)
+        self.assertEqual(notice, Scene("login_interrupted"))
+        device = Mock()
+        device.focused_app.return_value = PACKAGE
+        device.screenshot.return_value = prompt
+        detector = Mock()
+        detector.read.side_effect = [notice] * 3 + [Scene("chat")] * 2
+        runtime = Runtime(device)
+        runtime.enabled.set()
+        runtime.session.count = 7
+        invite = Invite("list:old", (231, 577), can_submit=True)
+        runtime.session.record(Action("select", "list", invite.point, invite), 0)
+        runtime.log = Mock()
+        runtime.wave_step = Mock(return_value=None)
+        runtime.game.startup_popup = Mock(return_value=None)
+        messages = []
+
+        def tick(_):
+            messages.append(runtime.status.message)
+            if len(messages) <= 3:
+                self.assertIn("另一台设备登录", runtime.status.message)
+                self.assertIsNone(runtime.watch.since)
+                runtime.game.startup_popup.assert_not_called()
+                runtime.wave_step.assert_not_called()
+            if len(messages) == 5:
+                runtime.stop.set()
+
+        runtime.stop.wait = tick
+        runtime.monitor(detector, (432, 960))
+        self.assertIn("等待势力聊天里的新总攻", messages[-1])
+        self.assertEqual(runtime.session.count, 7)
+        self.assertIsNone(runtime.session.pending)
+        self.assertIn("list:old", runtime.session.skipped)
+        runtime.log.assert_any_call("申请", 场次="list:old", 结果="未确认", 原因="另一台设备登录", 页面="list")
+        device.tap.assert_not_called()
+        device.swipe.assert_not_called()
+
     def test_monitor_closes_private_chat_on_second_frame_despite_animated_contact(self):
         device = Mock()
         device.focused_app.return_value = PACKAGE

@@ -65,23 +65,6 @@ def read_field(text, field):
     return read_number(text)
 
 
-def login_interrupted(image, ocr):
-    """Check a red notice on a pale dialog only when no hunt screen matched."""
-    if ocr is None:
-        return False
-    height, width = image.shape[:2]
-    panel = image[round(height*411/960):round(height*528/960), round(width*20/432):round(width*412/432)]
-    if not panel.size:
-        return False
-    panel = cv2.resize(panel, (392, 117), interpolation=cv2.INTER_AREA)
-    hsv = cv2.cvtColor(panel, cv2.COLOR_BGR2HSV)
-    pale = cv2.inRange(hsv, (0, 0, 207), (179, 63, 255))
-    red = cv2.inRange(hsv, (0, 75, 165), (10, 255, 255))
-    if cv2.countNonZero(pale) < pale.size * .8 or cv2.countNonZero(red) < red.size * .005:
-        return False
-    return any("另一台设备登录" in "".join(text.split()) for text in read_texts(ocr, [("zh-Hans-CN", panel)]))
-
-
 def arena_coins(groups, digits, quantized, shape):
     if quantized:
         return calibrated_balance(groups, digits, shape)

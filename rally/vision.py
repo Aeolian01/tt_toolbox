@@ -12,6 +12,7 @@ import numpy as np
 
 from toolbox.navigation import home_gold, locate
 from toolbox.ocr import line_options, read_texts, text_options
+from toolbox.popup import login_interrupted
 from toolbox.rewards import (REWARD_BUTTON_REGION, group_progress, grouped_reward_target, has_gacha_results,
                              normalized, reward_button_boxes, reward_button_crops, reward_label_point, reward_row)
 
@@ -318,6 +319,8 @@ class Detector:
             return Scene("map", action_point=chat)
         if gold := home_gold(gray, self.templates["home-play"], self.templates["home-gold"]):
             return Scene("home", action_point=gold)
+        if login_interrupted(frame, self.ocr):
+            return Scene("login_interrupted")
         return Scene("unknown")
 
     def day_card(self, frame, gray):
@@ -631,7 +634,8 @@ class Detector:
         # roster heading. Exclude the map, countdown and other members' slots.
         left = max(0, roster[0] - self.templates["detail-roster"].shape[1] // 2)
         y = roster[1]
-        label = gray[y+95:y+117, left:left+MEMBER_LABEL_WIDTH]
+        # Keep the name and its baseline clear of the next row's moving avatar frames.
+        label = gray[y+95:y+110, left:left+MEMBER_LABEL_WIDTH]
         ink = cv2.inRange(label, 0, 105)
         readable = .045 <= cv2.countNonZero(ink) / ink.size <= .62 and np.mean(label > 185) >= .18
         name = ink.tobytes() if readable else None
@@ -704,8 +708,8 @@ class Detector:
     def chat_key(gray, y, layout):
         key = blake2s(digest_size=8)
         dx = layout.card_dx
-        # Sender and time stay constant while the card background animates.
-        labels = (((144 + dx, y - 34, 333 + dx, y - 12), 145),
+        # Start at the sender label. The animated avatar frame reaches x=134 in full-screen chat.
+        labels = (((148 + dx, y - 34, 333 + dx, y - 12), 145),
                   ((221 + dx, y - 58, 282 + dx, y - 40), 211))
         has_label = False
         for box, threshold in labels:

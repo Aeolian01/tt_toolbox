@@ -15,6 +15,7 @@ from toolbox.game import GameRecovery
 from toolbox.local import DEFAULT_HUNT_EXIT_SECONDS
 from toolbox.navigation import HomeNavigator
 from toolbox.ocr import WindowsOcr
+from toolbox.popup import login_interrupted
 from toolbox.recognition import RecognitionWait, RecognitionWatch
 from toolbox.video import VideoStream
 from . import DEFAULT_HUNT_MULTIPLIER, HUNT_MULTIPLIERS
@@ -24,7 +25,7 @@ from .runtime import Controller
 from .session import CAROUSEL_ACTIONS, ENTRY_ACTIONS, Ledger, TOTAL_BUDGET_BLOCK, Scene, Session
 from .sweep import NATIVE_CHECK_AGE, SweepMonitor
 from .touch import HeldTouch
-from .vision import Profile, Reading, SHAMAN_EDGES, distant_reticle, login_interrupted
+from .vision import Profile, Reading, SHAMAN_EDGES, distant_reticle
 
 
 FARM_BALANCE_INTERVAL = 3

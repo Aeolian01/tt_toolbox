@@ -14,12 +14,13 @@ from fisher.ruins import Expedition, Scene as RuinsScene, probability
 from fisher.ruins_runtime import RuinsRuntime
 from fixtures import make_frame
 from hunt.session import Scene as HuntScene, Session as HuntSession
-from hunt.vision import Reading, login_interrupted
+from hunt.vision import Reading
 from hunt.worker import Worker
 from rally.runtime import Runtime as RallyRuntime
 from rally.vision import Scene as RallyScene
 from toolbox.android import PACKAGE
 from toolbox.ocr import WindowsOcr
+from toolbox.popup import login_interrupted
 from toolbox.recognition import RecognitionWait, RecognitionWatch
 from toolbox.video import VideoFrame
 

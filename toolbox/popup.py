@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 
 from .navigation import ASSETS, locate
+from .ocr import read_texts
 
 _WAVE_TITLE = cv2.imdecode(np.frombuffer((ASSETS / "home/wave-ranking-title.png").read_bytes(), np.uint8),
                            cv2.IMREAD_GRAYSCALE)
@@ -18,6 +19,23 @@ _OKAY_TEXT = cv2.GaussianBlur(_OKAY_TEXT, (3, 3), 0)
 OKAY_BUTTON = "「好的」按钮"
 WAVE_RANKING = "「臭潮来袭！」排名奖励页空白处"
 WAVE_REWARDS = "臭潮奖励的「确定」按钮"
+
+
+def login_interrupted(image, ocr):
+    """Check for the red login notice on a pale dialog without targeting its restart button."""
+    if ocr is None:
+        return False
+    height, width = image.shape[:2]
+    panel = image[round(height*411/960):round(height*528/960), round(width*20/432):round(width*412/432)]
+    if not panel.size:
+        return False
+    panel = cv2.resize(panel, (392, 117), interpolation=cv2.INTER_AREA)
+    hsv = cv2.cvtColor(panel, cv2.COLOR_BGR2HSV)
+    pale = cv2.inRange(hsv, (0, 0, 207), (179, 63, 255))
+    red = cv2.inRange(hsv, (0, 75, 165), (10, 255, 255))
+    if cv2.countNonZero(pale) < pale.size * .8 or cv2.countNonZero(red) < red.size * .005:
+        return False
+    return any("另一台设备登录" in "".join(text.split()) for text in read_texts(ocr, [("zh-Hans-CN", panel)]))
 
 
 def _cross(thickness):

@@ -12,7 +12,7 @@ from toolbox.game import GameRecovery
 from toolbox.ocr import WindowsOcr
 from toolbox.recognition import RecognitionWait, RecognitionWatch
 from .diagnostics import RallyLog, no_log
-from .session import NAVIGATION_DESTINATIONS, RESULT_RETRY_DELAY, Session
+from .session import NAVIGATION_DESTINATIONS, Session
 from .vision import RESULT_TARGETS, Detector, SCREEN_SIZE, Scene, button_ink, crop
 from .wave import Trip
 
@@ -119,6 +119,8 @@ class Runtime:
         if scene.kind != self.last_scene:
             self.last_scene = scene.kind
             self.log("画面状态", 页面=scene.kind)
+            if scene.kind == "login_interrupted":
+                self.log("登录中断", 原因="另一台设备登录", 状态="等待手动重新登录")
         if scene.kind in {"chat", "list"}:
             available = sum(invite.key not in self.session.skipped for invite in scene.invites)
             availability = scene.kind, available, len(scene.ignored) + len(scene.unavailable_chat)
@@ -257,6 +259,11 @@ class Runtime:
                 if not in_game:
                     previous = None
                     message = recovery
+                elif scene.kind == "login_interrupted":
+                    self.watch.reset()
+                    message = "已在另一台设备登录，请手动重新登录。返回后继续监听。"
+                    if stable and not self.observe:
+                        self.session.game_exited(now, self.log, reason="另一台设备登录")
                 elif wave := self.wave_step(detector, frame, size, scene, stable, now, can_navigate):
                     issue = wave if isinstance(wave, RecognitionWait) else None
                     state, message = "wave", self.watch.observe(issue, now, native_frame) or wave
@@ -280,9 +287,7 @@ class Runtime:
                             message = RecognitionWait(message, frame=self.native_frame)
                     confirming = False
                     if scene.kind == "unknown":
-                        if self.session.pending is None and not (
-                                self.session.result_sent_at is not None
-                                and now - self.session.result_sent_at < RESULT_RETRY_DELAY):
+                        if self.session.pending is None and not self.session.waiting_for_result_close(now):
                             issue = "总攻页面或控件待确认"
                     elif not stable:
                         issue = "总攻页面或控件待确认"
